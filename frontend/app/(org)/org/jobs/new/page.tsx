@@ -52,6 +52,7 @@ import {
   type WorkMode,
 } from "@/lib/types";
 import { RequisitionFields } from "@/components/intelligence/requisition-fields";
+import { JobCreditHint } from "@/components/billing/job-credit-hint";
 import { focusFirstError } from "@/components/intelligence/schema-fields";
 import { allRequisitionFields, newRequisition, STANDARD_OPTIONS, type RequisitionOptions } from "@/lib/requisition";
 import { formErrors, formPayload } from "@/lib/schema-form";
@@ -97,7 +98,6 @@ interface GeneratedJd {
    * classification locked to the raw AI draft (directive Part 3 Rule 3). */
   jd_draft_id?: string | null;
   role_classification?: string | null;
-  credit_cost_per_report?: number | null;
   /** False when the model was unavailable and the server returned its
    *  template. Absent on an older backend, which only ever sent AI drafts. */
   generated_by_ai?: boolean;
@@ -173,7 +173,6 @@ export default function CreateJobPage() {
   const [classification, setClassification] = React.useState<{
     jd_draft_id: string;
     role_classification: string;
-    credit_cost_per_report: number;
   } | null>(null);
 
   // Operational Hygiene pre-check (add-features spec 2026-09-05): earlier
@@ -322,7 +321,6 @@ export default function CreateJobPage() {
           ? {
               jd_draft_id: generated.jd_draft_id,
               role_classification: generated.role_classification ?? "NON_STEM",
-              credit_cost_per_report: generated.credit_cost_per_report ?? 1.0,
             }
           : null,
       );
@@ -580,6 +578,7 @@ export default function CreateJobPage() {
                     ))}
                   </SelectContent>
                 </Select>
+                <JobCreditHint level={form.grade} />
               </FormField>
               <FormField
                 label="Requirement period"
@@ -826,10 +825,7 @@ export default function CreateJobPage() {
               No edit control exists, by rule. */}
           {classification ? (
             <div className="flex justify-end">
-              <RoleTypeBadge
-                classification={classification.role_classification}
-                creditCost={classification.credit_cost_per_report}
-              />
+              <RoleTypeBadge classification={classification.role_classification} />
             </div>
           ) : null}
 

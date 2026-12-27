@@ -36,7 +36,7 @@ const NOTES: Record<string, string> = {
   "/why": "Why and How: what changes for each role in the team, how it works in five steps, and every grade from Entry Level to CXO.",
   "/report": "V-HINT Analysis: a sample report, what the report reads, and how the candidate agrees while the company keeps control.",
   "/humalligence": "Humalligence Lab: how the Lab works, and Vivekium, the first product from the Lab.",
-  "/pricing": "Plans and Pricing: plans from 20 to 550 reports, every feature in every plan, and how reports are used.",
+  "/pricing": "Plans and Pricing: plans from 20 to 550 credits, every feature in every plan, and how credits are used.",
   "/company": "Varpitech Private Limited, the company behind Vivekium and Humalligence Lab: leadership, what we believe and how to talk to us.",
   "/demo": "Book a 30-minute Vivekium demo with a role of your own.",
   "/privacy": "Privacy Policy, with the Cancellation and Refund Policy.",

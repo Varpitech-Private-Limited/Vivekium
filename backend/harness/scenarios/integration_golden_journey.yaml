@@ -27,7 +27,7 @@ expect:
   state:
     - job_candidate_links.status == assessment_completed
     - assessment_conversations.status == completed
-    - assessment_conversations.credit_event == completed_assessment
+    # One charge for the application: the ready report.
     - credit_ledger.entries_for_link == 1
     - vhint_analyses.count_for_link == 1
     - vhint_analyses.missing_parts == []

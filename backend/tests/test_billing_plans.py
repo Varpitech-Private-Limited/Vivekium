@@ -1,4 +1,4 @@
-"""C-11 plans as the single price source (V-48) and the one-credit rule (V-39).
+"""C-11 plans as the single price source (V-48) and where credits are spent.
 
 Phase 4 step 8: the price test against the C-11 list, and the credit spend
 test. The public list is read from the seeded `billing_plans` table through
@@ -18,20 +18,14 @@ from sqlalchemy import text
 
 from app.models.billing import (
     CREDIT_VALIDITY_MONTHS,
-    EVENT_COMPLETED,
-    ROLE_NON_STEM,
-    ROLE_STEM,
-    SUBUNITS_PER_CREDIT,
     CreditPurchase,
-    consumption_subunits,
 )
 from app.models.tenant import Tenant
-from app.services import credit_packs, credits
-from app.services.credit_reconciliation import ledger_key
+from app.services import credit_packs
 from tests.removal_sweep import BACKEND, REPO, sweep
-from tests.test_billing import _factory_or_skip, _tenant
+from tests.test_billing import _factory_or_skip
 
-#: C-11 (register, 2026-12-07), excluding GST: id, name, reports, price,
+#: C-11 (register, 2026-12-07), excluding GST: id, name, credits, price,
 #: one-time, popular. Typed here on purpose: this is the owner's list.
 C11 = [
     ("trial", "Trial", 20, 9_999, True, False),
@@ -70,7 +64,7 @@ async def test_the_public_price_list_is_the_c11_list() -> None:
             assert response.headers["cache-control"] == "public, max-age=300"
             assert served.gst_rate_percent == 18
             assert [
-                (p.id, p.name, p.reports, p.price_inr, p.one_time, p.popular)
+                (p.id, p.name, p.credits, p.price_inr, p.one_time, p.popular)
                 for p in served.plans
             ] == C11
             assert [p.total_inr for p in served.plans] == C11_TOTALS
@@ -82,48 +76,26 @@ async def test_the_public_price_list_is_the_c11_list() -> None:
         await engine.dispose()
 
 
-def test_one_report_is_one_credit_whatever_the_role() -> None:
-    """V-39: a V-HINT Analysis with its BGV section is one credit."""
-    for role in (ROLE_NON_STEM, ROLE_STEM):
-        assert consumption_subunits(EVENT_COMPLETED, role) == SUBUNITS_PER_CREDIT
+#: Anything that spends credits. The BGV section rides on the report's credits,
+#: so no BGV module may name a spend.
+SPEND = re.compile(r"credits\.charge_report\(|charge_report\(")
 
 
-#: Anything that spends credits. The BGV section rides on the report's credit
-#: (V-39), so no BGV module may name a spend.
-SPEND = re.compile(r"credits\.consume\(|charge_completed\(")
-
-
-def test_no_bgv_module_spends_a_credit() -> None:
+def test_only_the_ready_report_spends_and_no_bgv_module_does() -> None:
     services = BACKEND / "app" / "services"
-    # Positive control: the assessment completion path does spend.
-    assert sweep(SPEND, roots=(services / "credit_reconciliation.py",))
+    # Positive control: the V-HINT writer spends when the report is ready.
+    assert sweep(SPEND, roots=(services / "vhint" / "generation.py",))
     bgv = [path for path in services.glob("bgv*.py")]
     bgv += [BACKEND / "app" / "api" / "bgv.py"]
     assert len(bgv) >= 5
     assert not sweep(SPEND, roots=bgv)
-
-
-@pytest.mark.asyncio
-async def test_a_completed_report_spends_exactly_one_credit_once() -> None:
-    engine, factory = await _factory_or_skip()
-    try:
-        async with factory() as session:
-            await session.execute(text("SELECT set_config('app.bypass_rls', 'on', false)"))
-            tenant_id = await _tenant(session)
-            await credits.grant(
-                session, tenant_id=tenant_id, subunits=48 * SUBUNITS_PER_CREDIT,
-                idempotency_key=f"test-starter:{tenant_id}",
-            )
-            key = ledger_key(uuid.uuid4(), EVENT_COMPLETED)
-            for _ in range(2):
-                await credits.consume(
-                    session, tenant_id=tenant_id, event_type=EVENT_COMPLETED,
-                    idempotency_key=key,
-                )
-            assert await credits.balance_subunits(session, tenant_id) == 47 * SUBUNITS_PER_CREDIT
-            await session.rollback()
-    finally:
-        await engine.dispose()
+    # Nothing on the candidate's path spends (final build document, section 11).
+    for path in (
+        services / "assessment_invitations.py",
+        services / "assessment_conversation" / "turns.py",
+        services / "credit_reconciliation.py",
+    ):
+        assert not sweep(SPEND, roots=(path,)), path
 
 
 def _invoice_text(purchase: CreditPurchase, plan_name: str | None) -> str:
@@ -147,9 +119,9 @@ def _purchase(**overrides) -> CreditPurchase:
     return CreditPurchase(**values)
 
 
-def test_a_plan_invoice_names_the_plan_and_its_reports() -> None:
+def test_a_plan_invoice_names_the_plan_and_its_credits() -> None:
     text_ = _invoice_text(_purchase(), "Growth")
-    assert "Vivekium reports: Growth" in text_
+    assert "Vivekium credits: Growth" in text_
     assert "52,800.00" in text_ and "4,752.00" in text_ and "62,304.00" in text_
     assert " x Rs." not in text_
     assert "valid for 3 months" in text_
@@ -204,14 +176,16 @@ INR = {9_999: "9,999", 24_000: "24,000", 52_800: "52,800", 119_600: "1,19,600", 
 
 
 def test_the_investment_page_list_is_c11() -> None:
-    """The pricing page shows each C11 plan, its price, its reports and its own registration link."""
+    """The pricing page lists each C11 plan with its price, its credits and its
+    own registration link (final build document, section 11)."""
     page = INVESTMENT.read_text(encoding="utf-8")
-    for pid, name, reports, price, _once, popular in C11:
-        assert f"<h3>{name}</h3>" in page
-        assert f"\u20b9{INR[price]}" in page
-        assert f"for {reports} reports" in page
-        assert f'href="/company/register?plan={pid}"' in page
-    assert "Recommended" in page and "Popular" not in page
+    for pid, name, plan_credits, price, _once, _popular in C11:
+        assert f'name: "{name}"' in page
+        assert f'price: "\u20b9{INR[price]}"' in page
+        assert f"credits: {plan_credits}," in page
+        assert f'id: "{pid}"' in page
+    assert "/company/register?plan=${" in page
+    assert "Popular" not in page
 
 
 def test_the_frontend_carries_no_c11_figure() -> None:

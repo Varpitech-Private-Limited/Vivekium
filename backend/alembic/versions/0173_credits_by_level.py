@@ -1,0 +1,214 @@
+"""Credits by job level, charged when a V-HINT report is ready (final build
+document 2026-12-27, sections 1 item 2, 11 and 15).
+
+1. `billing_plans.reports` becomes `credits`. The figures are unchanged: one
+   report was one credit, so every balance converts one to one, in place.
+2. The ledger learns two events: `report_ready` (the one charge, 1, 2 or 4
+   credits by the job's level) and `report_refund` (a credit returned for a
+   report that failed or never became ready).
+3. `report_credit_waits`: a finished assessment whose report waits for
+   credits, with the date it started waiting and the date it was released.
+   Tenant table: RLS policy and grant.
+4. `credit_purchases.trial_reminder_7_sent_at` and `trial_reminder_1_sent_at`:
+   each Trial reminder is sent once.
+5. `jobs.credit_cost_per_report` holds 1, 2 or 4 (the level's credits, fixed
+   at publish); the retired STEM rate of 1.5 becomes the 1 it was charged at.
+6. DATA FIX (item 2). Every credit charged at completion for an application
+   with no ready report is returned: an application with no V-HINT Analysis,
+   unless its graded report is an older standalone report (graded from an
+   assessment taken before the paper). Idempotent (the refund's ledger key
+   names the charge it returns), audited (one audit_log row per refund),
+   and the drawn sub-units go back to the lots they came from while those
+   lots are still live. The report is charged again, by level, if it later
+   becomes ready.
+
+Revision ID: 0173_credits_by_level
+Revises: 0172_outcome_records
+"""
+from alembic import op
+
+revision = "0173_credits_by_level"
+down_revision = "0172_outcome_records"
+branch_labels = None
+depends_on = None
+
+TABLE = "report_credit_waits"
+
+_EVENTS_BEFORE = (
+    "grant",
+    "completed_assessment",
+    "incomplete_assessment",
+    "no_show",
+    "old_profile_review",
+    "adjustment",
+    "expiry",
+)
+_EVENTS_AFTER = _EVENTS_BEFORE + ("report_ready", "report_refund")
+
+
+def _event_check(values: tuple[str, ...]) -> str:
+    joined = ", ".join(f"'{value}'" for value in values)
+    return f"event_type IN ({joined})"
+
+
+#: The refund, one statement: find, return, restore the lots, audit.
+_REFUND_SQL = """
+WITH unready AS (
+    SELECT e.id, e.tenant_id, e.job_candidate_link_id AS link_id,
+           -e.subunits_delta AS units
+      FROM credit_ledger e
+     WHERE e.event_type = 'completed_assessment'
+       AND e.subunits_delta < 0
+       AND e.job_candidate_link_id IS NOT NULL
+       AND NOT EXISTS (
+            SELECT 1 FROM vhint_analyses v
+             WHERE v.job_candidate_link_id = e.job_candidate_link_id)
+       AND NOT EXISTS (
+            SELECT 1 FROM functional_skills_reports f
+             WHERE f.job_candidate_link_id = e.job_candidate_link_id
+               AND NOT EXISTS (
+                    SELECT 1 FROM assessment_conversations c
+                     WHERE c.job_candidate_link_id = f.job_candidate_link_id
+                       AND c.mode NOT IN ('conversational', 'video_interview')))
+), refunded AS (
+    INSERT INTO credit_ledger
+        (id, tenant_id, event_type, subunits_delta, job_candidate_link_id,
+         idempotency_key, metadata_json, created_at)
+    SELECT gen_random_uuid(), tenant_id, 'report_refund', units, link_id,
+           'report-refund:' || id::text,
+           jsonb_build_object(
+               'refunds_entry', id::text,
+               'reason', 'report_not_ready',
+               'migration', '0173_credits_by_level'),
+           now()
+      FROM unready
+    ON CONFLICT (idempotency_key) DO NOTHING
+    RETURNING tenant_id, job_candidate_link_id, subunits_delta, metadata_json
+), drawn AS (
+    SELECT d.lot_id, sum(d.subunits) AS units
+      FROM credit_lot_draws d
+      JOIN refunded r ON d.ledger_entry_id = (r.metadata_json->>'refunds_entry')::uuid
+     GROUP BY d.lot_id
+), restored AS (
+    UPDATE credit_lots lot
+       SET remaining_subunits = least(lot.original_subunits, lot.remaining_subunits + drawn.units)
+      FROM drawn
+     WHERE lot.id = drawn.lot_id
+       AND lot.expired_at IS NULL
+       AND (lot.expires_at IS NULL OR lot.expires_at > now())
+    RETURNING lot.id
+)
+INSERT INTO audit_log
+    (id, tenant_id, actor_user_id, action, target_type, target_id, metadata_json,
+     application_id, at)
+SELECT gen_random_uuid(), tenant_id, NULL, 'credit_returned_report_not_ready',
+       'job_candidate_link', job_candidate_link_id::text,
+       jsonb_build_object(
+           'credits', subunits_delta / 60,
+           'refunds_entry', metadata_json->>'refunds_entry',
+           'migration', '0173_credits_by_level'),
+       job_candidate_link_id, now()
+  FROM refunded
+"""
+
+
+def upgrade() -> None:
+    op.execute("SELECT set_config('app.bypass_rls', 'on', true)")
+
+    op.execute("ALTER TABLE billing_plans RENAME COLUMN reports TO credits")
+
+    op.execute("ALTER TABLE credit_ledger DROP CONSTRAINT ck_credit_ledger_event_type")
+    op.execute(
+        "ALTER TABLE credit_ledger ADD CONSTRAINT ck_credit_ledger_event_type "
+        f"CHECK ({_event_check(_EVENTS_AFTER)})"
+    )
+
+    op.execute(
+        f"""
+        CREATE TABLE {TABLE} (
+            id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+            job_candidate_link_id uuid NOT NULL
+                REFERENCES job_candidate_links(id) ON DELETE CASCADE,
+            job_id uuid NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+            job_level varchar(16),
+            credits_needed integer NOT NULL CHECK (credits_needed > 0),
+            released_at timestamptz,
+            created_at timestamptz NOT NULL DEFAULT now(),
+            CONSTRAINT uq_report_credit_waits_link UNIQUE (job_candidate_link_id)
+        )
+        """
+    )
+    op.execute(
+        f"CREATE INDEX ix_report_credit_waits_tenant_open ON {TABLE} (tenant_id, released_at)"
+    )
+    scope = (
+        "tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid "
+        "OR current_setting('app.bypass_rls', true) = 'on'"
+    )
+    op.execute(f"ALTER TABLE {TABLE} ENABLE ROW LEVEL SECURITY")
+    op.execute(f"ALTER TABLE {TABLE} FORCE ROW LEVEL SECURITY")
+    op.execute(
+        f"CREATE POLICY {TABLE}_tenant_isolation ON {TABLE} USING ({scope}) WITH CHECK ({scope})"
+    )
+    op.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {TABLE} TO pickready_app")
+
+    op.execute(
+        "ALTER TABLE credit_purchases "
+        "ADD COLUMN trial_reminder_7_sent_at timestamptz, "
+        "ADD COLUMN trial_reminder_1_sent_at timestamptz"
+    )
+
+    # A job's credits per report come from its level: 1, 2 or 4. The STEM
+    # rate of 1.5 was retired before this (every report was charged 1), so
+    # such a row is set to the 1 it was charged at.
+    op.execute("ALTER TABLE jobs DROP CONSTRAINT ck_jobs_credit_cost_per_report")
+    op.execute("UPDATE jobs SET credit_cost_per_report = 1.0 WHERE credit_cost_per_report = 1.5")
+    op.execute(
+        "ALTER TABLE jobs ADD CONSTRAINT ck_jobs_credit_cost_per_report "
+        "CHECK (credit_cost_per_report IN (1.0, 2.0, 4.0))"
+    )
+
+    op.execute(_REFUND_SQL)
+
+
+def downgrade() -> None:
+    op.execute("SELECT set_config('app.bypass_rls', 'on', true)")
+    # REFUSES once a row only this revision can hold exists: dropping the new
+    # ledger events would delete charges and refunds customers have seen.
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM credit_ledger
+                        WHERE event_type IN ('report_ready', 'report_refund')) THEN
+                RAISE EXCEPTION 'credit_ledger holds report_ready or report_refund rows; '
+                    'they are customer history and cannot be removed by a downgrade';
+            END IF;
+            IF EXISTS (SELECT 1 FROM jobs WHERE credit_cost_per_report IN (2.0, 4.0)) THEN
+                RAISE EXCEPTION 'jobs are priced at 2 or 4 credits per report by level; '
+                    'the earlier constraint cannot hold them';
+            END IF;
+            IF EXISTS (SELECT 1 FROM report_credit_waits) THEN
+                RAISE EXCEPTION 'report_credit_waits holds reports waiting for credits; '
+                    'release them before a downgrade';
+            END IF;
+        END $$
+        """
+    )
+    op.execute(
+        "ALTER TABLE credit_purchases "
+        "DROP COLUMN trial_reminder_7_sent_at, DROP COLUMN trial_reminder_1_sent_at"
+    )
+    op.execute(f"DROP TABLE {TABLE}")
+    op.execute("ALTER TABLE jobs DROP CONSTRAINT ck_jobs_credit_cost_per_report")
+    op.execute(
+        "ALTER TABLE jobs ADD CONSTRAINT ck_jobs_credit_cost_per_report "
+        "CHECK (credit_cost_per_report IN (1.0, 1.5))"
+    )
+    op.execute("ALTER TABLE credit_ledger DROP CONSTRAINT ck_credit_ledger_event_type")
+    op.execute(
+        "ALTER TABLE credit_ledger ADD CONSTRAINT ck_credit_ledger_event_type "
+        f"CHECK ({_event_check(_EVENTS_BEFORE)})"
+    )
+    op.execute("ALTER TABLE billing_plans RENAME COLUMN credits TO reports")

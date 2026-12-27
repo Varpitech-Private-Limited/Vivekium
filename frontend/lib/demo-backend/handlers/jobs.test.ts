@@ -92,7 +92,7 @@ describe("company hiring routes", () => {
     expect(invited.body).toMatchObject({ invited: 1 });
   });
 
-  it("answers 402 and invites nobody when the reports do not cover the batch, and creates no job at zero", async () => {
+  it("invites with an empty balance, and creates no job at zero", async () => {
     as("p-owner");
     const leave = (reports: number) =>
       update((draft) => {
@@ -100,12 +100,11 @@ describe("company hiring routes", () => {
         Object.assign(pool, { lots: [], ledger: [{ id: "led-one", at: "2026-12-01T00:00:00.000Z", event: "added", delta: reports, note: "Test" }] });
       });
     leave(1);
-    const refused = await call("POST", "/pipeline/jobs/job-backend/select-candidates", { link_ids: ["app-sam-backend"] });
-    expect(refused).toMatchObject({ status: 402, body: { detail: expect.stringMatching(/^Not enough reports\..*Nobody was invited\./) } });
-    expect(getState().applications.find((item) => item.id === "app-sam-backend")!.stage).not.toBe("Action needed");
     leave(0);
+    const invited = await call("POST", "/pipeline/jobs/job-backend/select-candidates", { link_ids: ["app-sam-backend"] });
+    expect(invited.status).not.toBe(402);
     for (const path of ["/jobs", "/jobs/generate-jd"]) {
-      expect(await call("POST", path, { title: "Support Engineer", grade: "Junior" })).toMatchObject({ status: 402, body: { detail: expect.stringContaining("reports are used up") } });
+      expect(await call("POST", path, { title: "Support Engineer", grade: "Junior" })).toMatchObject({ status: 402, body: { detail: expect.stringContaining("credits are used up") } });
     }
   });
 

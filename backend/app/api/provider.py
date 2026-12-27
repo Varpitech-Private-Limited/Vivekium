@@ -905,16 +905,14 @@ async def reclassify_job(
     """Support-team reclassification (Part 3 §8, §9).
 
     Permitted ONLY while no candidate has completed an assessment against the
-    job. `classification_locked` is stamped by the completion charge, and a
-    live count backs it up so a race between a completing assessment and this
-    call cannot slip a reclassification through: once any completed
+    job. The live count decides (a `classification_locked` flag stamped by the
+    former completion charge still holds for the jobs it was set on): once any completed
     conversation exists, the answer is a credit adjustment, never a
     retroactive reclassification.
     """
     from sqlalchemy import text as sql_text
 
     from app.models.job import Job
-    from app.services import stem_classification
 
     job = await session.get(Job, job_id)
     if job is None:
@@ -942,9 +940,6 @@ async def reclassify_job(
 
     previous = job.role_classification
     job.role_classification = body.role_classification
-    job.credit_cost_per_report = stem_classification.credit_cost(
-        body.role_classification
-    )
     job.classification_overridden = True
     job.classification_override_by = user.user_id
     job.classification_tentative = False
@@ -960,13 +955,11 @@ async def reclassify_job(
             "from": previous,
             "to": body.role_classification,
             "reason": body.reason,
-            "credit_cost_per_report": float(job.credit_cost_per_report),
         },
     )
     return ReclassifyJobOut(
         job_id=job.id,
         role_classification=job.role_classification,
-        credit_cost_per_report=float(job.credit_cost_per_report),
         classification_overridden=True,
     )
 

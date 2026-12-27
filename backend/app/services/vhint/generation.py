@@ -50,7 +50,7 @@ from app.models.candidate import Candidate, JobCandidateLink, Profile
 from app.models.job import Job
 from app.models.vhint import JoinStayAnswers, VHintAnalysis
 from app.prompts import registry
-from app.services import assessment_contract, compensation_guard, cost_telemetry, evaluation_cycles, rating
+from app.services import assessment_contract, compensation_guard, cost_telemetry, credits, evaluation_cycles, rating
 from app.services.activity import events as ev
 from app.services.activity.stream import ActivityStream
 from app.services.agent_loop import Defect
@@ -645,6 +645,9 @@ async def generate(
         activity.emit(ev.RESULTS_RECORDED)
     session.add(row)
     await session.flush()
+    # The report is ready: its credits are used in the same transaction, so a
+    # report that fails is never charged (final build document, section 11).
+    await credits.charge_report(session, tenant_id=link.tenant_id, link_id=link.id, job=source.job)
     logger.info("vhint.analysis_written link_id=%s version=%s", link.id, version)
     return row
 

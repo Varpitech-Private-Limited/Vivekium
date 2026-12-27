@@ -356,8 +356,9 @@ class JobOut(BaseModel):
 
     # ── STEM / Non-STEM classification (Master Directive Part 3 §7) ─────────
     # Visible to the client on the job card and detail page, READ-ONLY (Rule
-    # 5): the label and what a report costs, nothing else. Confidence and
-    # signals are Provider Portal material and are not emitted here.
+    # 5). Confidence and signals are Provider Portal material and are not
+    # emitted here. `credit_cost_per_report` is the credits one V-HINT report
+    # uses, fixed from the job level at publish (`credits.fix_job_credit_cost`).
     role_classification: str = "NON_STEM"
     credit_cost_per_report: float = 1.0
 
@@ -531,7 +532,6 @@ class JDGenerateOut(BaseModel):
     # and cost are display-only (read-only badge, Part 3 §7.1).
     jd_draft_id: uuid.UUID | None = None
     role_classification: str = "NON_STEM"
-    credit_cost_per_report: float = 1.0
 
     # ── Legacy mirrors (evolve additively) ───────────────────────────────────
     # Before 2026-07-28 this endpoint returned the JD section dict at the TOP

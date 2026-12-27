@@ -115,14 +115,14 @@ def charge_invoice(charge: BillingTransaction, tenant: Tenant) -> gst_invoice.In
         bill_to=credit_packs.bill_to(tenant),
         lines=[
             gst_invoice.LineInput(
-                f"Vivekium reports: {charge.plan_slug.title()} monthly plan",
+                f"Vivekium credits: {charge.plan_slug.title()} monthly plan",
                 charge.assessments_granted,
                 charge.subtotal_inr * 100,
             )
         ],
         grand_total_inr=charge.amount_inr,
         terms=(
-            "Unused reports expire three months after purchase. Payment is due in "
+            "Unused credits expire three months after purchase. Payment is due in "
             "full at purchase. This is a computer-generated invoice."
         ),
     )

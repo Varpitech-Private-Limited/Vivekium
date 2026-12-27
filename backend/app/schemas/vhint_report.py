@@ -279,7 +279,7 @@ class VHintReportOut(VHintReport, DecisionOut):
 class ReportStateOut(_Strict):
     """Where an application's report stands, in words."""
 
-    state: Literal["ready", "being_written", "waiting", "failed"]
+    state: Literal["ready", "being_written", "waiting", "failed", "waiting_for_credits"]
     message: str
     #: What has to happen first, one plain sentence each. Empty unless waiting.
     waiting_for: list[str]

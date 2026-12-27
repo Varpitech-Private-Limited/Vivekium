@@ -236,6 +236,7 @@ EXPECTED_QUEUE = {
     "pickready.send_bgv_inquiry": Queue.MAIL,
     "pickready.sync_mailbox": Queue.MAIL,
     "pickready.send_credit_warning_email": Queue.MAIL,
+    "pickready.send_trial_reminders": Queue.MAIL,
     "pickready.send_credit_invoice_email": Queue.MAIL,
     "pickready.cascade_erasure": Queue.DATA_DUTIES,
     "pickready.bgv_auto_maintenance": Queue.DATA_DUTIES,

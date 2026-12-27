@@ -172,6 +172,7 @@ def test_the_scoring_task_takes_the_lock_before_it_spends_anything() -> None:
         "after both runs have paid for the whole model chain."
     )
     for later in (
+        "waits_for_credits",
         "restriction_reason",
         "has_positive_balance",
         "run_assessment",

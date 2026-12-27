@@ -67,13 +67,6 @@ log = logging.getLogger(__name__)
 STEM = "STEM"
 NON_STEM = "NON_STEM"
 
-#: Monthly plans guarantee completed assessments at the same credit cost for
-#: every role classification.
-CREDIT_COST: dict[str, Decimal] = {
-    STEM: Decimal("1.0"),
-    NON_STEM: Decimal("1.0"),
-}
-
 #: §4.4 — the label boundary. At or above this stem-score the role is STEM.
 STEM_THRESHOLD = 0.50
 #: §4.4 / Part 3 §9 — the tentative band routed to the Classification Review
@@ -236,10 +229,6 @@ class ClassificationResult:
     #: The body score before the occupational floor or ceiling was applied.
     #: Kept so a reviewer can see what the two layers each contributed.
     body_score: float = 0.0
-
-    @property
-    def credit_cost_per_report(self) -> Decimal:
-        return CREDIT_COST[self.classification]
 
     @property
     def explanation(self) -> list[str]:
@@ -722,10 +711,8 @@ def classify_safe(raw_jd_text: str, job_title: str = "") -> ClassificationResult
 
 
 def credit_cost(classification: str | None) -> Decimal:
-    """Part 5 Rule 9: NULL/unknown classification defaults to Non-STEM (1.0)
-    and is a logged data error, never a hard failure at deduction time."""
-    if classification not in CREDIT_COST:
-        if classification is not None:
-            log.error("stem_classification.unknown_value %r", classification)
-        return CREDIT_COST[NON_STEM]
-    return CREDIT_COST[classification]
+    """Historical only. Applied migration 0096 imports this to write the rate
+    of its 2026 backfill, and an applied migration is never edited. Nothing in
+    the application prices a report by classification: credits per report
+    come from the job level, fixed at publish (`credits.fix_job_credit_cost`)."""
+    return Decimal("1.0")

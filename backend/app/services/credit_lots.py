@@ -9,8 +9,8 @@ last absence is the one that matters: FIFO is not reconstructible after the
 fact from deltas alone, so it has to be recorded as it happens.
 
 `credit_lots` is the batch; `credit_lot_draws` is the linkage. A grant creates
-one lot, a consumption draws from the oldest valid lot first, and a consumption
-larger than the oldest lot's remainder spans lots and writes one draw row each.
+one lot, a charge draws from the valid lot that ends first, and a charge
+larger than that lot's remainder spans lots and writes one draw row each.
 
 THE OWNER'S RULING, AND WHY IT IS A NULL RATHER THAN A DATE COMPARISON
 ----------------------------------------------------------------------
@@ -279,7 +279,7 @@ async def draw_fifo(
     ledger_entry_id: uuid.UUID,
     subunits: int,
 ) -> int:
-    """Draw `subunits` from the oldest valid lots first. Returns what was drawn.
+    """Draw `subunits` from the lots that end first. Returns what was drawn.
 
     Less than asked means the pool did not cover the charge, which is a normal
     and permitted state: the ledger debit has already been written in full by
@@ -288,12 +288,9 @@ async def draw_fifo(
     raised so the caller can record it; raising here would turn "the customer
     is over their limit" into "the assessment failed".
 
-    A never-expiring lot and an expiring one are ordered by `issued_at` alone,
-    with no preference between them. Spending the expiring one first would
-    arguably serve the customer better, but it would also mean the FIFO order
-    depends on a property of the lot rather than on its age, so two customers
-    with identical purchase histories in a different order would be charged
-    against different batches. The order is age, and it is total.
+    The credits that end first are spent first (final build document,
+    section 11): ordered by expiry, a never-expiring lot last, then by age and
+    id, so the order is total and reproducible.
     """
     if subunits <= 0:
         raise ValueError("A draw must be positive")
@@ -309,7 +306,7 @@ async def draw_fifo(
                     WHERE tenant_id = :tid
                       AND remaining_subunits > 0
                       AND (expires_at IS NULL OR expires_at > now())
-                    ORDER BY issued_at, id
+                    ORDER BY expires_at NULLS LAST, issued_at, id
                     LIMIT 1
                     FOR UPDATE
                     """

@@ -1,17 +1,16 @@
 """Access is not credit: `entitlements.restriction_reason` against a real ledger.
 
-Owner spec 2026-09-29, sections 2.10 and 25. A company at zero still signs in
-and reads everything; what the pool refuses is new work that will cost
-credits, at the moment that work is committed. This file drives the ONE
-question every gate asks, over real ledger rows, and pins:
+Owner spec 2026-09-29, sections 2.10 and 25, as amended by the final build
+document (2026-12-27, section 11): credits are used only when a V-HINT report
+is ready, so nothing that involves a candidate is gated. This file pins:
 
-* each action's answer at a funded, an empty and a short balance, and the
-  exact sentence each refusal carries (a candidate's names no billing term);
-* an invitation batch is asked about as a whole, at the job's role rate;
+* the two remaining actions at a funded and an empty balance, with the exact
+  sentence each refusal carries, in credits;
 * a demonstration tenant is never refused;
-* an unknown action RAISES rather than reading as "allowed";
-* every API gate routes through it (the three route-facing call sites), so a
-  refusal cannot be worded two ways.
+* an unknown action RAISES rather than reading as "allowed", and the
+  candidate actions (send, start) no longer exist;
+* the job gate routes through it, and the invitation and start paths ask no
+  credit question at all.
 """
 from __future__ import annotations
 
@@ -24,7 +23,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
-from app.models.billing import EVENT_COMPLETED, ROLE_NON_STEM, ROLE_STEM, SUBUNITS_PER_CREDIT
+from app.models.billing import SUBUNITS_PER_CREDIT
 from app.services import credits, entitlements
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
@@ -65,39 +64,32 @@ def test_an_unknown_action_raises() -> None:
         asyncio.run(entitlements.restriction_reason(None, uuid.uuid4(), "read_reports"))
 
 
-def test_the_candidate_sentence_names_no_billing_term() -> None:
-    sentence = entitlements.START_ASSESSMENT_DETAIL.lower()
-    for word in ("credit", "balance", "billing", "subscription", "purchase"):
-        assert word not in sentence, word
+def test_the_candidate_actions_are_gone() -> None:
+    assert entitlements.ACTIONS == {
+        entitlements.ACTION_CREATE_JOB,
+        entitlements.ACTION_BILLABLE_AI_WORK,
+    }
+    for gone in ("send_assessment", "start_assessment"):
+        import asyncio
+
+        with pytest.raises(ValueError):
+            asyncio.run(entitlements.restriction_reason(None, uuid.uuid4(), gone))
 
 
-def test_the_shortfall_names_count_rate_balance_and_gap() -> None:
-    from decimal import Decimal
-
-    sentence = entitlements.shortfall_detail(
-        count=3,
-        role_classification=ROLE_STEM,
-        required=Decimal("3"),
-        balance=Decimal("2"),
-    )
-    assert "3 candidates" in sentence
-    assert "STEM role" in sentence
-    assert "needs 1 report per V-HINT Analysis" in sentence
-    assert "3 reports in all" in sentence
-    assert "Not enough reports for another invitation" in sentence
-    assert "2 reports, 1 short" in sentence
-    assert "Nobody was invited" in sentence
+def test_refusals_speak_of_credits() -> None:
+    for sentence in (entitlements.CREATE_JOB_DETAIL, entitlements.BILLABLE_AI_WORK_DETAIL):
+        assert "credits" in sentence and "report" not in sentence.lower()
 
 
 @pytest.mark.asyncio
-async def test_each_action_against_a_funded_an_empty_and_a_short_pool() -> None:
+async def test_each_action_against_a_funded_and_an_empty_pool() -> None:
     engine, factory = await _factory_or_skip()
     try:
         async with factory() as session:
             await session.execute(text("SELECT set_config('app.bypass_rls', 'on', false)"))
             tenant = await _tenant(session)
 
-            # Empty: every action refused, each with its own sentence.
+            # Empty: both actions refused, each with its own sentence.
             reason = entitlements.restriction_reason
             assert await reason(session, tenant, entitlements.ACTION_CREATE_JOB) == (
                 entitlements.CREATE_JOB_DETAIL
@@ -105,50 +97,13 @@ async def test_each_action_against_a_funded_an_empty_and_a_short_pool() -> None:
             assert await reason(session, tenant, entitlements.ACTION_BILLABLE_AI_WORK) == (
                 entitlements.BILLABLE_AI_WORK_DETAIL
             )
-            assert await reason(
-                session, tenant, entitlements.ACTION_START_ASSESSMENT,
-                role_classification=ROLE_NON_STEM,
-            ) == entitlements.START_ASSESSMENT_DETAIL
-            refused = await reason(
-                session, tenant, entitlements.ACTION_SEND_ASSESSMENT,
-                role_classification=ROLE_NON_STEM, count=2,
-            )
-            assert refused is not None and "Nobody was invited" in refused
 
-            # One credit covers either kind of completed assessment, but a
-            # batch of two does not fit.
             await credits.grant(
                 session, tenant_id=tenant, subunits=SUBUNITS_PER_CREDIT,
                 idempotency_key=f"entitle-grant-{tenant}",
             )
             assert await reason(session, tenant, entitlements.ACTION_CREATE_JOB) is None
             assert await reason(session, tenant, entitlements.ACTION_BILLABLE_AI_WORK) is None
-            assert await reason(
-                session, tenant, entitlements.ACTION_START_ASSESSMENT,
-                role_classification=ROLE_NON_STEM,
-            ) is None
-            assert await reason(
-                session, tenant, entitlements.ACTION_START_ASSESSMENT,
-                role_classification=ROLE_STEM,
-            ) is None
-            short = await reason(
-                session, tenant, entitlements.ACTION_SEND_ASSESSMENT,
-                role_classification=ROLE_NON_STEM, count=2,
-            )
-            assert short is not None
-            assert "2 candidates" in short and "1 short" in short
-
-            # Spent into the negative: the charge is never refused, the NEXT
-            # piece of work is.
-            await credits.consume(
-                session, tenant_id=tenant, event_type=EVENT_COMPLETED,
-                idempotency_key=f"entitle-done-{tenant}-a",
-            )
-            await credits.consume(
-                session, tenant_id=tenant, event_type=EVENT_COMPLETED,
-                idempotency_key=f"entitle-done-{tenant}-b",
-            )
-            assert await reason(session, tenant, entitlements.ACTION_CREATE_JOB) is not None
 
             await session.rollback()
     finally:
@@ -164,7 +119,7 @@ async def test_a_demonstration_tenant_is_never_refused() -> None:
             demo = await _tenant(session, demo=True)
             for action in sorted(entitlements.ACTIONS):
                 assert await entitlements.restriction_reason(
-                    session, demo, action, role_classification=ROLE_STEM, count=50
+                    session, demo, action
                 ) is None, action
             await session.rollback()
     finally:
@@ -181,16 +136,18 @@ def _calls(path: pathlib.Path, name: str) -> int:
     )
 
 
-def test_every_api_gate_asks_the_one_question() -> None:
-    """One wording per refusal (rule 5): the three request-facing gates (a job,
-    an invitation, the start of an interview) ask
-    `restriction_reason` and none of them asks the balance functions itself."""
+def test_only_the_job_gate_asks_and_no_candidate_path_does() -> None:
+    """One wording per refusal (rule 5): the job gate asks `restriction_reason`
+    and no balance function itself; the invitation and the start of an
+    interview ask no credit question at all (final build document, section
+    11: sending and starting use no credits and are never refused)."""
+    jobs = BACKEND / "app/api/jobs.py"
+    assert _calls(jobs, "restriction_reason") >= 1
+    assert _calls(jobs, "has_positive_balance") == 0
     for relative in (
-        "app/api/jobs.py",
         "app/services/assessment_conversation/turns.py",
         "app/services/assessment_invitations.py",
     ):
         path = BACKEND / relative
-        assert _calls(path, "restriction_reason") >= 1, relative
-        for balance_question in ("has_positive_balance", "can_start_assessment"):
-            assert _calls(path, balance_question) == 0, (relative, balance_question)
+        for question in ("restriction_reason", "has_positive_balance", "waits_for_credits"):
+            assert _calls(path, question) == 0, (relative, question)

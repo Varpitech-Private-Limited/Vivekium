@@ -94,9 +94,10 @@ async def world(candidate):
 
 
 async def _charges(world) -> int:
+    """Credits charged for this application; none until its report is ready."""
     rows = await cw.committed(
-        cw.sessions(), "SELECT id FROM credit_ledger WHERE tenant_id = :t AND idempotency_key LIKE :k",
-        t=str(world.tenant), k=f"assessment:{world.conversation}:%",
+        cw.sessions(), "SELECT id FROM credit_ledger WHERE tenant_id = :t AND subunits_delta < 0",
+        t=str(world.tenant),
     )
     return len(rows)
 
@@ -677,7 +678,8 @@ async def test_an_answer_after_the_deadline_and_grace_is_not_recorded(
     assert await _answers(world) == []
     row = await cw.conversation_row(cw.sessions(), world)
     assert row.submit_reason == "time_up" and row.end_reason is None
-    assert await _charges(world) == 1
+    # Completion uses no credits; the ready report does (final build document, section 11).
+    assert await _charges(world) == 0
 
 
 async def test_an_answer_in_the_grace_is_recorded_and_ends_the_interview(
@@ -732,7 +734,7 @@ async def test_every_level_asks_exactly_its_count_with_follow_ups_and_reloads(
         assert len(await _answers(world)) == total
         row = await cw.conversation_row(cw.sessions(), world)
         assert row.submit_reason == "candidate" and row.end_reason == "prompts_exhausted"
-        assert await _charges(world) == 1
+        assert await _charges(world) == 0
     finally:
         await cw.cleanup(cw.sessions(), world)
 

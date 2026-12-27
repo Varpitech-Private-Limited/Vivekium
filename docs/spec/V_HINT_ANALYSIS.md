@@ -5,7 +5,7 @@
 
 ## 1. What it is
 
-One report for one candidate and one job, written once and never edited. Every grade is a word. It is written from the graded assessment ([ASSESSMENT_FLOW.md](ASSESSMENT_FLOW.md)), includes the proctoring report and background verification, and costs the one credit of the assessment (V-39). It helps; the hiring manager decides.
+One report for one candidate and one job, written once and never edited. Every grade is a word. It is written from the graded assessment ([ASSESSMENT_FLOW.md](ASSESSMENT_FLOW.md)), includes the proctoring report and background verification, and uses 1, 2 or 4 credits by job level, charged when it is ready and visible ([BILLING.md](BILLING.md)). It helps; the hiring manager decides.
 
 ## 2. Rules that do not reopen
 
@@ -214,14 +214,14 @@ An analysis of version 3.0, and an assessment graded before the V-HINT Analysis 
 
 ## 18. Join and Stay
 
-**Status:** the inputs, the candidate's questions and the rules are released since 2026-12-14 ([record](../history/verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)). How the report shows them changed with report 4.0 (2026-12-24). The rules and the one-credit price are approved (W-48, W-49); O-J4 and O-J5 stay open ([../decisions/OPEN.md](../decisions/OPEN.md)). No signed-in use on production is recorded yet. **Source:** the owner's specification section 19 and Join and Stay document of 11 December 2026, and W-94.
+**Status:** the inputs, the candidate's questions and the rules are released since 2026-12-14 ([record](../history/verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)). How the report shows them changed with report 4.0 (2026-12-24). The rules are approved (W-48, W-49) and Join and Stay is inside the report's credits; O-J4 and O-J5 stay open ([../decisions/OPEN.md](../decisions/OPEN.md)). No signed-in use on production is recorded yet. **Source:** the owner's specification section 19 and Join and Stay document of 11 December 2026, and W-94.
 
 ### 18.1 Purpose
 
 Join and Stay gives the V-HINT Analysis two sections, Joining Prediction and Stay Prediction. They show how likely the candidate is to join, and how likely to stay for the number of years the employer sets. It is a feature for every employer, not a custom build for one (V-53). It informs the decision and never makes it.
 
 - They are not parameters and never change any grade.
-- No extra credit: it is inside the same one credit (V-39; confirmed 2026-12-16, W-49).
+- No extra credit: it is inside the report's credits (W-49).
 - It sits under the existing consent, is made for one job only, and is removed at job closure.
 - It goes live with launch, in version one.
 

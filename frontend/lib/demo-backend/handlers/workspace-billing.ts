@@ -19,11 +19,11 @@ const EVENT: Record<Ledger["event"], string> = { added: "grant", used: "complete
 const sum = (rows: Ledger[]) => rows.reduce((total, row) => total + row.delta, 0);
 
 const EXHAUSTED =
-  "Your reports are used up. New jobs cannot be created and no further candidates can be moved into assessment. Buy a plan to continue. A conversation already in progress will finish, and its report is written as soon as reports are available.";
+  "Your credits are used up. New jobs cannot be created. Assessments continue, and each finished candidate's V-HINT report is prepared as soon as credits are added. Buy a plan to continue.";
 
 function alert(level: number, left: number): string | null {
-  if (level >= 2) return `Critical: Only ${left} reports remaining. Some assessments may not complete. At current usage, this covers approximately ${left} more assessments. Top up immediately.`;
-  if (level === 1) return `Reports running low. You have ${left} reports remaining. At current usage, this covers approximately ${left} more assessments. Top up now to keep your pipeline moving.`;
+  if (level >= 2) return `Only ${left} credits remaining. V-HINT reports wait once the credits are used up. Buy a plan now.`;
+  if (level === 1) return `Credits running low. You have ${left} credits remaining. Buy a plan to keep reports arriving without a wait.`;
   return null;
 }
 
@@ -84,12 +84,11 @@ function creditSummary(workspace: Workspace) {
     exhausted,
     low_balance: level > 0,
     balance_fraction: granted > 0 ? Math.max(0, left) / granted : 0,
-    low_balance_threshold: 0.3,
     warning_level: level,
     warning_1_threshold_credits: 20,
     warning_2_threshold_credits: 10,
-    estimated_assessments_remaining: Math.max(0, left),
-    average_credits_per_assessment: 1,
+    reports_waiting_for_credits: 0,
+    uploads_this_month: 0,
     alert_message: exhausted ? EXHAUSTED : alert(level, left),
     unlimited: false,
   };
@@ -110,7 +109,7 @@ function overview(companyId: string) {
 const planOut = (plan: Plan) => ({
   id: plan.id,
   name: plan.name,
-  reports: plan.reports,
+  credits: plan.reports,
   price_inr: plan.price,
   gst_inr: gstOn(plan.price),
   total_inr: plan.price + gstOn(plan.price),
@@ -127,6 +126,38 @@ function reader() {
 }
 
 route("GET", "/billing/overview", () => overview(reader().companyId));
+
+/** The corner of every company page: balance, days to the nearest expiry, every expiry date. */
+route("GET", "/billing/credit-chip", () => {
+  const workspace = current(reader().companyId);
+  const at = new Date().toISOString();
+  const lots = workspace.lots.filter((lot) => lot.left > 0 && lot.expiresAt > at).sort((a, b) => a.expiresAt.localeCompare(b.expiresAt));
+  const nearest = lots[0]?.expiresAt;
+  return {
+    balance_credits: String(balance(workspace, at)),
+    days_left: nearest ? Math.max(0, Math.floor((Date.parse(nearest) - Date.now()) / 86_400_000)) : null,
+    expiries: lots.map((lot) => ({ expires_at: lot.expiresAt, credits: String(lot.left) })),
+    reports_waiting_for_credits: 0,
+    unlimited: false,
+  };
+});
+
+/** Credits for one report at a job level, and the reports the balance allows. */
+const LEVEL_CREDITS: Record<string, number> = { "Entry Level": 1, Junior: 1, Managerial: 2, Leadership: 4, CXO: 4 };
+route("GET", "/billing/credit-hint", ({ query }) => {
+  const level = query.get("level") ?? "";
+  const perReport = LEVEL_CREDITS[level];
+  if (!perReport) throw refuse(422, "Unknown job level.");
+  const left = balance(current(reader().companyId));
+  return {
+    level,
+    credits_per_report: perReport,
+    balance_credits: String(left),
+    reports_allowed: Math.max(0, Math.floor(left / perReport)),
+    unlimited: false,
+    levels: Object.entries(LEVEL_CREDITS).map(([name, credits]) => ({ level: name, credits_per_report: credits })),
+  };
+});
 
 route("GET", "/billing/ledger", ({ query }) => {
   const viewer = reader();
@@ -171,11 +202,11 @@ route("GET", "/billing/purchases/:id/invoice", ({ params }) => {
     at: row.at,
     billTo: detailsOut(s, companyId),
     states: STATES,
-    description: `Vivekium reports: ${row.name}`,
+    description: `Vivekium credits: ${row.name}`,
     quantity: row.reports,
     subtotal: row.price,
     total: row.price + row.gst,
-    terms: `Unused reports are valid for ${validity} from the date of this invoice. Payment is due in full at purchase. This is a computer-generated invoice.`,
+    terms: `Unused credits are valid for ${validity} from the date of this invoice. Payment is due in full at purchase. This is a computer-generated invoice.`,
   });
   return file(new Blob([pdf as BlobPart], { type: "application/pdf" }), `${row.invoice}.pdf`, "application/pdf");
 });

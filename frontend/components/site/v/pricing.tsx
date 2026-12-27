@@ -1,11 +1,170 @@
-// Converted verbatim from the owner's Vivekium Website Preview (2026-12-24). Keep it in step with that file.
+// The pricing page: the owner's text, word for word (final build document
+// 2026-12-27, sections 2, 11 and 12). Checkout charges the billing API's price.
+
+import { PlanFinder } from "@/components/billing/plan-finder";
+import { reportsFor } from "@/lib/plan-finder";
+
+/** The C-11 plans as this page shows them (the API is the price source for checkout). */
+export const PRICING_PLANS = [
+  { id: "trial", name: "Trial", price: "₹9,999", price_inr: 9_999, credits: 20, one_time: true },
+  { id: "starter", name: "Starter", price: "₹24,000", price_inr: 24_000, credits: 48, one_time: false },
+  { id: "growth", name: "Growth", price: "₹52,800", price_inr: 52_800, credits: 110, one_time: false },
+  { id: "scale", name: "Scale", price: "₹1,19,600", price_inr: 119_600, credits: 260, one_time: false },
+  { id: "pro", name: "Pro", price: "₹2,42,000", price_inr: 242_000, credits: 550, one_time: false },
+];
+
+const LEVELS = [
+  ["Entry Level", "Freshers with no work experience, who will learn the work under guidance", 1],
+  ["Junior", "Has some work experience and does the work personally, following given instructions and goals", 1],
+  ["Managerial", "Manages a team, or is responsible for a sub-function or specialised area", 2],
+  ["Leadership", "Responsible for a complete function, business unit or region", 4],
+  ["CXO", "Part of the top team, responsible for the direction and results of the whole company", 4],
+] as const;
+
+const IN_EVERY_REPORT = [
+  "Personal assessment: questions prepared for each candidate from the resume and your job",
+  "Speak or type: candidates answer in the way they prefer",
+  "Clear grades with reasons, and the proof behind each one",
+  "Job requirements, functional alignment, business match and performance outcomes",
+  "Join and Stay: how likely the candidate is to join, and to stay for the period you choose",
+  "AI skills, checked for every job and level",
+  "Interview questions for your team",
+  "Background verification with previous employers, after the candidate agrees",
+  "PDF report",
+];
+
+const IN_EVERY_PLAN = [
+  "Unlimited jobs, recruiters and candidates. Fair use applies.",
+  "All features",
+  "No credits used for failed or unfinished reports",
+];
+
+const QUESTIONS = [
+  ["How long is a job valid?", "Each job is valid for 30 days from publishing. After 30 days, it can be activated as a new job."],
+  ["When is a credit used?", "Only when a V-HINT report is ready. Upload as many candidates as you need."],
+  ["Why do higher levels use more credits?", "The assessment goes deeper. A CXO is asked about business results, people, money and risk, so more proof is needed."],
+  ["What happens after the Trial?", "The Trial is valid for one month and available once for each company. Unused Trial credits do not carry forward. After that, choose any plan. Credits work the same way in every plan."],
+  ["What happens to unused credits in other plans?", "They carry forward for three months."],
+  ["Do you charge a percentage of salary?", "No. There is no percentage of salary and no joining fee."],
+] as const;
 
 export function PricingPage() {
   return (
     <div className="vs page" id="p-pricing">
-      <section className="sec" style={{paddingBottom: "40px"}}><div className="w st"><h1>Plans and Pricing</h1><p className="lead">Choose a plan by the number of candidates you expect to assess. Every plan has every feature.</p><p style={{color: "var(--ink)", fontWeight: "600"}}>Prices exclude GST.</p></div></section>
-<section style={{paddingBottom: "88px"}}><div className="w g5"><div className="card"><div style={{height: "30px"}}></div><h3>Trial</h3><p style={{font: "700 32px/1.1 Outfit", color: "var(--ink)"}}>₹9,999</p><p><b>for 20 reports</b></p><p className="note" style={{minHeight: "72px"}}>Valid for 30 days, once for each company</p><a className="btn o" href="/company/register?plan=trial">Start Trial</a></div><div className="card"><div style={{height: "30px"}}></div><h3>Starter</h3><p style={{font: "700 32px/1.1 Outfit", color: "var(--ink)"}}>₹24,000</p><p><b>for 48 reports</b></p><p className="note" style={{minHeight: "72px"}}>Unused reports roll over for three months</p><a className="btn o" href="/company/register?plan=starter">Buy Now</a></div><div className="card vv"><div style={{height: "30px"}}><span className="g me">Recommended</span></div><h3>Growth</h3><p style={{font: "700 32px/1.1 Outfit", color: "#fff"}}>₹52,800</p><p><b>for 110 reports</b></p><p className="note" style={{minHeight: "72px"}}>Unused reports roll over for three months</p><a className="btn o" href="/company/register?plan=growth">Buy Now</a></div><div className="card"><div style={{height: "30px"}}></div><h3>Scale</h3><p style={{font: "700 32px/1.1 Outfit", color: "var(--ink)"}}>₹1,19,600</p><p><b>for 260 reports</b></p><p className="note" style={{minHeight: "72px"}}>Unused reports roll over for three months</p><a className="btn o" href="/company/register?plan=scale">Buy Now</a></div><div className="card"><div style={{height: "30px"}}></div><h3>Pro</h3><p style={{font: "700 32px/1.1 Outfit", color: "var(--ink)"}}>₹2,42,000</p><p><b>for 550 reports</b></p><p className="note" style={{minHeight: "72px"}}>Unused reports roll over for three months</p><a className="btn o" href="/company/register?plan=pro">Buy Now</a></div></div></section>
-<section className="sec pale"><div className="w st"><h2>How reports are used</h2><div className="g2" style={{gap: "22px", alignItems: "stretch"}}><div className="card"><span className="ico"><svg aria-hidden="true" fill="none" height="26" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="26"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M10 9H8" /> <path d="M16 13H8" /> <path d="M16 17H8" /></svg></span><h3>One report</h3><p>One candidate’s V-HINT Analysis for one job.</p></div><div className="card"><span className="ico"><svg aria-hidden="true" fill="none" height="26" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="26"><circle cx="12" cy="12" r="10" /> <path d="m16 9-5.5 5.5L8 12" /></svg></span><h3>An unfinished assessment uses no report</h3><p>This includes one that is never opened or is left midway.</p></div><div className="card"><span className="ico"><svg aria-hidden="true" fill="none" height="26" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="26"><path d="m17 2 4 4-4 4" /> <path d="M3 11v-1a4 4 0 0 1 4-4h14" /> <path d="m7 22-4-4 4-4" /> <path d="M21 13v1a4 4 0 0 1-4 4H3" /></svg></span><h3>When your reports are used</h3><p>Renew for another month or move to a larger plan at any time.</p></div><div className="card"><span className="ico"><svg aria-hidden="true" fill="none" height="26" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="26"><path d="M18 21a8 8 0 0 0-16 0" /> <circle cx="10" cy="8" r="5" /> <path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3" /></svg></span><h3>No seats and no limits</h3><p>On jobs, recruiters or candidates.</p></div></div><div><a className="btn" href="/demo">Book Demo</a></div></div></section>
+      <section className="sec" style={{ paddingBottom: "40px" }}>
+        <div className="w st">
+          <h1>Plans and Pricing</h1>
+          <p className="lead">One clear price for every company. The bigger the plan, the lower the price per credit.</p>
+        </div>
+      </section>
+      <section style={{ paddingBottom: "56px" }}>
+        <div className="w st">
+          <h2>What is a credit?</h2>
+          <p className="lead">A credit is what you use to get a V-HINT report. Your plan gives you a number of credits, and each report uses 1, 2 or 4, based on the job level.</p>
+          <div className="tb">
+            <table>
+              <thead>
+                <tr>
+                  <th>Plan</th>
+                  <th>Price</th>
+                  <th>Credits</th>
+                  <th>Entry Level or Junior reports</th>
+                  <th>Managerial reports</th>
+                  <th>Leadership or CXO reports</th>
+                  <th><span className="sr-only">Buy</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {PRICING_PLANS.map((plan) => (
+                  <tr key={plan.id}>
+                    <td><b>{plan.name}</b></td>
+                    <td>{plan.price}</td>
+                    <td>{plan.credits}</td>
+                    <td>{reportsFor(plan.credits, "Junior")}</td>
+                    <td>{reportsFor(plan.credits, "Managerial")}</td>
+                    <td>{reportsFor(plan.credits, "CXO")}</td>
+                    <td>
+                      <a className="btn o" href={`/company/register?plan=${plan.id}`}>
+                        {plan.one_time ? "Start Trial" : "Buy Now"}
+                      </a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p style={{ color: "var(--ink)", fontWeight: 600 }}>GST is additional, as applicable.</p>
+          <p className="note">The report numbers show what you get if you use all credits for one level. You can mix levels in any plan.</p>
+        </div>
+      </section>
+      <section className="sec pale">
+        <div className="w st">
+          <h2>Credits for each job level</h2>
+          <div className="tb">
+            <table>
+              <thead>
+                <tr>
+                  <th>Level</th>
+                  <th>Definition</th>
+                  <th>Credits for one report</th>
+                </tr>
+              </thead>
+              <tbody>
+                {LEVELS.map(([level, definition, credits]) => (
+                  <tr key={level}>
+                    <td><b>{level}</b></td>
+                    <td>{definition}</td>
+                    <td>{credits}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="note">Every level gets the complete V-HINT report. At higher levels, Applied AI goes deeper into decisions, business impact and leadership, so the report uses more credits.</p>
+        </div>
+      </section>
+      <section className="sec">
+        <div className="w g2" style={{ alignItems: "start" }}>
+          <div className="card">
+            <h3>Included in every V-HINT report</h3>
+            <ul>
+              {IN_EVERY_REPORT.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </div>
+          <div className="card">
+            <h3>Included in every plan</h3>
+            <ul>
+              {IN_EVERY_PLAN.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
+      <section className="sec pale" id="faq">
+        <div className="w st">
+          <h2>Questions</h2>
+          <div>
+            {QUESTIONS.map(([q, a]) => (
+              <details key={q}>
+                <summary>{q}</summary>
+                <p>{a}</p>
+              </details>
+            ))}
+          </div>
+        </div>
+      </section>
+      <section className="sec" id="find-plan">
+        <div className="w st">
+          <h2>Not sure which plan suits you?</h2>
+          <p className="lead">Enter your hiring numbers and we will suggest one. The choice is always yours.</p>
+          <div className="card">
+            <PlanFinder plans={PRICING_PLANS} trialAvailable />
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

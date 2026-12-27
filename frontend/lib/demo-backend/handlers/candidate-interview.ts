@@ -23,7 +23,6 @@ import {
 } from "@/lib/demo-sim/interview";
 import { getState, update } from "@/lib/demo-sim/store";
 import type { Application, DemoState } from "@/lib/demo-sim/types";
-import { needReportToStart } from "@/lib/demo-sim/workspace";
 import type { AnswerBehaviour } from "@/lib/assessment/contracts";
 import type { WarningOut } from "@/lib/proctoring/api";
 import { projectsHold, projectsOf } from "../project-reading";
@@ -270,7 +269,6 @@ route("POST", `${LINKS}/start`, ({ params }) =>
     if (now_.state !== "ready") throw refuse(409, now_.message);
     const runtime = runtimeOf(application);
     if (!runtime.sessionId) throw refuse(409, SAID.noCheck);
-    needReportToStart(draft, findJob(draft, application.jobId), application.id);
     const started = runtime.interview as InterviewRun;
     started.startedAt = now();
     started.deadlineAt = new Date(Date.now() + MINUTES * 60_000).toISOString();

@@ -514,10 +514,7 @@ export default function OrgJobDetailPage() {
             <div className="flex flex-col items-start gap-2 sm:items-end">
               {/* Directive Part 3 Rule 5: the classification is VISIBLE here
                   and editable nowhere. Disputes go to support. */}
-              <RoleTypeBadge
-                classification={job.role_classification}
-                creditCost={job.credit_cost_per_report}
-              />
+              <RoleTypeBadge classification={job.role_classification} />
             </div>
           ) : undefined
         }

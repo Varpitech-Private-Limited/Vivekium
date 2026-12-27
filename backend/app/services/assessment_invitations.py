@@ -24,15 +24,9 @@ THREE PASSES, AND NOTHING IS WRITTEN UNTIL THE LAST
    that applicant with a reason. So is an applicant no matching run has taken
    in: the interview, the grade and the report all read the run's frozen inputs
    (`services/evaluation_cycles`), and there are none for them yet.
-2. ONE CREDIT QUESTION FOR THE WHOLE BATCH. `entitlements.restriction_reason`
-   (`send_assessment`, over `credits.can_start_assessment`) with `count` = the
-   eligible applicants. It used to ask about ONE report and
-   then invite everybody ticked, so a balance holding one assessment let a
-   recruiter invite two hundred people, each charged at completion into a
-   deficit nobody chose. A shortfall is refused in ONE sentence naming the
-   count, the cost, the balance and the gap, and nothing is written. The
-   separate "balance above zero" gate is folded into this one: a positive
-   count at a positive cost already demands a positive balance.
+2. NO CREDIT QUESTION. Sending uses no credits and is never refused for
+   want of them: credits are used only when a V-HINT report is ready, and a
+   report that finds too few waits (final build document, section 11).
 3. WRITE. The conversation row, the stage change, and two dispatches AFTER
    the commit: the invitation email and the candidate's questions.
 
@@ -63,7 +57,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.dual_mode import MODE_CONVERSATIONAL
 from app.models.email_log import EMAIL_TYPE_ASSESSMENT_INVITATION
 from app.models.enums import Role
-from app.services import entitlements, evaluation_cycles
+from app.services import evaluation_cycles
 from app.services import hiring_pipeline as pipeline
 from app.services.audit import audit
 from app.workers.dispatch import dispatch_after_commit
@@ -129,8 +123,7 @@ async def invite_batch(
     `remarks` is the recruiter's internal note, recorded on each history row
     (the "Move to" route passes it; the batch route has none).
 
-    Raises `InvitationRefused` (404 job, 409 not ready or closed, 402 short of
-    credits) BEFORE the first write, so a refusal leaves every application
+    Raises `InvitationRefused` (404 job, 409 not ready or closed) BEFORE the first write, so a refusal leaves every application
     exactly as it was.
     """
     now = now or datetime.now(timezone.utc)
@@ -214,19 +207,7 @@ async def invite_batch(
             continue
         eligible.append(link_id)
 
-    # ── Pass 2: one credit question for the whole batch ─────────────────────
-    if eligible:
-        refused = await entitlements.restriction_reason(
-            session,
-            tenant_id,
-            entitlements.ACTION_SEND_ASSESSMENT,
-            role_classification=job["role_classification"],
-            count=len(eligible),
-        )
-        if refused is not None:
-            raise InvitationRefused(402, refused)
-
-    # ── Pass 3: write, and dispatch after the commit ────────────────────────
+    # ── Pass 2: write, and dispatch after the commit ────────────────────────
     grade = job["assessment_grade"] or "non_managerial"
     transitions: list[pipeline.TransitionResult] = []
     for link_id in eligible:

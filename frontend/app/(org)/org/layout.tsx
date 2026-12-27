@@ -93,7 +93,7 @@ function CreditStatusAlert() {
           {credits.alert_message}
         </p>
         <Button asChild size="sm" variant="outline">
-          <Link href="/org/billing">{canPurchase ? "Buy reports" : "View report balance"}</Link>
+          <Link href="/org/billing">{canPurchase ? "Buy plans" : "View credit balance"}</Link>
         </Button>
       </div>
       <Dialog open={!acknowledged} onOpenChange={(open) => !open && acknowledge()}>
@@ -102,17 +102,17 @@ function CreditStatusAlert() {
             <DialogTitle className="flex items-center gap-2">
               <AlertTriangle className="h-5 w-5 text-amber-600" aria-hidden="true" />
               {credits.exhausted
-                ? "Reports used up"
+                ? "Credits used up"
                 : (credits.warning_level ?? 0) >= 2
-                  ? "Critical: 10 reports or fewer remaining"
-                  : "Reports running low"}
+                  ? "Critical: 10 credits or fewer remaining"
+                  : "Credits running low"}
             </DialogTitle>
             <DialogDescription>{credits.alert_message}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={acknowledge}>Acknowledge</Button>
             <Button asChild>
-              <Link href="/org/billing">{canPurchase ? "Buy reports" : "View billing"}</Link>
+              <Link href="/org/billing">{canPurchase ? "Buy plans" : "View billing"}</Link>
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -166,7 +166,7 @@ export default function OrgLayout({
       ? { href: "/org/intelligence", label: "Intelligence", icon: Gauge, group: "Insights" }
       : null,
     // Read-only for the staff roles, so a recruiter whose invitations stopped
-    // sending can SEE the report balance; only `manage_billing` changes it.
+    // sending can SEE the credit balance; only `manage_billing` changes it.
     hasCapability(CAP.viewBilling)
       ? { href: "/org/billing", label: "Billing", icon: CreditCard, group: "Account" }
       : null,

@@ -21,6 +21,7 @@ from app.models.assessment import (
     FunctionalSkillsReport,
     ReportDimension,
 )
+from app.models.billing import ReportCreditWait
 from app.models.candidate import Candidate, JobCandidateLink
 from app.models.dual_mode import MODE_CONVERSATIONAL, MODE_VIDEO_INTERVIEW
 from app.models.job import Job
@@ -52,6 +53,10 @@ STATE_READY = "ready"
 STATE_BEING_WRITTEN = "being_written"
 STATE_WAITING = "waiting"
 STATE_FAILED = "failed"
+#: The assessment is finished and its report waits for credits (final build
+#: document, section 11). The words are the owner's.
+STATE_WAITING_FOR_CREDITS = "waiting_for_credits"
+CREDITS_WAITING_MESSAGE = "Assessment completed. Buy a plan to receive the report."
 READY_MESSAGE = "The V-HINT Analysis is ready."
 WAITING_MESSAGE = "There is no V-HINT Analysis yet."
 REVIEWING_MESSAGE = (
@@ -145,11 +150,17 @@ class Standing:
     opens: set[UUID]
     #: Those whose report nothing orders any more, with the sentence.
     given_up: dict[UUID, str]
+    #: Those whose report waits for credits; a top-up orders it.
+    waiting_for_credits: frozenset[UUID] = frozenset()
 
     def of(self, link_id: UUID) -> dict[str, Any]:
-        """The two facts a table row carries."""
-        return {"report_opens": link_id in self.opens,
-                "report_given_up": None if link_id in self.opens else self.given_up.get(link_id)}
+        """The two facts a table row carries. A report waiting for credits is
+        not available, and says why in the owner's words."""
+        if link_id in self.opens:
+            return {"report_opens": True, "report_given_up": None}
+        if link_id in self.waiting_for_credits:
+            return {"report_opens": False, "report_given_up": CREDITS_WAITING_MESSAGE}
+        return {"report_opens": False, "report_given_up": self.given_up.get(link_id)}
 
 
 async def standing(session: AsyncSession, link_ids: Iterable[UUID]) -> Standing:
@@ -166,7 +177,13 @@ async def standing(session: AsyncSession, link_ids: Iterable[UUID]) -> Standing:
             ),
         )
     )
-    return Standing(set(opens), await gate.given_up(session, ids))
+    waiting = await session.scalars(
+        select(ReportCreditWait.job_candidate_link_id).where(
+            ReportCreditWait.job_candidate_link_id.in_(ids),
+            ReportCreditWait.released_at.is_(None),
+        )
+    )
+    return Standing(set(opens), await gate.given_up(session, ids), frozenset(waiting))
 
 
 # ── The whole report ─────────────────────────────────────────────────────────
@@ -498,6 +515,12 @@ async def state(session: AsyncSession, link: JobCandidateLink) -> dict[str, Any]
     stands = await standing(session, [link.id])
     if link.id in stands.opens:
         return {"state": STATE_READY, "message": READY_MESSAGE, "waiting_for": []}
+    if link.id in stands.waiting_for_credits:
+        return {
+            "state": STATE_WAITING_FOR_CREDITS,
+            "message": CREDITS_WAITING_MESSAGE,
+            "waiting_for": [],
+        }
     conversation = await assessment_transcript.conversation_for(session, link.id)
     graded = await vhint_view.load_report(session, link.id)
     if graded is None:

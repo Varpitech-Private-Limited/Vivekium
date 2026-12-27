@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -68,6 +69,10 @@ from app.schemas.billing import (
     CreditPurchaseOut,
     CreditPurchaseVerifyIn,
     CreditSummaryOut,
+    CreditChipOut,
+    CreditExpiryOut,
+    CreditHintOut,
+    JobLevelOut,
     ProviderBillingRowOut,
     TransactionOut,
     UsageBreakdownOut,
@@ -91,7 +96,7 @@ async def public_plans(
     return PublicPlansOut(
         plans=[
             PlanOut(
-                id=plan.id, name=plan.name, reports=plan.reports,
+                id=plan.id, name=plan.name, credits=plan.credits,
                 price_inr=plan.price_inr, gst_inr=plan.gst_inr,
                 total_inr=plan.total_inr, one_time=plan.one_time,
                 popular=plan.popular,
@@ -187,49 +192,54 @@ async def cancel_monthly(
 # ── Customer: overview ───────────────────────────────────────────────────────
 
 _DEFICIT_MESSAGE = (
-    "You are over your report balance. New assessment invitations are paused "
-    "until you buy more reports."
+    "Your credit balance is below zero, because reports that became ready at "
+    "the same time used more credits than were left. Buy a plan to cover it; "
+    "reports for new assessments wait until credits are added."
 )
 
-#: Shown when the pool reads zero. Names BOTH blocked actions, because a
-#: recruiter who reads "assessments are paused" and then cannot create a job
-#: has been told half the truth and will report it as a second bug.
+#: Shown when the balance reads zero. Says what stops and what continues.
 _EXHAUSTED_MESSAGE = (
-    "Your reports are used up. New jobs cannot be created and no further "
-    "candidates can be moved into assessment. Buy a plan to "
-    "continue. A conversation already in progress will finish, and its report "
-    "is written as soon as reports are available."
+    "Your credits are used up. New jobs cannot be created. Assessments "
+    "continue, and each finished candidate's V-HINT report is prepared as "
+    "soon as credits are added. Buy a plan to continue."
 )
 
-def _warning_message(
-    level: int, balance: Decimal, estimate: int, stem_active: bool
-) -> str | None:
-    """The Master Directive Part 5 §4.1 alert copy, tier by tier, with the
-    §4.2 estimate folded in. Composed server-side so the banner, the email and
-    the 402 refusal cannot describe one situation three different ways."""
+
+def _warning_message(level: int, balance: Decimal) -> str | None:
+    """The two-tier alert copy, composed server-side so the banner and the
+    email describe one situation one way."""
     if level <= 0:
         return None
-    stem_note = ""
     if level >= 2:
         return (
-            f"Critical: Only {balance} reports remaining. Some assessments may "
-            f"not complete. At current usage, this covers approximately "
-            f"{estimate} more assessments.{stem_note} Top up immediately."
+            f"Only {balance} credits remaining. V-HINT reports wait once the "
+            "credits are used up. Buy a plan now."
         )
     return (
-        f"Reports running low. You have {balance} reports remaining. At current "
-        f"usage, this covers approximately {estimate} more assessments."
-        f"{stem_note} Top up now to keep your pipeline moving."
+        f"Credits running low. You have {balance} credits remaining. Buy a "
+        "plan to keep reports arriving without a wait."
+    )
+
+
+async def _uploads_this_month(session: AsyncSession, tenant_id: uuid.UUID) -> int:
+    """Candidates added to jobs this calendar month: the fair-use record of
+    free uploads. Counted from the rows themselves, never a counter."""
+    from app.models.candidate import JobCandidateLink
+
+    return int(
+        (
+            await session.execute(
+                select(func.count()).where(
+                    JobCandidateLink.tenant_id == tenant_id,
+                    JobCandidateLink.created_at >= func.date_trunc("month", func.now()),
+                )
+            )
+        ).scalar_one()
     )
 
 
 async def _summary_out(session: AsyncSession, tenant_id: uuid.UUID) -> CreditSummaryOut:
     summary = await credits.summarize(session, tenant_id)
-    average = await credits.average_credits_per_assessment(session, tenant_id)
-    estimate = credits.estimated_assessments_remaining(
-        summary.balance_subunits, average
-    )
-    stem_active = await credits.has_active_stem_jobs(session, tenant_id)
     return CreditSummaryOut(
         balance_subunits=summary.balance_subunits,
         balance_credits=summary.balance_credits,
@@ -269,20 +279,79 @@ async def _summary_out(session: AsyncSession, tenant_id: uuid.UUID) -> CreditSum
         exhausted=summary.exhausted,
         low_balance=summary.low_balance,
         balance_fraction=summary.balance_fraction,
-        low_balance_threshold=credits.LOW_BALANCE_FRACTION,
         warning_level=summary.warning_level,
         warning_1_threshold_credits=credits.WARNING_1_CREDITS,
         warning_2_threshold_credits=credits.WARNING_2_CREDITS,
-        estimated_assessments_remaining=estimate,
-        average_credits_per_assessment=float(average),
+        reports_waiting_for_credits=await credits.waiting_reports(session, tenant_id),
+        uploads_this_month=await _uploads_this_month(session, tenant_id),
         alert_message=(
             _EXHAUSTED_MESSAGE
             if summary.exhausted
-            else _warning_message(
-                summary.warning_level, summary.balance_credits, estimate, stem_active
-            )
+            else _warning_message(summary.warning_level, summary.balance_credits)
         ),
         unlimited=summary.unlimited,
+    )
+
+
+def _expiries(summary: credits.BalanceSummary) -> list[CreditExpiryOut]:
+    """Credits grouped by the date they end, nearest first."""
+    by_date: dict[datetime, int] = {}
+    for lot in summary.lots:
+        if lot.expires_at is not None:
+            by_date[lot.expires_at] = by_date.get(lot.expires_at, 0) + lot.remaining_subunits
+    return [
+        CreditExpiryOut(expires_at=at, credits=credits.credits_from_subunits(units))
+        for at, units in sorted(by_date.items())
+    ]
+
+
+@router.get("/credit-chip", response_model=CreditChipOut)
+async def credit_chip(
+    user: CurrentUser = Depends(require_capability(caps.VIEW_BILLING)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> CreditChipOut:
+    """The top-right corner: balance, days to the nearest expiry, every
+    expiry date, and reports waiting for credits (final build document,
+    section 11). Polled by the page, so it follows each report that is ready."""
+    summary = await credits.summarize(session, user.tenant_id)
+    expiries = _expiries(summary)
+    days_left = None
+    if expiries:
+        seconds = (expiries[0].expires_at - datetime.now(timezone.utc)).total_seconds()
+        days_left = max(0, int(seconds // 86400))
+    return CreditChipOut(
+        balance_credits=summary.balance_credits,
+        days_left=days_left,
+        expiries=expiries,
+        reports_waiting_for_credits=await credits.waiting_reports(session, user.tenant_id),
+        unlimited=summary.unlimited,
+    )
+
+
+@router.get("/credit-hint", response_model=CreditHintOut)
+async def credit_hint(
+    level: str = Query(..., max_length=16),
+    user: CurrentUser = Depends(require_capability(caps.VIEW_BILLING)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> CreditHintOut:
+    """While a job is created: credits for one report at `level`, and how many
+    reports the balance allows at that level."""
+    try:
+        per_report = credits.credits_for_level(level)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Unknown job level.") from None
+    summary = await credits.summarize(session, user.tenant_id)
+    whole = max(0, summary.balance_subunits // SUBUNITS_PER_CREDIT)
+    return CreditHintOut(
+        level=level,
+        credits_per_report=per_report,
+        balance_credits=summary.balance_credits,
+        reports_allowed=whole // per_report,
+        unlimited=summary.unlimited,
+        levels=[
+            JobLevelOut(level=name, credits_per_report=cost)
+            for name, cost in credits.JOB_LEVEL_CREDITS.items()
+        ],
     )
 
 

@@ -8,7 +8,7 @@ import type { PlanQuote } from "@/lib/types";
 afterEach(cleanup);
 
 const trial: PlanQuote = {
-  id: "trial", name: "Trial", reports: 20, price_inr: 9999, gst_inr: 1800, total_inr: 11799,
+  id: "trial", name: "Trial", credits: 20, price_inr: 9999, gst_inr: 1800, total_inr: 11799,
   one_time: true, popular: false, validity_months: null, validity_days: 30, available: true,
 };
 const starter: PlanQuote = {
@@ -27,7 +27,7 @@ describe("a plan on the billing page", () => {
     const onBuy = vi.fn();
     render(<PlanCard plan={starter} disabled={false} onBuy={onBuy} />);
     expect(screen.queryByText("First Time Purchase")).toBeNull();
-    expect(screen.getByText("Unused reports stay for 3 months, then expire.")).toBeTruthy();
+    expect(screen.getByText("Unused credits carry forward for 3 months, then expire.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Buy Starter" }));
     expect(onBuy).toHaveBeenCalledWith(starter);
   });

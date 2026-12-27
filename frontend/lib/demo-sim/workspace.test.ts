@@ -28,7 +28,6 @@ import {
   expireReports,
   fileDocument,
   findStaff,
-  needReportToStart,
   needReportsForNewJob,
   holds,
   inviteStaff,
@@ -281,22 +280,17 @@ describe("reports and plans", () => {
     expect(balance(nw())).toBe(51);
   });
 
-  it("asks before an invitation, a start and a new job, and finishes what was started into the negative", () => {
+  it("never stops an invitation, asks before a new job, and finishes what was started into the negative", () => {
     const { lots } = nw();
-    const jobOf = (id: string) => s.jobs.find((job) => job.id === s.applications.find((item) => item.id === id)!.jobId);
-    const open = s.applications.filter((item) => item.stage === "Action needed" && jobOf(item.id)!.companyId === NW).length;
     const holds = (reports: number) =>
       Object.assign(nw(), { lots: [{ ...lots[0], left: reports }], ledger: [{ id: "led-one", at: lots[0].at, event: "added", delta: reports, note: "Test" }] });
 
-    // Every open invitation holds a report, so one more needs one more.
-    holds(open);
-    expect(() => advance(s, "app-john-frontend")).toThrow(`${open + 1} reports in all. Current balance: ${open} reports, 1 short.`);
-    expect(() => needReportToStart(s, jobOf("app-john-backend"), "app-john-backend")).not.toThrow();
-    holds(open - 1);
-    expect(() => needReportToStart(s, jobOf("app-john-backend"), "app-john-backend")).toThrow("This assessment cannot be started right now.");
+    // Sending uses no credits and is never refused (final build document, section 11).
+    holds(1);
+    expect(() => advance(s, "app-john-frontend")).not.toThrow();
     expect(() => needReportsForNewJob(s, NW)).not.toThrow();
     holds(0);
-    expect(() => needReportsForNewJob(s, NW)).toThrow("Your reports are used up, so new jobs cannot be created.");
+    expect(() => needReportsForNewJob(s, NW)).toThrow("Your credits are used up, so new jobs cannot be created.");
 
     finishAssessment(s, "app-john-backend", reportOf("app-jane-backend")!);
     expect([balance(nw()), lotsLeft()]).toEqual([-1, 0]);

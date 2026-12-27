@@ -1,4 +1,7 @@
-"""Inviting a batch: one credit question, nothing drafted in the click (PLAN-p3 WP1).
+"""Inviting a batch: no credit question, nothing drafted in the click (PLAN-p3 WP1).
+
+Since 2026-12-28 (final build document, section 11) sending uses no credits
+and is never refused for want of them; a report waits for credits instead.
 
 THE DEFECTS
 -----------
@@ -20,8 +23,6 @@ answered 202 and rolled back, or a dispatch sent before the commit, cannot
 pass.
 
 Mutation checks (each broke the code, saw the failure, restored):
-  * `count=len(eligible)` replaced by the default of one -> the refusal test
-    fails (the batch is invited into a deficit);
   * `dispatch_after_commit` for the invitation replaced by `dispatch` -> the
     rollback test fails (a dispatch escapes a rolled-back batch);
   * `FOR UPDATE OF l` removed -> the concurrent invitation test fails (the
@@ -133,35 +134,25 @@ def _invite(http: TestClient, world, link_ids) -> object:
     )
 
 
-# ── The one credit question ──────────────────────────────────────────────────
+# ── No credit question ───────────────────────────────────────────────────────
 
 
-async def test_a_batch_the_balance_cannot_cover_is_refused_whole_and_writes_nothing(
+async def test_a_batch_with_no_credits_is_invited_whole(
     seeded, no_drafting_in_the_request
 ) -> None:
-    """Two STEM reports of credit, three applicants ticked: 402, naming the
-    count, the cost per report, the balance and the gap, and NOTHING written.
-    The old gate asked about one report and would have invited all three."""
-    world = await seeded(applicants=3, grant_subunits=2 * STEM_REPORT)
+    """No credits at all, three applicants ticked: all three are invited and
+    nothing is charged. Sending uses no credits (final build document,
+    section 11)."""
+    world = await seeded(applicants=3, grant_subunits=0)
     with _client(world) as http:
-        refused = _invite(http, world, world.links)
+        sent = _invite(http, world, world.links)
 
-    assert refused.status_code == 402, refused.text
-    detail = refused.json()["detail"]
-    assert "3 candidates" in detail
-    assert "STEM role needs 1 report per V-HINT Analysis" in detail
-    assert "3 reports in all" in detail
-    assert "Current balance: 2 reports, 1 short" in detail
-    assert "Nobody was invited" in detail
-
-    assert await _conversations(world) == 0
-    assert await _statuses(world) == ["applied"] * 3
+    assert sent.status_code == 202, sent.text
+    assert sent.json()["invited"] == 3
+    assert await _conversations(world) == 3
     assert await invite_world.scalar(
-        "SELECT count(*) FROM pipeline_status ps JOIN job_candidate_links l "
-        " ON l.id = ps.job_candidate_link_id WHERE l.job_id = :j",
-        {"j": str(world.job)},
+        "SELECT count(*) FROM credit_ledger WHERE tenant_id = :t", {"t": str(world.tenant)}
     ) == 0
-    assert dispatch_mod.recorded_names() == []
 
 
 async def test_a_batch_the_balance_covers_is_invited_and_mailed_after_the_commit(
@@ -197,7 +188,7 @@ async def test_a_batch_the_balance_covers_is_invited_and_mailed_after_the_commit
     assert await invite_world.scalar(
         "SELECT count(*) FROM email_log WHERE job_id = :j", {"j": str(world.job)}
     ) == 0
-    # No credit is taken at invitation: an assessment is charged when it ends.
+    # No credit is taken at invitation: credits are used when a report is ready.
     assert await invite_world.scalar(
         "SELECT count(*) FROM credit_ledger WHERE tenant_id = :t "
         "AND event_type <> 'grant'",
@@ -222,23 +213,16 @@ async def test_a_batch_the_balance_covers_is_invited_and_mailed_after_the_commit
     assert audited[0]["metadata_json"]["invited"] == 2
 
 
-async def test_open_invitations_hold_credit_against_the_next_batch(
+async def test_open_invitations_hold_no_credit_against_the_next_batch(
     seeded, no_drafting_in_the_request
 ) -> None:
-    """W-47 (SVC-03): two reports of credit, two people invited one request at
-    a time, then a third. Each request alone fits the balance; the third is
-    refused because the two open invitations already hold both credits."""
+    """Two credits, three people invited one request at a time: every request
+    is invited. An open invitation holds nothing (W-47 retired 2026-12-28)."""
     world = await seeded(applicants=3, grant_subunits=2 * STEM_REPORT)
     with _client(world) as http:
-        assert _invite(http, world, world.links[:1]).status_code == 202
-        assert _invite(http, world, world.links[1:2]).status_code == 202
-        refused = _invite(http, world, world.links[2:])
-
-    assert refused.status_code == 402, refused.text
-    detail = refused.json()["detail"]
-    assert "Not enough reports for another invitation" in detail
-    assert "3 reports in all" in detail
-    assert await _conversations(world) == 2
+        for start in range(3):
+            assert _invite(http, world, world.links[start:start + 1]).status_code == 202
+    assert await _conversations(world) == 3
 
 
 async def test_a_demo_tenant_is_never_refused_and_still_charged_nothing_now(
@@ -466,18 +450,15 @@ async def test_the_hand_move_to_invited_goes_through_the_invitation(
     assert dispatch_mod.recorded_names().count(QUESTIONS) == 1
 
 
-async def test_the_hand_move_to_invited_asks_the_credit_question(
+async def test_the_hand_move_to_invited_asks_no_credit_question(
     seeded, no_drafting_in_the_request
 ) -> None:
     world = await seeded(applicants=1, grant_subunits=0)
     link = world.links[0]
     with _client(world) as http:
-        refused = _move(http, link, "assessment_invited")
-    assert refused.status_code == 402, refused.text
-    assert "Nobody was invited" in refused.json()["detail"]
-    assert await _statuses(world) == ["applied"]
-    assert await _conversations(world) == 0
-    assert dispatch_mod.recorded_names() == []
+        moved = _move(http, link, "assessment_invited")
+    assert moved.status_code != 402, moved.text
+    assert await _conversations(world) == 1
 
 
 async def test_the_hand_move_to_invited_needs_the_invitation_capability(

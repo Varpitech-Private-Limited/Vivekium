@@ -1022,6 +1022,10 @@ export type CreditEventType =
 
 export interface UsageBreakdown {
   completed_assessment: number;
+  /** V-HINT reports that became ready this month: the one charge. */
+  report_ready?: number;
+  /** Credits returned for reports that failed or never became ready. */
+  report_refund?: number;
   incomplete_assessment: number;
   no_show: number;
   old_profile_review: number;
@@ -1042,19 +1046,27 @@ export interface CreditSummary {
   exhausted: boolean;
   low_balance: boolean;
   balance_fraction: number;
-  low_balance_threshold: number;
   /** Directive Part 5 §4: 0 none, 1 LOW (≤20 credits), 2 CRITICAL (≤10). */
   warning_level?: number;
   warning_1_threshold_credits?: number;
   warning_2_threshold_credits?: number;
-  /** §4.2 estimate: balance ÷ 30-day average credits per report. */
-  estimated_assessments_remaining?: number;
-  average_credits_per_assessment?: number;
+  /** Finished assessments whose V-HINT report waits for credits. */
+  reports_waiting_for_credits?: number;
+  /** Candidates added this month: free uploads, fair use, no limit. */
+  uploads_this_month?: number;
   alert_message: string | null;
   unlimited: boolean;
   /** How long a NEW grant stays spendable. Credits granted before expiry
    *  was introduced carry no expiry at all (change request 25). */
   credit_validity_months: number;
+  /** Every batch with credits still on it; a null expiry never ends. */
+  lots?: {
+    lot_id: string;
+    issued_at: string;
+    expires_at: string | null;
+    remaining_subunits: number;
+    remaining_credits: string;
+  }[];
 }
 
 export interface CreditLedgerEntry {
@@ -1439,4 +1451,24 @@ export interface EvaluationReadiness {
   changed: string[];
   /** Invited candidates whose questions wait for a run, as a sentence. */
   waiting: string | null;
+}
+
+/** GET /billing/credit-chip: the top-right corner of every company page. */
+export interface CreditChip {
+  balance_credits: string;
+  /** Whole days to the nearest expiry; null when no credit expires. */
+  days_left: number | null;
+  expiries: { expires_at: string; credits: string }[];
+  reports_waiting_for_credits: number;
+  unlimited: boolean;
+}
+
+/** GET /billing/credit-hint?level=: credits for one report at a level. */
+export interface CreditHint {
+  level: string;
+  credits_per_report: number;
+  balance_credits: string;
+  reports_allowed: number;
+  unlimited: boolean;
+  levels: { level: string; credits_per_report: number }[];
 }

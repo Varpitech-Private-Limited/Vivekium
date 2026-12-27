@@ -1,13 +1,16 @@
 """C-11 plan checkout, settlement and GST invoices.
 
-The Trial (shown to customers as First Time Purchase) is valid for 30 days and
-can be bought once per company, ever. Every other plan's reports roll over for
-three months.
+The Trial is valid for 30 days from purchase and can be bought once per
+company, ever: the same company is recognised by its name, its email domain
+or its GST number, across accounts (final build document, section 11). It
+has no carry forward and no extension, and two reminders go out, 7 days and 1
+day before it ends. Every other plan's unused credits carry forward for three
+months.
 
-A plan is a fixed number of reports for a price excluding GST, read from
-`billing_plans` (the single price source, V-48). One report is one credit: a
-V-HINT Analysis with its BGV section (V-39). Each purchase is one Razorpay
-Order; the reports arrive as a three-month credit lot only on payment.
+A plan is a fixed number of credits for a price excluding GST, read from
+`billing_plans` (the single price source, V-48). A V-HINT report uses 1, 2 or
+4 credits by job level. Each purchase is one Razorpay Order; the credits
+arrive as a credit lot only on payment (or through the free checkout).
 Historical purchase rows keep their original invoice amounts and terms.
 Settlement is idempotent across Checkout verification and webhook delivery.
 """
@@ -16,7 +19,7 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,6 +45,9 @@ TRIAL_ALREADY_BOUGHT = (
     "The Trial can be bought once per company, and this company has used it. "
     "Choose another plan."
 )
+#: The Trial reminders: days before the end at which each goes out.
+TRIAL_REMINDER_DAYS: tuple[int, ...] = (7, 1)
+TRIAL_REMINDER_TASK = "pickready.send_trial_reminders"
 UNKNOWN_PLAN = "Unknown plan."
 FREE_GRANT_USED = (
     "This company has already received its free plan. More credits can be "
@@ -55,7 +61,7 @@ class PlanQuote:
 
     id: str
     name: str
-    reports: int
+    credits: int
     price_inr: int
     gst_inr: int
     total_inr: int
@@ -63,15 +69,15 @@ class PlanQuote:
     popular: bool
     #: False only for a one-time plan this company has already bought.
     available: bool
-    #: Months the granted reports stay spendable (C-11 rollover); None for a
-    #: plan sold for a number of days.
+    #: Months the granted credits stay spendable (C-11 carry forward); None for
+    #: a plan sold for a number of days.
     validity_months: int | None
-    #: Days the granted reports stay spendable, for the Trial only.
+    #: Days the granted credits stay spendable, for the Trial only.
     validity_days: int | None
 
 
 def validity_months(plan: BillingPlan) -> int | None:
-    """Months the plan's reports roll over; None for a plan sold in days."""
+    """Months the plan's credits carry forward; None for a plan sold in days."""
     return None if plan.validity_days else CREDIT_VALIDITY_MONTHS
 
 
@@ -117,16 +123,64 @@ async def _bought(
     return row is not None
 
 
+_TRIAL_ELSEWHERE_SQL = text(
+    """
+    SELECT 1
+      FROM tenants t
+     WHERE t.id <> CAST(:me AS uuid)
+       AND (lower(btrim(t.name)) = lower(btrim(:name))
+            OR lower(t.domain) = lower(:domain)
+            OR (:gstin <> '' AND upper(btrim(coalesce(t.gstin, ''))) = :gstin))
+       AND EXISTS (
+            SELECT 1 FROM credit_purchases p
+              JOIN billing_plans b ON b.id = p.pack_slug
+             WHERE p.tenant_id = t.id AND p.status = :paid AND b.one_time)
+     LIMIT 1
+    """
+)
+
+
+async def trial_used_elsewhere(tenant: Tenant) -> bool:
+    """Has the same company bought the Trial under another account? Matched
+    by name, email domain or GST number (final build document, section 11).
+
+    Asked in its own short read with the cross-tenant flag, because no tenant
+    session can see another company's purchases. Reads three facts and
+    returns one yes or no: nothing about the other account leaves here.
+    """
+    from app.core.db import get_session_factory, superadmin_scope
+
+    async with get_session_factory()() as other:
+        async with other.begin(), superadmin_scope(other):
+            row = (
+                await other.execute(
+                    _TRIAL_ELSEWHERE_SQL,
+                    {
+                        "me": str(tenant.id),
+                        "name": tenant.name or "",
+                        "domain": tenant.domain or "",
+                        "gstin": (tenant.gstin or "").strip().upper(),
+                        "paid": PURCHASE_PAID,
+                    },
+                )
+            ).first()
+    return row is not None
+
+
+async def _trial_taken(session: AsyncSession, tenant: Tenant, plan: BillingPlan) -> bool:
+    return await _bought(session, tenant.id, plan.id) or await trial_used_elsewhere(tenant)
+
+
 async def quote(session: AsyncSession, tenant: Tenant) -> list[PlanQuote]:
     """Price every published plan for this tenant."""
     quotes: list[PlanQuote] = []
     for plan in await plans(session):
-        bought = plan.one_time and await _bought(session, tenant.id, plan.id)
+        bought = plan.one_time and await _trial_taken(session, tenant, plan)
         quotes.append(
             PlanQuote(
                 id=plan.id,
                 name=plan.name,
-                reports=plan.reports,
+                credits=plan.credits,
                 price_inr=plan.price_inr,
                 gst_inr=plan.gst_inr,
                 total_inr=plan.total_inr,
@@ -152,7 +206,7 @@ async def _purchasable(
         await locks.advisory_xact_lock(session, locks.ONE_TIME_PLAN, tenant.id)
         # Two gateway Trial orders opened before either is paid are both
         # allowed here; `settle_purchase` grants only the first to be paid.
-        if await _bought(session, tenant.id, plan.id):
+        if await _trial_taken(session, tenant, plan):
             raise ValueError(TRIAL_ALREADY_BOUGHT)
     return plan
 
@@ -171,7 +225,7 @@ def _new_purchase(
         tenant_id=tenant.id,
         created_by=user_id,
         pack_slug=plan.id,
-        credits_purchased=plan.reports,
+        credits_purchased=plan.credits,
         bonus_credits=0,
         # A free grant records what was charged: nothing. The invoice must not
         # state money that never moved.
@@ -197,7 +251,7 @@ async def create_purchase(
 
     Raises ValueError with a client-worthy message on any rule violation;
     the API maps it to a 422. The row is written with status `created` and
-    grants NOTHING: reports arrive only through `settle_purchase`, on payment
+    grants NOTHING: credits arrive only through `settle_purchase`, on payment
     confirmation.
     """
     plan = await _purchasable(session, tenant, plan_id)
@@ -408,13 +462,81 @@ async def settle_purchase(
     dispatch_after_commit(
         session, "pickready.send_credit_invoice_email", args=[str(purchase.id)]
     )
-    # A top-up releases whatever finalisation was held for want of credits.
-    dispatch_after_commit(
-        session,
-        "pickready.release_held_assessments",
-        args=[str(purchase.tenant_id)],
-    )
+    # The release of reports waiting for credits is dispatched by the grant.
+    if purchase.credit_validity_days is not None:
+        # The Trial's two reminders, each at its known moment.
+        from app.workers.schedule import schedule_once_after_commit
+
+        ends = now + timedelta(days=purchase.credit_validity_days)
+        for days in TRIAL_REMINDER_DAYS:
+            schedule_once_after_commit(
+                session, TRIAL_REMINDER_TASK, ends - timedelta(days=days)
+            )
     return True
+
+
+@dataclass(frozen=True)
+class TrialReminder:
+    purchase_id: uuid.UUID
+    tenant_id: uuid.UUID
+    days_before: int
+    ends_at: datetime
+
+
+async def due_trial_reminders(
+    session: AsyncSession, now: datetime | None = None
+) -> list[TrialReminder]:
+    """Stamp and return every Trial reminder that is due now: the 1-day one
+    inside the last day, else the 7-day one inside the last week. Each is
+    stamped by an UPDATE that only an unstamped row passes, so a reminder is
+    returned once however often the sweep runs. A Trial already inside its
+    last day gets only the 1-day reminder; the 7-day one is stamped with it."""
+    now = now or datetime.now(timezone.utc)
+    rows = (
+        await session.execute(
+            text(
+                """
+                SELECT id, tenant_id,
+                       paid_at + make_interval(days => credit_validity_days) AS ends_at
+                  FROM credit_purchases
+                 WHERE status = :paid AND credit_validity_days IS NOT NULL
+                   AND paid_at IS NOT NULL
+                   AND paid_at + make_interval(days => credit_validity_days) > :now
+                   AND paid_at + make_interval(days => credit_validity_days)
+                       <= :now + make_interval(days => :week)
+                   AND trial_reminder_1_sent_at IS NULL
+                """
+            ),
+            {"paid": PURCHASE_PAID, "now": now, "week": TRIAL_REMINDER_DAYS[0]},
+        )
+    ).all()
+    due: list[TrialReminder] = []
+    for purchase_id, tenant_id, ends_at in rows:
+        last_day = ends_at - now <= timedelta(days=TRIAL_REMINDER_DAYS[-1])
+        stamp = (
+            "trial_reminder_1_sent_at = :now, "
+            "trial_reminder_7_sent_at = COALESCE(trial_reminder_7_sent_at, :now) "
+            "WHERE id = :id AND trial_reminder_1_sent_at IS NULL"
+            if last_day
+            else "trial_reminder_7_sent_at = :now "
+            "WHERE id = :id AND trial_reminder_7_sent_at IS NULL"
+        )
+        won = (
+            await session.execute(
+                text(f"UPDATE credit_purchases SET {stamp} RETURNING id"),
+                {"now": now, "id": str(purchase_id)},
+            )
+        ).first()
+        if won is not None:
+            due.append(
+                TrialReminder(
+                    purchase_id=purchase_id,
+                    tenant_id=tenant_id,
+                    days_before=TRIAL_REMINDER_DAYS[-1] if last_day else TRIAL_REMINDER_DAYS[0],
+                    ends_at=ends_at,
+                )
+            )
+    return due
 
 
 # ── GST invoice PDF (§5.2 / §7.3) ────────────────────────────────────────────
@@ -463,7 +585,7 @@ def purchase_invoice(
     on the invoice it downloads.
     """
     if plan_name is not None:
-        description = f"Vivekium reports: {plan_name}"
+        description = f"Vivekium credits: {plan_name}"
     elif purchase.pack_slug == LEGACY_STARTER_TOPUP_SLUG:
         description = "Starter top-up: 75 completed assessments"
     else:
@@ -490,7 +612,7 @@ def purchase_invoice(
     terms = (
         "Credits never expire."
         if phrase is None
-        else f"Unused reports are valid for {phrase} from the date of this invoice."
+        else f"Unused credits are valid for {phrase} from the date of this invoice."
     ) + " Payment is due in full at purchase. This is a computer-generated invoice."
     return gst_invoice.build_invoice(
         number=purchase.invoice_number or "",

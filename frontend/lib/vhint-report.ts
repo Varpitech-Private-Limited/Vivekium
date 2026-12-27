@@ -192,7 +192,7 @@ export type VHintReportResponse = VHintReport & {
 
 /** `GET /vhint/links/{link_id}/state`: where a report stands before it can be read. */
 export type ReportState = {
-  state: "ready" | "being_written" | "waiting" | "failed";
+  state: "ready" | "being_written" | "waiting" | "failed" | "waiting_for_credits";
   message: string;
   /** What has to happen first, one sentence each. */
   waiting_for: string[];

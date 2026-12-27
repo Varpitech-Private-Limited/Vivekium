@@ -5,11 +5,13 @@
 // Four things this page has to get right, because each of them is a question a
 // customer will otherwise ask by email:
 //
-//   * how many reports do I have, in REPORTS, not in the sub-units the ledger
-//     stores (60 sub-units is one report, and nobody should have to know that);
-//   * where did this month's usage go, broken down by what caused it;
-//   * why have my assessment invitations stopped, and what do I do about it;
-//   * how do I buy more, and where are my GST invoices.
+//   * how many credits do I have, in CREDITS, not in the sub-units the ledger
+//     stores (60 sub-units is one credit, and nobody should have to know that),
+//     and when do they end;
+//   * where did this month's credits go: each ready V-HINT report uses 1, 2 or
+//     4 credits by job level (final build document, section 11);
+//   * which reports wait for credits, and what do I do about it;
+//   * which plan suits my hiring, how do I buy it, and where are my invoices.
 //
 // Reading is gated on `view_billing`, which the three staff roles hold, so a
 // recruiter can answer the third question for themselves. Buying credits
@@ -37,6 +39,7 @@ import type {
 import { PageHeader } from "@/components/app-shell";
 import { BillingDetailsForm } from "@/components/billing/billing-details-form";
 import { PlanCard } from "@/components/billing/plan-card";
+import { PlanFinder } from "@/components/billing/plan-finder";
 import {
   CreditStatement,
 } from "@/components/billing/credit-statement";
@@ -208,7 +211,7 @@ export default function BillingPage() {
     try {
       await apiPost("/billing/monthly/cancel", {});
       await loadPlans();
-      toast({ title: "Cancellation scheduled", description: "Your plan ends after the paid billing period. Existing reports keep their expiry dates." });
+      toast({ title: "Cancellation scheduled", description: "Your plan ends after the paid billing period. Existing credits keep their expiry dates." });
     } catch (error) {
       toast({ variant: "destructive", title: "Could not cancel", description: error instanceof Error ? error.message : "Try again." });
     } finally { setPlanBusy(false); }
@@ -231,8 +234,8 @@ export default function BillingPage() {
           );
           setData(overview);
           toast({
-            title: "Reports added",
-            description: `Payment confirmed. Your new balance is ${overview.credits.balance_credits} reports. Your GST invoice is under Purchases and invoices below.`,
+            title: "Credits added",
+            description: `Payment confirmed. Your new balance is ${overview.credits.balance_credits} credits. Your GST invoice is under Purchases and invoices below.`,
           });
           setPayBusy(false);
           await Promise.all([load(), loadPacks(), loadPurchases()]);
@@ -245,8 +248,8 @@ export default function BillingPage() {
         if (order.settled) {
           // Payments are off: the server granted the plan, nothing to collect.
           toast({
-            title: "Reports added",
-            description: `${order.credits} reports were added to your balance. Your invoice is under Purchases and invoices below.`,
+            title: "Credits added",
+            description: `${order.credits} credits were added to your balance. Your invoice is under Purchases and invoices below.`,
           });
           setPayBusy(false);
           await Promise.all([load(), loadPacks(), loadPurchases()]);
@@ -257,7 +260,7 @@ export default function BillingPage() {
           orderId: order.razorpay_order_id,
           amountInr: order.total_inr,
           name: "Vivekium",
-          description: `${plan.name} plan, ${order.credits} reports`,
+          description: `${plan.name} plan, ${order.credits} credits`,
           prefill: {
             email: user?.email ?? undefined,
             name: user?.full_name ?? undefined,
@@ -270,8 +273,8 @@ export default function BillingPage() {
               );
               setData(overview);
               toast({
-                title: "Reports added",
-                description: `Payment confirmed. Your new balance is ${overview.credits.balance_credits} reports. Your GST invoice is under Purchases and invoices below.`,
+                title: "Credits added",
+                description: `Payment confirmed. Your new balance is ${overview.credits.balance_credits} credits. Your GST invoice is under Purchases and invoices below.`,
               });
             } catch (error) {
               toast({
@@ -318,7 +321,7 @@ export default function BillingPage() {
       <>
         <PageHeader
           title="Billing"
-          description="Your report balance, what used it, and your purchases."
+          description="Your credit balance, what used it, and your purchases."
         />
         <ErrorState
           title="Billing is not part of your access"
@@ -332,7 +335,7 @@ export default function BillingPage() {
     <>
       <PageHeader
         title="Billing"
-        description="Your report balance, what used it, and your purchases."
+        description="Your credit balance, what used it, and your purchases."
       />
 
       {loading ? (
@@ -359,13 +362,13 @@ export default function BillingPage() {
                 aria-hidden="true"
               />
               <div className="min-w-0">
-                <p className="font-semibold">New assessment invitations are paused</p>
+                <p className="font-semibold">Your credit balance is below zero</p>
                 <p className="mt-1 text-pretty leading-7">
                   {data.credits.deficit_message}
                 </p>
                 <p className="mt-1 text-sm">
-                  Assessments already in progress are unaffected, and every
-                  candidate profile stays exactly where it is.
+                  Assessments continue, and every candidate profile stays
+                  exactly where it is.
                 </p>
               </div>
             </div>
@@ -392,8 +395,8 @@ export default function BillingPage() {
               <div className="min-w-0 flex-1">
                 <p className="font-semibold">
                   {(data.credits.warning_level ?? 0) >= 2
-                    ? "Critical report balance"
-                    : "Reports running low"}
+                    ? "Critical credit balance"
+                    : "Credits running low"}
                 </p>
                 <p className="mt-1 text-pretty leading-7">
                   {data.credits.alert_message}
@@ -408,63 +411,88 @@ export default function BillingPage() {
                 }
               >
                 {(data.credits.warning_level ?? 0) >= 2
-                  ? "Buy Reports Now"
-                  : "Buy Reports"}
+                  ? "Buy Plans Now"
+                  : "Buy Plans"}
               </Button>
             </div>
           ) : null}
 
           {/* ── Balance ────────────────────────────────────────────────── */}
           <Section
-            title="Report balance"
-            description="Every plan you buy goes into one pool shared across all open jobs."
+            title="Credit balance"
+            description="Every plan you buy goes into one balance shared across all jobs. A V-HINT report uses 1, 2 or 4 credits by job level, only when it is ready. The credits that end first are used first."
           >
-            <dl className="grid gap-6 sm:grid-cols-2">
-              <DetailItem label="Reports available">
+            <dl className="grid gap-6 sm:grid-cols-3">
+              <DetailItem label="Credits available">
                 <span className="text-2xl font-semibold tabular-nums">
                   {data.credits.balance_credits}
                 </span>{" "}
-                reports
+                credits
               </DetailItem>
-              {Number(data.credits.balance_credits) > 0 ? (
-                <DetailItem label="Completed assessments remaining">
-                  {Math.floor(Number(data.credits.balance_credits))}
-                </DetailItem>
-              ) : null}
+              <DetailItem label="Reports waiting for credits">
+                {data.credits.reports_waiting_for_credits ?? 0}
+              </DetailItem>
+              <DetailItem label="Candidates uploaded this month">
+                {data.credits.uploads_this_month ?? 0}. Uploads are free. Fair use applies.
+              </DetailItem>
             </dl>
+            {(data.credits.reports_waiting_for_credits ?? 0) > 0 ? (
+              <p className="mt-4 text-sm">
+                Those assessments are complete. Buy a plan and each report is
+                prepared automatically.
+              </p>
+            ) : null}
+            {data.credits.lots?.some((lot) => lot.expires_at) && data.credits.lots ? (
+              <div className="mt-6">
+                <p className="text-sm font-medium">When your credits end</p>
+                <ul className="mt-2 space-y-1 text-sm">
+                  {data.credits.lots
+                    .filter((lot) => lot.expires_at)
+                    .map((lot) => (
+                      <li key={lot.lot_id} className="tabular-nums">
+                        {lot.remaining_credits} credits end on {formatDate(lot.expires_at)}
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            ) : null}
           </Section>
 
           {/* ── Usage this month ───────────────────────────────────────── */}
           <Section
             title="This month"
-            description="One completed assessment uses one report. It is complete when the candidate submits it or its time runs out. No-shows and assessments that stop before that use none."
+            description="Credits are used only when a V-HINT report is ready: 1 for Entry Level or Junior, 2 for Managerial, 4 for Leadership or CXO. Uploads, matching, assessment emails and unfinished or failed reports use none."
           >
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="rounded-xl border border-border bg-surface p-4">
-                <p className="text-sm font-medium">Completed assessments</p>
+                <p className="text-sm font-medium">V-HINT reports ready</p>
                 <p className="mt-2 text-2xl font-semibold tabular-nums">
-                  {toCredits(data.credits.usage_this_month_subunits.completed_assessment ?? 0, data.credits.subunits_per_credit)}
+                  {toCredits(
+                    (data.credits.usage_this_month_subunits.report_ready ?? 0) +
+                      (data.credits.usage_this_month_subunits.completed_assessment ?? 0),
+                    data.credits.subunits_per_credit
+                  )}
                 </p>
-                <p className="mt-1 text-xs">reports used</p>
+                <p className="mt-1 text-xs">credits used</p>
               </div>
             </div>
             <div className="mt-6 grid gap-6 sm:grid-cols-3">
               <DetailItem label="Carried over from last month">
-                {data.credits.rollover_credits} reports
+                {data.credits.rollover_credits} credits
               </DetailItem>
-              <DetailItem label="Granted to date">
+              <DetailItem label="Added to date">
                 {toCredits(
                   data.credits.granted_subunits,
                   data.credits.subunits_per_credit
                 )}{" "}
-                reports
+                credits
               </DetailItem>
               <DetailItem label="Used to date">
                 {toCredits(
                   data.credits.consumed_subunits,
                   data.credits.subunits_per_credit
                 )}{" "}
-                reports
+                credits
               </DetailItem>
             </div>
           </Section>
@@ -481,7 +509,7 @@ export default function BillingPage() {
           {currentPlan?.status ? (
             <Section
               title="Monthly subscription"
-              description="Monthly plans are no longer sold. Your paid period and its reports are unchanged."
+              description="Monthly plans are no longer sold. Your paid period and its credits are unchanged."
             >
               <p className="text-sm">
                 Current plan: {currentPlan.plan_slug}. Status: {currentPlan.status}.{" "}
@@ -496,10 +524,10 @@ export default function BillingPage() {
           {/* The warning banners scroll to this anchor. */}
           <div id="billing-plans" className="scroll-mt-24">
             <Section
-              title="Buy reports"
+              title="Buy plans"
               description={
                 canManage
-                  ? "One report covers a V-HINT Analysis and its BGV section. Renew or upgrade at any time."
+                  ? "Each plan shows its price, GST and total before you pay. Credits start once the payment is complete. All features are in every plan."
                   : "Ask your Company Admin to buy a plan."
               }
             >
@@ -513,16 +541,28 @@ export default function BillingPage() {
               ) : !packs ? (
                 <LoadingRows rows={2} label="Loading plans" />
               ) : (
-                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-                  {packs.plans.map((plan) => (
-                    <PlanCard
-                      key={plan.id}
-                      plan={plan}
-                      disabled={!canManage || payBusy}
-                      onBuy={(chosen) => void buyPack(chosen)}
-                    />
-                  ))}
-                </div>
+                <>
+                  <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+                    {packs.plans.map((plan) => (
+                      <PlanCard
+                        key={plan.id}
+                        plan={plan}
+                        disabled={!canManage || payBusy}
+                        onBuy={(chosen) => void buyPack(chosen)}
+                      />
+                    ))}
+                  </div>
+                  <p className="mt-4 text-sm font-medium">GST is additional, as applicable.</p>
+                  <div className="mt-6">
+                    <h3 className="font-semibold">Find the right plan</h3>
+                    <div className="mt-3">
+                      <PlanFinder
+                        plans={packs.plans}
+                        trialAvailable={packs.plans.some((plan) => plan.one_time && plan.available)}
+                      />
+                    </div>
+                  </div>
+                </>
               )}
             </Section>
           </div>
@@ -540,8 +580,8 @@ export default function BillingPage() {
               token that sends the statement back to page one when a purchase
               or a verified checkout moves the ledger. */}
           <Section
-            title="Report statement"
-            description="Every report movement on your account, newest first."
+            title="Credit statement"
+            description="Every credit movement on your account, newest first."
           >
             <CreditStatement
               refreshToken={data.recent_ledger[0]?.id ?? "empty"}
@@ -594,7 +634,7 @@ export default function BillingPage() {
                       <TableHeader>
                         <TableRow>
                           <TableHead>Date</TableHead>
-                          <TableHead>Reports</TableHead>
+                          <TableHead>Credits</TableHead>
                           <TableHead>Status</TableHead>
                           <TableHead>Invoice</TableHead>
                           <TableHead className="text-right">Total</TableHead>
@@ -647,7 +687,7 @@ export default function BillingPage() {
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
                             <p className="text-sm font-medium">
-                              {row.credits_purchased} reports
+                              {row.credits_purchased} credits
                               {row.bonus_credits > 0
                                 ? ` + ${row.bonus_credits} bonus`
                                 : ""}

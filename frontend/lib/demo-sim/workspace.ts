@@ -533,38 +533,11 @@ export const balance = (workspace: Workspace | undefined, at = now()) =>
 
 const reportsOf = (s: DemoState, companyId: string) => balance(s.workspaces.find((item) => item.companyId === companyId));
 
-/** Open invitations and running assessments: each holds one report until it finishes (`_open_assessment_subunits`). */
-function held(s: DemoState, companyId: string, except?: string): number {
-  const jobs = new Set(s.jobs.filter((job) => job.companyId === companyId).map((job) => job.id));
-  return s.applications.filter(
-    (item) => item.id !== except && jobs.has(item.jobId) && item.stage === "Action needed" && item.assessment.status !== "complete",
-  ).length;
-}
-
-/** The server's three questions about the balance (`services/entitlements.py`), each a 402 in its words. */
-export function needReportsForInvites(s: DemoState, job: Job | undefined, count = 1): void {
-  if (!job) return;
-  const left = reportsOf(s, job.companyId);
-  const required = count + held(s, job.companyId);
-  if (left >= required) return;
-  throw new DemoRefusal(
-    402,
-    `Not enough reports. Inviting ${count === 1 ? "1 candidate" : `${count} candidates`} to this ${kindOf(job) === "STEM" ? "STEM" : "Non-STEM"} role ` +
-      "needs 1 report per V-HINT Analysis, and open invitations and assessments already under way hold reports too: " +
-      `${required} reports in all. Current balance: ${left} reports, ${required - left} short. Not enough reports for another invitation. ` +
-      "Nobody was invited. Top up, or invite fewer candidates.",
-  );
-}
-
-/** Asked when the clock would start. The candidate is told nothing about the employer's balance. */
-export function needReportToStart(s: DemoState, job: Job | undefined, applicationId: string): void {
-  if (!job || reportsOf(s, job.companyId) >= 1 + held(s, job.companyId, applicationId)) return;
-  throw new DemoRefusal(402, "This assessment cannot be started right now. Please try again later, and contact the hiring team if this continues.");
-}
-
+/** Creating a job is the one thing a zero balance refuses (`services/entitlements.py`).
+ *  Sending and starting an assessment never are (final build document, section 11). */
 export function needReportsForNewJob(s: DemoState, companyId: string): void {
   if (reportsOf(s, companyId) > 0) return;
-  throw new DemoRefusal(402, "Your reports are used up, so new jobs cannot be created. Buy a plan to continue creating jobs and assessing candidates.");
+  throw new DemoRefusal(402, "Your credits are used up, so new jobs cannot be created. Buy a plan to continue creating jobs.");
 }
 
 /** Take what is past its term (three months, or 30 days for the Trial) off the balance, with a line in the statement for each. */

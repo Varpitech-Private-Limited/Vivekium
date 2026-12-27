@@ -222,8 +222,9 @@ describe("people in the workspace", () => {
     finishAssessment(s, "app-sam-backend", REPORT);
     expect(s.applications.find((item) => item.id === "app-sam-backend")?.assessment.report).toBeTruthy();
     expect(balance(northwind)).toBe(before - 1);
+    // An empty balance never stops an invitation (final build document, section 11).
     Object.assign(northwind, { lots: [], ledger: [] });
-    expect(() => advance(s, "app-john-frontend")).toThrow("Not enough reports. Inviting 1 candidate to this STEM role");
+    expect(() => advance(s, "app-john-frontend")).not.toThrow();
   });
 
   it("lets a person invited on the Hiring Team page join from the email, once", () => {

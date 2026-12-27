@@ -3,10 +3,12 @@
 Three rules hold this module together, and every function here exists to keep
 one of them true:
 
-1. **No floats, ever.** A completed assessment consumes one credit. The
-   historical ledger stores credits in 60 integer sub-units. Nothing in the API
-   arithmetic is a float; the only division is the one that formats a balance
-   for DISPLAY, and it is done with Decimal.
+1. **No floats, ever.** A V-HINT report that becomes ready uses 1, 2 or 4
+   credits by the job's level, fixed on the job at publish (final build
+   document, sections 2 and 11). Nothing else uses credits: not an upload, a
+   match, an email, a start or a completion. The ledger stores credits in 60
+   integer sub-units; the only division formats a balance for DISPLAY, with
+   Decimal.
 
 2. **The balance is the ledger.** `SUM(subunits_delta)`, never a mutable
    counter. A customer disputing their usage gets a statement, not a number.
@@ -29,18 +31,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.billing import (
-    CONSUMPTION_SUBUNITS,
     CREDIT_VALIDITY_MONTHS,
-    EVENT_COMPLETED,
     EVENT_EXPIRY,
     EVENT_GRANT,
-    EVENT_INCOMPLETE,
-    EVENT_NO_SHOW,
-    EVENT_OLD_PROFILE_REVIEW,
-    STEM_CONSUMPTION_SUBUNITS,
+    EVENT_REPORT_READY,
+    JOB_LEVEL_CREDITS,
+    REPORT_PAYMENT_EVENTS,
     SUBUNITS_PER_CREDIT,
     CreditLedgerEntry,
-    consumption_subunits,
+    credits_for_level,
 )
 from app.services import credit_lots
 
@@ -56,31 +55,29 @@ __all__ = [
     "SUBUNITS_PER_CREDIT",
     "CREDIT_VALIDITY_MONTHS",
     "EVENT_EXPIRY",
+    "JOB_LEVEL_CREDITS",
     "write_entry",
-    "CONSUMPTION_SUBUNITS",
-    "STEM_CONSUMPTION_SUBUNITS",
-    "consumption_subunits",
-    "EVENT_COMPLETED",
     "EVENT_GRANT",
-    "EVENT_INCOMPLETE",
-    "EVENT_NO_SHOW",
-    "EVENT_OLD_PROFILE_REVIEW",
     "BalanceSummary",
     "balance_subunits",
-    "can_start_assessment",
-    "consume",
+    "charge_report",
+    "credits_for_level",
     "credits_from_subunits",
+    "debit",
+    "fix_job_credit_cost",
     "grant",
     "has_positive_balance",
     "is_billing_exempt",
-    "LOW_BALANCE_FRACTION",
+    "job_level",
+    "report_cost_subunits",
     "summarize",
+    "waits_for_credits",
 ]
 
 
 def credits_from_subunits(subunits: int) -> Decimal:
     """Sub-units to display credits, rounded to 2 decimals (spec §3.4) and
-    whole when they are whole, since every sentence says "20 reports".
+    whole when they are whole, since every sentence says "20 credits".
 
     Decimal, not float: 20 sub-units is exactly 0.33 credits here, and a
     statement that adds up is the whole point of the ledger.
@@ -318,6 +315,14 @@ async def grant(
         ),
         {"tid": str(tenant_id)},
     )
+    # Credits added: every report waiting for credits is prepared now, after
+    # the commit (final build document, section 11). The hourly sweep repairs
+    # a lost invoke.
+    from app.workers.dispatch import dispatch_after_commit
+
+    dispatch_after_commit(
+        session, "pickready.release_held_assessments", args=[str(tenant_id)]
+    )
     return True
 
 
@@ -336,74 +341,212 @@ async def _live_lot_total(session: AsyncSession, tenant_id: uuid.UUID) -> int:
     )
 
 
-async def consume(
+async def job_level(session: AsyncSession, job_id: uuid.UUID) -> str | None:
+    """The job's level in today's names, or None before one is chosen."""
+    from app.models.vhint import JobVHintSettings
+
+    settings = (
+        await session.execute(
+            select(JobVHintSettings).where(JobVHintSettings.job_id == job_id)
+        )
+    ).scalars().first()
+    return settings.job_grade if settings is not None else None
+
+
+async def fix_job_credit_cost(session: AsyncSession, job: Any) -> int:
+    """Fix the credits one report of this job uses, from its level, at publish.
+
+    The level and its credits are fixed when the job is published (final
+    build document, section 2), so a report is priced by what the job was
+    published as, never by a later edit. A job published with no level is
+    priced as one credit, the lowest level, and the gap is logged.
+    """
+    level = await job_level(session, job.id)
+    if level is None:
+        log.warning("credits.job_level_missing_at_publish job=%s", job.id)
+        cost = min(JOB_LEVEL_CREDITS.values())
+    else:
+        cost = credits_for_level(level)
+    job.credit_cost_per_report = Decimal(cost)
+    return cost
+
+
+def report_cost_subunits(job: Any) -> int:
+    """Sub-units one ready report of this job uses (fixed at publish)."""
+    return int(Decimal(job.credit_cost_per_report)) * SUBUNITS_PER_CREDIT
+
+
+async def _paid_for_link(session: AsyncSession, link_id: uuid.UUID) -> tuple[int, int]:
+    """(net sub-units paid for this application's report, refunds so far).
+    Net below zero means its report is paid for, under either the historical
+    completion charge or the ready-report charge."""
+    row = (
+        await session.execute(
+            select(
+                func.coalesce(func.sum(CreditLedgerEntry.subunits_delta), 0),
+                func.count().filter(CreditLedgerEntry.subunits_delta > 0),
+            ).where(
+                CreditLedgerEntry.job_candidate_link_id == link_id,
+                CreditLedgerEntry.event_type.in_(REPORT_PAYMENT_EVENTS),
+            )
+        )
+    ).one()
+    return int(row[0] or 0), int(row[1] or 0)
+
+
+async def _sent_by(session: AsyncSession, link_id: uuid.UUID) -> str | None:
+    """The person who sent this application its assessment, for the record."""
+    found = (
+        await session.execute(
+            text(
+                "SELECT invited_by FROM assessment_conversations "
+                "WHERE job_candidate_link_id = :l AND invited_by IS NOT NULL "
+                "ORDER BY created_at DESC LIMIT 1"
+            ),
+            {"l": str(link_id)},
+        )
+    ).scalar()
+    return str(found) if found else None
+
+
+async def charge_report(
     session: AsyncSession,
     *,
     tenant_id: uuid.UUID,
-    event_type: str,
+    link_id: uuid.UUID,
+    job: Any,
+) -> bool:
+    """Use the job's credits for one V-HINT report that is now ready.
+
+    Called in the transaction that writes the report, so the charge and the
+    report commit together: a report that fails is never charged. Once per
+    application: a report rewritten for new settings, or one already paid for
+    at completion before this rule, is not charged again. Never refused: the
+    report is already written, and the balance may go below zero, which the
+    next hold prevents. The row records the job, its level, the credits and
+    who sent the assessment (final build document, section 15).
+    """
+    net, refunds = await _paid_for_link(session, link_id)
+    if net < 0:
+        return False
+    cost = report_cost_subunits(job)
+    charged = await debit(
+        session,
+        tenant_id=tenant_id,
+        subunits=cost,
+        idempotency_key=f"report-ready:{link_id}" + (f":{refunds}" if refunds else ""),
+        job_candidate_link_id=link_id,
+        metadata={
+            "job_id": str(job.id),
+            "job_level": await job_level(session, job.id),
+            "credits": cost // SUBUNITS_PER_CREDIT,
+            "sent_by": await _sent_by(session, link_id),
+        },
+    )
+    if charged:
+        await session.execute(
+            text(
+                "UPDATE report_credit_waits SET released_at = now() "
+                "WHERE job_candidate_link_id = :l AND released_at IS NULL"
+            ),
+            {"l": str(link_id)},
+        )
+    return charged
+
+
+async def debit(
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    subunits: int,
     idempotency_key: str,
     job_candidate_link_id: uuid.UUID | None = None,
     metadata: dict[str, Any] | None = None,
-    role_classification: str | None = None,
 ) -> bool:
-    """Deduct for one billable event. Returns False when already charged.
-
-    The deduction is NEVER refused (spec §3.3). A completed assessment cannot be
-    un-completed, so blocking the charge would simply lose the revenue while the
-    customer keeps the work. The balance is allowed to go negative; what gets
-    blocked is the NEXT start (`has_positive_balance`, `can_start_assessment`),
-    which is a thing a human can still choose not to do.
-
-    `role_classification` is the Job record's STEM flag. Every completed
-    assessment consumes 60 sub-units; incomplete and no-show outcomes consume
-    none. The classification is copied into the ledger row's metadata for the
-    audit trail Part 3 §5.2 requires.
-    """
-    cost = consumption_subunits(event_type, role_classification)
-    if cost is None:
-        # The monthly allowance is spent only when a report completes.
-        # Reconciliation still records an abandoned invitation's outcome,
-        # and old-profile reviews still have their access marker, but neither
-        # event reduces the promised completed-assessment volume.
-        if event_type in {EVENT_INCOMPLETE, EVENT_NO_SHOW, EVENT_OLD_PROFILE_REVIEW}:
-            return False
-        raise ValueError(f"{event_type} is not a billable consumption event")
-    # Materialise any expiry BEFORE the charge, so the warning tiers this
-    # deduction triggers are computed against a balance that
-    # does not still contain credits the customer can no longer spend.
+    """Write one ready-report debit and draw it from the lots that end first.
+    False when this key was already written. Never refused: a shortfall in
+    the lots is the balance going below zero, recorded in the log. Expiry is
+    materialised first, so the warning tiers read a spendable balance."""
+    if subunits <= 0:
+        raise ValueError("A debit must be positive")
     await credit_lots.expire_due(session, tenant_id)
     entry = await write_entry(
         session,
         tenant_id=tenant_id,
-        event_type=event_type,
-        subunits_delta=-cost,
+        event_type=EVENT_REPORT_READY,
+        subunits_delta=-subunits,
         idempotency_key=idempotency_key,
         job_candidate_link_id=job_candidate_link_id,
-        metadata={
-            **(metadata or {}),
-            "role_classification": role_classification or "NON_STEM",
-        },
+        metadata=metadata,
     )
     if entry is None:
         return False
-    # FIFO draw-down. The ledger debit above is written in FULL whatever the
-    # lots hold, because the charge is never refused; `drawn` being short is
-    # the customer spending into the negative, which is a recorded state and
-    # not an error. Recorded rather than silent: an uncovered charge that left
-    # no trace would be indistinguishable from one the lots paid for.
     drawn = await credit_lots.draw_fifo(
-        session,
-        tenant_id=tenant_id,
-        ledger_entry_id=entry.id,
-        subunits=cost,
+        session, tenant_id=tenant_id, ledger_entry_id=entry.id, subunits=subunits
     )
-    if drawn < cost:
+    if drawn < subunits:
         log.info(
-            "credits.charge_exceeded_lots tenant=%s event=%s cost=%s drawn=%s",
-            tenant_id, event_type, cost, drawn,
+            "credits.charge_exceeded_lots tenant=%s cost=%s drawn=%s",
+            tenant_id, subunits, drawn,
         )
     await _sync_warning_flags(session, tenant_id)
     return True
+
+
+async def waits_for_credits(
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    link_id: uuid.UUID,
+    job: Any,
+) -> bool:
+    """True when this finished assessment's report must wait for credits.
+
+    The candidate is never stopped; the report is prepared once the balance
+    holds one report at the job's level, and a top-up orders it
+    (`grant` dispatches the release sweep). A wait is recorded with its date,
+    once per application, for the "reports waiting for credits" figure.
+    """
+    if await is_billing_exempt(session, tenant_id):
+        return False
+    net, _refunds = await _paid_for_link(session, link_id)
+    if net < 0:
+        return False
+    await credit_lots.expire_due(session, tenant_id)
+    cost = report_cost_subunits(job)
+    if await balance_subunits(session, tenant_id) >= cost:
+        return False
+    await session.execute(
+        text(
+            "INSERT INTO report_credit_waits "
+            "(id, tenant_id, job_candidate_link_id, job_id, job_level, credits_needed) "
+            "VALUES (gen_random_uuid(), :t, :l, :j, :lvl, :c) "
+            "ON CONFLICT (job_candidate_link_id) DO UPDATE SET released_at = NULL "
+            "WHERE report_credit_waits.released_at IS NOT NULL"
+        ),
+        {
+            "t": str(tenant_id), "l": str(link_id), "j": str(job.id),
+            "lvl": await job_level(session, job.id),
+            "c": cost // SUBUNITS_PER_CREDIT,
+        },
+    )
+    log.info("credits.report_waiting tenant=%s link=%s", tenant_id, link_id)
+    return True
+
+
+async def waiting_reports(session: AsyncSession, tenant_id: uuid.UUID) -> int:
+    """Reports waiting for credits now."""
+    return int(
+        (
+            await session.execute(
+                text(
+                    "SELECT count(*) FROM report_credit_waits "
+                    "WHERE tenant_id = :t AND released_at IS NULL"
+                ),
+                {"t": str(tenant_id)},
+            )
+        ).scalar_one()
+    )
 
 
 async def is_billing_exempt(session: AsyncSession, tenant_id: uuid.UUID) -> bool:
@@ -432,143 +575,10 @@ async def is_billing_exempt(session: AsyncSession, tenant_id: uuid.UUID) -> bool
     return bool(flag)
 
 
-_OPEN_ASSESSMENTS_SQL = text(
-    """
-    SELECT j.role_classification, count(*) AS n
-      FROM assessment_conversations c
-      JOIN jobs j ON j.id = c.job_id
-     WHERE c.tenant_id = :tid
-       AND c.invitation_sent_at IS NOT NULL
-       AND c.completed_at IS NULL
-       AND c.credit_reconciled_at IS NULL
-       AND c.id IS DISTINCT FROM CAST(:exclude AS uuid)
-     GROUP BY j.role_classification
-    """
-)
-
-
-async def _open_assessment_subunits(
-    session: AsyncSession,
-    tenant_id: uuid.UUID,
-    *,
-    exclude_conversation_id: uuid.UUID | None,
-) -> int:
-    """What the company's open invitations and running assessments will cost
-    when they complete: invited, not completed, not yet settled by the
-    reconciliation sweep. Each at its own job's role rate."""
-    rows = (
-        await session.execute(
-            _OPEN_ASSESSMENTS_SQL,
-            {
-                "tid": str(tenant_id),
-                "exclude": str(exclude_conversation_id) if exclude_conversation_id else None,
-            },
-        )
-    ).all()
-    return sum(
-        consumption_subunits(EVENT_COMPLETED, role) * n for role, n in rows
-    )
-
-
-async def can_start_assessment(
-    session: AsyncSession,
-    tenant_id: uuid.UUID,
-    *,
-    role_classification: str | None,
-    count: int = 1,
-    starting_conversation_id: uuid.UUID | None = None,
-) -> tuple[bool, Decimal, Decimal]:
-    """May `count` assessments START against a job of this classification?
-
-    The pool must hold one completed-assessment credit for each candidate
-    before Vaada begins, regardless of role classification. The block is at start, never
-    at completion: a conversation already running always finishes and is
-    charged even into the negative (Rule 8).
-
-    Returns (allowed, required_credits, balance_credits) so the refusal
-    message can state the role type, the credits required, and the current
-    balance, exactly as §2.3 requires. A demonstration tenant is always
-    allowed, same as every other billing refusal.
-
-    `count` IS THE WHOLE BATCH (PLAN-p3 3.2). The invitation route used to
-    ask about ONE report and then invite every ticked applicant, so a balance
-    holding one assessment let a recruiter invite two hundred people, each of
-    whom would then be charged at completion into a deficit nobody chose.
-    The batch is now asked for `count x cost` in ONE question and refused in
-    ONE sentence naming the shortfall. The START of each assessment is where
-    this is asked again with the default of one (PLAN-p3 3.2 step 5, owned by
-    the start route in `api/assessment_conversation`), because two batches
-    that each fit the balance are not jointly covered by it, and the start is
-    the last moment the work is still a choice.
-
-    OPEN WORK IS RESERVED (W-47, finding SVC-03). Every invitation still open
-    and every assessment still running will be charged when it completes, so
-    `required` adds one completed-assessment credit for each of them. Without
-    that, a pool of one credit let a recruiter invite one person per request
-    and every one of them passed. `starting_conversation_id` is the
-    conversation whose START is being asked: it is already among the open
-    ones, so it is left out there and counted once, as `count`. The question
-    runs under a per-company advisory lock held until the caller's commit, so
-    two invitations or starts racing each other are answered one after the
-    other and the second sees the first one's row.
-    """
-    from app.services import locks
-
-    if count < 1:
-        # A programming error: an empty batch starts nothing and asks nothing,
-        # and "zero assessments are affordable" would read as a green light.
-        raise ValueError(f"count must be at least one, got {count}")
-    unit = consumption_subunits(EVENT_COMPLETED, role_classification)
-    assert unit is not None  # EVENT_COMPLETED is always billable
-    required = unit * count
-    if await is_billing_exempt(session, tenant_id):
-        return True, credits_from_subunits(required), credits_from_subunits(
-            await balance_subunits(session, tenant_id)
-        )
-    # Repair-on-read, the pattern the framework GETs already use: a gate that
-    # summed a balance still carrying expired credits would START an assessment
-    # the customer cannot pay for, and the first anyone would hear of it is the
-    # deduction that takes them negative.
-    await locks.advisory_xact_lock(session, locks.CREDIT_GATE, tenant_id)
-    await credit_lots.expire_due(session, tenant_id)
-    required += await _open_assessment_subunits(
-        session, tenant_id, exclude_conversation_id=starting_conversation_id
-    )
-    balance = await balance_subunits(session, tenant_id)
-    return (
-        balance >= required,
-        credits_from_subunits(required),
-        credits_from_subunits(balance),
-    )
-
-
-# ── Zero-balance gating (spec §11) ───────────────────────────────────────────
-# A completed assessment is charged even into the negative: the work is already
-# done and refusing the charge would only lose the revenue. There used to be a
-# second, NEGATIVE-balance gate here ("may this customer send new
-# invitations?"); it lost its last caller to the zero-balance gate below and
-# was deleted with the stored deficit flag it paired with (Vivekium release,
-# migration 0128).
-#
-# Draft v4's question has a different threshold. Two actions are blocked the
-# instant the pool reads ZERO, before the balance can go negative at all:
-#
-#   * creating a job;
-#   * advancing any candidate into the assessment stage, across every job,
-#     existing or new, regardless of how many un-assessed applicants are already
-#     sitting in the pipeline.
-#
-# The threshold difference is the whole point and is not a subtlety to tidy
-# away. "Negative" is the right line for work already performed; "zero" is the
-# right line for work about to be started. Together they close the free-ATS gap:
-# a recruiter cannot use already-created jobs, or a backlog of applicants, to
-# keep assessing candidates once the quota is exhausted.
-
-#: Fraction of the granted pool at or below which the customer is warned. The
-#: old client number (spec: "below 30 percent"), retained ONLY because the
-#: API contract exposes it as `low_balance_threshold`; the live warning logic
-#: is the absolute two-tier rule below.
-LOW_BALANCE_FRACTION = 0.30
+# ── Zero-balance gating ──────────────────────────────────────────────────────
+# Creating a job is refused at a zero balance. Nothing that involves a
+# candidate is: a candidate is never stopped for want of credits, and only the
+# report waits (`waits_for_credits`).
 
 # ── Two-tier warning alerts (Master Directive Part 5 §4) ─────────────────────
 #: Warning 1, LOW BALANCE: fires when the balance falls to or below this many
@@ -578,43 +588,6 @@ WARNING_1_CREDITS = 20
 #: Warning 2, CRITICAL BALANCE: persistent banner + email (+ SMS where
 #: configured) at or below this many credits.
 WARNING_2_CREDITS = 10
-#: Platform default consumption for the alert's remaining-assessments
-#: estimate when the account has no 30-day history: the §4.2 mixed
-#: STEM/Non-STEM average.
-DEFAULT_CREDITS_PER_ASSESSMENT = Decimal("1")
-
-
-async def average_credits_per_assessment(
-    session: AsyncSession, tenant_id: uuid.UUID
-) -> Decimal:
-    """The current allowance rate is one credit per completed assessment.
-
-    Historical ledger entries may have used another rate. They must not make
-    today's remaining-assessment estimate inaccurate.
-    """
-    return DEFAULT_CREDITS_PER_ASSESSMENT
-
-
-def estimated_assessments_remaining(balance_subunits: int, average: Decimal) -> int:
-    """§4.2: balance ÷ average credits per assessment, rounded DOWN, floor 0."""
-    if balance_subunits <= 0 or average <= 0:
-        return 0
-    balance = Decimal(balance_subunits) / Decimal(SUBUNITS_PER_CREDIT)
-    return int(balance / average)
-
-
-async def has_active_stem_jobs(session: AsyncSession, tenant_id: uuid.UUID) -> bool:
-    """Whether the tenant has an active STEM job, for summary compatibility."""
-    flag = (
-        await session.execute(
-            text(
-                "SELECT EXISTS(SELECT 1 FROM jobs WHERE tenant_id = :tid "
-                "AND role_classification = 'STEM' AND archived_at IS NULL)"
-            ),
-            {"tid": str(tenant_id)},
-        )
-    ).scalar()
-    return bool(flag)
 
 
 async def _sync_warning_flags(session: AsyncSession, tenant_id: uuid.UUID) -> None:
