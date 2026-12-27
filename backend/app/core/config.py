@@ -780,7 +780,7 @@ class Settings(BaseSettings):
     #: The longest one stream may run; the browser closes it at this bound.
     voice_stream_max_seconds: int = 300
     #: Issued stream time per interview; each issue counts `voice_stream_max_seconds`.
-    voice_stream_minutes_per_interview: int = 60
+    voice_stream_minutes_per_interview: int = 90
     #: Stream URLs one interview may be issued in a minute, and for one turn.
     voice_stream_per_minute: int = 6
     voice_stream_grants_per_turn: int = 3
