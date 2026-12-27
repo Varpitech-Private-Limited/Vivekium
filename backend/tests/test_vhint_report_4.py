@@ -1315,9 +1315,10 @@ async def test_thirty_questions_grade_every_part_and_are_all_listed(seeded, monk
     _agrees_with_itself(body)
     assert set(_numbers(body)) == {".transcript.sections.items.number"}
 
-    items = sorted(
-        (i for s in body["transcript"]["sections"] for i in s["items"]), key=lambda i: i["number"]
-    )
+    # The Join and Stay questions come last, numbered J1, J2 on their own.
+    *paper, last = body["transcript"]["sections"]
+    assert last["key"] == "join_stay" and [i["reference"] for i in last["items"]][:2] == ["J1", "J2"]
+    items = sorted((i for s in paper for i in s["items"]), key=lambda i: i["number"])
     assert [i["number"] for i in items] == list(range(1, 31))
     word = {
         ("single", True): "Right", ("single", False): "Wrong", ("multi", 0.5): "Partly right",
