@@ -337,25 +337,42 @@ async def level_record(session: AsyncSession, job_id: uuid.UUID) -> dict[str, st
 # never exposes it.
 
 #: What a measured column is called. A header cell fully matches one of these,
-#: with up to two qualifying words before it ("Q1 Target", "Key KPI") and one
-#: short word or a bracket after it ("KRA Name", "Weightage (%)").
+#: with up to two prefixes from a closed set (Q1 to Q4, H1, H2, key, annual,
+#: quarterly, monthly, a year) and one suffix from a closed set (name,
+#: description, %, or a bracket holding only a unit). Any other word and the
+#: cell is not a measure label.
 _MEASURE_VOCAB = (
-    r"measures?|kras?|kpis?|okrs?|objectives?|targets?|weight(?:age)?|importance|metrics?|"
-    r"goals?|results?|key results?|key result areas?|result areas?|"
+    r"measures?|kras?|kpis?|okrs?|objectives?|targets?|weight|weightage|importance|"
+    r"metrics?|goals?|key results?|key result areas?|result areas?|"
     r"how (?:it is )?measured|frequency"
 )
+_PREFIX = r"(?:q[1-4]|h[12]|key|annual|quarterly|monthly|(?:19|20)\d\d)"
+_UNIT = r"\(\s*(?:%|percent|days?|hours?|weeks?|months?|years?|inr|rs\.?|rupees|count|number|no\.?)\s*\)"
+_SUFFIX = rf"(?:name|description|%|{_UNIT})"
 _MEASURE_LABEL = re.compile(
-    rf"(?:[\w.&/%-]+\s+){{0,2}}(?:{_MEASURE_VOCAB})"
-    rf"(?:\s+(?:\([^)]*\)|[\w.&/%-]{{1,11}}))?\s*:?",
+    rf"(?:{_PREFIX}\s+){{0,2}}(?:{_MEASURE_VOCAB})(?:\s*{_SUFFIX})?\s*:?", re.IGNORECASE
+)
+#: A header cell naming a person, a rating or a comment. Only used to accept a
+#: later row of an open table as a header; it never keeps a column.
+_PERSONAL_LABEL = re.compile(
+    r"(?:(?:q[1-4]|h[12]|final|self|manager|overall|annual|employee|appraiser|reviewer)\s+){0,2}"
+    r"(?:names?|employee(?: name| id| code)?|emp (?:id|code)|staff id|ratings?|rated|scores?|"
+    r"comments?|remarks?|feedback|signature|appraisee|appraiser|reviewer|reviewed by|achieved|"
+    r"actual|designation|manager|date of joining|doj|grade given|self[ -]assessment)"
+    r"(?:\s*\([^)]*\))?\s*:?",
     re.IGNORECASE,
 )
-#: Any of these anywhere in a free-text line, or in a header cell, means it may
-#: be about a person: the line or the column goes.
+#: Any of these anywhere in a free-text line means it may be about a person.
 _PERSONAL_WORDS: tuple[str, ...] = (
     "name", "employee", "emp id", "emp code", "staff id", "rating", "rated", "score",
     "comment", "remark", "feedback", "manager", "reviewer", "reviewed", "appraisee",
     "appraiser", "self", "signature", "date of joining", "doj", "grade given", "achieved",
     "actual",
+)
+#: A free-text line is kept only on one of these, the positive sign it states a measure.
+_MEASURE_WORD = re.compile(
+    r"\b(?:kras?|kpis?|okrs?|objectives?|targets?|weight(?:age)?|metrics?|goals?|key results?)\b",
+    re.IGNORECASE,
 )
 _DELIMITERS = ("\t", "|", ";", ",")
 _QUOTED = re.compile(r'"[^"]*"')
@@ -367,12 +384,11 @@ def _personal_text(text: str) -> bool:
 
 
 def _is_measure(cell: str) -> bool:
-    """A header cell naming a measured column, and nothing about a person. A
-    trailing "name" is the measure's own name ("KRA Name")."""
-    cell = cell.strip()
-    if not _MEASURE_LABEL.fullmatch(cell):
-        return False
-    return not _personal_text(re.sub(r"\s+name\s*:?$", "", cell, flags=re.IGNORECASE))
+    return bool(_MEASURE_LABEL.fullmatch(cell.strip()))
+
+
+def _is_label(cell: str) -> bool:
+    return _is_measure(cell) or bool(_PERSONAL_LABEL.fullmatch(cell.strip()))
 
 
 def _delimiter(line: str) -> str | None:
@@ -392,51 +408,50 @@ def _cells(line: str, delimiter: str) -> list[str]:
 
 
 def _free_text_kept(line: str) -> bool:
-    """A line outside a table: kept only with no personal word anywhere."""
-    return not _personal_text(line)
+    """A line outside a table: kept only when it names a measure and no person."""
+    return bool(_MEASURE_WORD.search(line)) and not _personal_text(line)
 
 
 def clean_sheet_text(text: str) -> str:
     """Keep what is measured, its target and its importance from an appraisal
-    sheet or a pasted list; remove everything else.
+    sheet or a pasted list; remove everything else. FAIL CLOSED.
 
     A delimited line (tab, pipe, semicolon or comma, quoted cells read as one)
-    with at least one cell naming a measure is a header: it opens a table, and
-    only its measure columns are kept, every other column (names, ratings,
-    comments, unknown labels) dropped. Every delimited line after it belongs to
-    the table until a blank line; a row with the wrong cell count is dropped,
-    and a column any header of the table named for a person stays dropped. A delimited line under
-    no header is dropped, except prose with at most one comma, which is free
-    text. Free text is kept only when it has no personal word anywhere.
+    with at least one cell naming a measure opens a table, and its measure
+    columns are the only ones ever kept: names, ratings, comments and unknown
+    labels are dropped. Every delimited line after it belongs to the table until
+    a blank line. A later row whose filled cells are all recognised labels is a
+    header: with the table's cell count it can only remove columns; with another
+    count it opens a new table. Any other row with the wrong cell count is
+    dropped. A delimited line under no header is dropped. An undelimited line
+    is kept only when it names a measure and has no personal word anywhere.
     Clean each source on its own before joining."""
     kept: list[str] = []
     delimiter: str | None = None
     header_size = 0
     columns: set[int] = set()
-    personal: set[int] = set()
     for raw in (text or "").splitlines():
         line = raw.strip()
         if not line:
             delimiter = None
             continue
         own = _delimiter(line)
-        in_table = delimiter is not None and delimiter in _QUOTED.sub("", line)
-        cells = _cells(line, delimiter if in_table and delimiter else own) if own else []
-        measures = {i for i, cell in enumerate(cells) if _is_measure(cell)}
-        if measures:
-            if not in_table:
-                delimiter, personal = own, set()
-            # A column a header ever named for a person stays dropped in this table.
-            personal |= {i for i, cell in enumerate(cells) if _personal_text(cell)} - measures
-            columns = measures - personal
-            header_size = len(cells)
-        elif in_table:
-            if len(cells) != header_size:
-                continue
-        else:
-            bare = _QUOTED.sub("", line)
-            if own in (None, ",") and bare.count(",") <= 1 and _free_text_kept(line):
+        if own is None:
+            if _free_text_kept(line):
                 kept.append(line)
+            continue
+        in_table = delimiter is not None and delimiter in _QUOTED.sub("", line)
+        cells = _cells(line, delimiter if in_table and delimiter else own)
+        measures = {i for i, cell in enumerate(cells) if _is_measure(cell)}
+        filled = [cell for cell in cells if cell]
+        header = bool(measures) and all(_is_label(cell) for cell in filled)
+        if not in_table or (header and len(cells) != header_size):
+            if not measures:
+                continue  # under no recognised header
+            delimiter, columns, header_size = own, measures, len(cells)
+        elif header:
+            columns &= measures  # never adds a column
+        elif len(cells) != header_size:
             continue
         row = [cells[i] for i in sorted(columns) if cells[i]]
         if row:

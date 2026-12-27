@@ -204,16 +204,34 @@ async def test_creation_suggests_a_level_and_asks_a_model_only_when_the_rules_ca
 
 
 async def test_a_department_scoped_reader_never_sees_the_leaders_words(world) -> None:
-    """The leadership read is company-wide: a principal confined to one
-    department is refused it even while holding the capability."""
+    """The leadership read is company-wide (`require_organisation_wide`): a
+    Functional Head confined to one department is refused it even while holding
+    the capability by a personal overlay. The Company Owner is the control."""
+    from app.api import vhint as vhint_api
+    from app.api.deps import CurrentUser
+    from app.core.db import tenant_scope
+    from app.services import capabilities as caps
+
     w = world
-    ceo = await lx.add_leader(w, "ceo")
-    await lx.save(w, ceo, goals=lx.CEO_LINE, requirements=lx.MD_LINE)
     finance = await lx.add_department(w, "Finance")
-    await lx.set_job_department(w, finance, "Finance")
-    await http.sql(w, "UPDATE users SET department_id = :d WHERE id = :u", d=finance, u=w.client)
-    async with http.api(w) as api:
-        view = (await api.http.get(_settings(w))).json()
-        raised = await api.http.put(_settings(w), json={"leaders_disagree": True})
-    assert view["can_read_leaders"] is False and view["leaders"] == []
-    assert raised.status_code == 403, raised.text
+    head = await lx.add_leader(w, "functional_head", department_id=finance)
+    await http.sql(
+        w, "UPDATE users SET permissions_json = CAST(:p AS jsonb) WHERE id = :u",
+        p=json.dumps({caps.VIEW_LEADERSHIP_INTELLIGENCE: True}), u=head,
+    )
+
+    from app.services import rbac
+
+    async def may_read(user_id, role) -> tuple[bool, bool]:
+        async with fx.sessions()() as session:
+            async with session.begin():
+                async with tenant_scope(session, w.tenant):
+                    user = CurrentUser(user_id=user_id, tenant_id=w.tenant, role=role)
+                    held = await rbac.has_capability(
+                        session, w.tenant, role, caps.VIEW_LEADERSHIP_INTELLIGENCE, user_id
+                    )
+                    return held, await vhint_api._may_read_leaders(session, user)
+
+    # Holds the capability by the overlay, and is refused for the department scope.
+    assert await may_read(head, Role.functional_head) == (True, False)
+    assert await may_read(w.client, Role.client) == (True, True)

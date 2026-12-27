@@ -1393,8 +1393,9 @@ def suggest_vhint_outcomes(job_id: str):
             from_file = ""
             if row.kpi_file_key is not None:
                 try:
+                    # Tables arrive one row per tab-delimited line (`document_text._sheet_text`).
                     from_file = job_settings.clean_sheet_text(reading.read_document(
-                        object_storage.get_bytes(row.kpi_file_key), None
+                        object_storage.get_bytes(row.kpi_file_key), None, part="sheet"
                     )["text"])
                 except reading.DocumentRefused as exc:
                     if exc.temporary:

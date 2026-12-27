@@ -165,8 +165,12 @@ async def test_a_kpi_file_is_condensed_into_the_outcomes_then_deleted_at_the_loc
                     entries = await assessment_media_retention.object_keys_for_job(session, w.job)
         assert {"key": key, "kind": "vhint_kpi_file"} in entries
 
+        # The company sets the targets and confirms the five (section 3).
         filled = await api.http.put(
-            _settings_url(w), json=PAY | {"join_stay": JOIN_STAY | {"role_offer": ROLE_OFFER}}
+            _settings_url(w), json=PAY | {
+                "join_stay": JOIN_STAY | {"role_offer": ROLE_OFFER},
+                "outcomes": OUTCOMES, "results_confirmed": True, "grades_agreed": True,
+            }
         )
         assert filled.status_code == 200, filled.text
         locked = await api.http.post(_settings_url(w, "/lock"))

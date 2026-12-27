@@ -190,14 +190,20 @@ def test_a_later_header_only_adds_dropped_columns() -> None:
 
 @pytest.mark.parametrize("line", ["Comments: a, b, c", "Employee name: Kumar, Ravi", "Rating: 4"])
 def test_a_line_labelled_with_a_person_or_a_rating_is_dropped_whole(line: str) -> None:
-    assert job_settings.clean_sheet_text(f"Collections closed on time\n{line}") == (
-        "Collections closed on time"
+    kept = "The first KRA is collections closed on time"
+    assert job_settings.clean_sheet_text(f"{kept}\n{line}") == kept
+
+
+def test_free_text_is_kept_only_when_it_names_a_measure() -> None:
+    """Fail closed: prose survives only on a positive sign that it states a
+    measure, and never with a personal word in it."""
+    named = "Target: collections, audits and refunds closed on time"
+    assert job_settings.clean_sheet_text(named) == ""  # delimited, under no header
+    assert job_settings.clean_sheet_text("Our KPI is refunds closed within the week") == (
+        "Our KPI is refunds closed within the week"
     )
-
-
-def test_prose_with_commas_is_not_a_table() -> None:
-    text = "Collections, audits and refunds closed on time"
-    assert job_settings.clean_sheet_text(text) == text
+    assert job_settings.clean_sheet_text("Refunds closed within the week") == ""
+    assert job_settings.clean_sheet_text("Ravi's KPI rating was strong") == ""
 
 
 # The allowlist: only measured columns, only free text with no personal word.
@@ -240,6 +246,61 @@ def test_a_pipe_table_keeps_only_kra_and_target() -> None:
 def test_rows_under_no_recognised_header_are_dropped() -> None:
     sheet = "Person\tArea\tMark\nRavi Kumar\tCollections\t4"
     assert job_settings.clean_sheet_text(sheet) == ""
+
+
+@pytest.mark.parametrize(
+    ("label", "measure"),
+    [
+        ("Q1 Target", True), ("2026 Target", True), ("Key KPI", True), ("KRA Name", True),
+        ("KRA Description", True), ("Weightage (%)", True), ("Target (days)", True),
+        ("Key Result Area", True), ("Employee Target", False), ("Result", False),
+        ("Results", False), ("Target achieved", False), ("Manager Goals", False),
+        ("Target (as rated)", False),
+    ],
+)
+def test_measure_labels_take_only_closed_qualifiers(label: str, measure: bool) -> None:
+    assert job_settings._is_measure(label) is measure
+
+
+def test_a_later_header_only_removes_columns() -> None:
+    sheet = "\n".join([
+        "KRA\tTarget\tWeightage",
+        "Collections closed\tIn 30 days\tHigh",
+        "Name\tTarget\tRating",
+        "Ravi Kumar\tIn a week\t4",
+    ])
+    cleaned = job_settings.clean_sheet_text(sheet)
+    assert "Ravi" not in cleaned and "| 4" not in cleaned
+    assert cleaned.splitlines()[-1] == "In a week"
+
+
+def test_a_word_appraisal_sheet_keeps_only_measures(tmp_path) -> None:
+    """A real .docx through the isolated reader, then the sanitizer."""
+    import docx  # noqa: PLC0415
+
+    from app.services.projects import reading  # noqa: PLC0415
+
+    document = docx.Document()
+    document.add_paragraph("Appraisal for Ravi Kumar, rated by Meena Iyer")
+    document.add_paragraph("Each KRA carries a target set by the company")
+    table = document.add_table(rows=3, cols=5)
+    for row, values in zip(table.rows, [
+        ("Name", "KRA", "Target", "Rating", "Comments"),
+        ("Ravi Kumar", "Collections closed, on time", "Within 30 days", "4", "Great work"),
+        ("Ravi Kumar", "Audit points closed", "All by March", "3", "Needs care"),
+    ]):
+        for cell, value in zip(row.cells, values):
+            cell.text = value
+    path = tmp_path / "appraisal.docx"
+    document.save(path)
+    text = reading.read_document(path.read_bytes(), "appraisal.docx", part="sheet")["text"]
+    cleaned = job_settings.clean_sheet_text(text)
+    assert cleaned.splitlines() == [
+        "Each KRA carries a target set by the company",
+        "KRA | Target",
+        "Collections closed, on time | Within 30 days",
+        "Audit points closed | All by March",
+    ]
 
 
 async def test_suggested_results_are_results_not_duties_and_carry_no_target(monkeypatch) -> None:
