@@ -42,7 +42,7 @@ Build document 2026-12-27, section 15. Every row is a measure of one of the seve
 | Job changes | `job_changes_before_publishing` (what changed and by whom), `jobs_activated_as_new`, `new_job_days_added`, `new_job_candidates_carried` | Governance |
 | 30-day rule | `jobs_by_validity` (Active, On hold, Closed, Past 30 days), `job_days_left`, `job_days_on_hold`, `jobs_activated_as_new` | Governance |
 | AI Match | `ai_match_grades`, `ai_match_sent` (the grade held when the email was sent) | Funnel |
-| Assessments | `assessments_sent`, `assessments_completed`, `assessment_status` (Not started, In progress, Report being written, Waiting for credits, Report ready, Report failed), `email_to_completion` | Funnel, Speed |
+| Assessments | `assessments_sent`, `assessments_completed`, `assessment_status` (Not started, In progress, Report being written, Waiting for credits, Report ready, Report failed, Report not shared), `email_to_completion` | Funnel, Speed |
 | V-HINT | `vhint_overall_result` (group by job for each job), `ai_match_vhint_differ` | Quality |
 | Performance measures | `agreed_results_source` (uploaded or pasted, recommended by our agents, written by the company), `agreed_result_reached`, `performance_after_joining` | Quality |
 | Decisions | `report_to_decision`, `waiting_for_decision` | Team |
@@ -54,6 +54,7 @@ Build document 2026-12-27, section 15. Every row is a measure of one of the seve
 How they count:
 
 - A candidate is every applied, uploaded or matched candidate on the job's list once; archived candidates are left out. For one job each number matches the job's own Candidates list (`backend/tests/test_intelligence_rules.py` reads the list and compares).
+- A result the candidate has not shared (consent withdrawn or never given) is not told by any figure: no grade, and not whether its report is ready, failed or waiting; it reads Report not shared.
 - AI Match uses the Candidates list's key and floors. Report failed and the Compensation word are read by their one implementation (`vhint.gate.given_up`, `recruiter_columns.compensation_word`) and passed to the statement.
 - A decision is the first Shortlist, Hold or Not shortlisted after the report was ready. Waiting means a ready report and the candidate still before any decision.
 - Withdrew is an offer the candidate declined, or Not shortlisted because the candidate withdrew.

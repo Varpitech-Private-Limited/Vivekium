@@ -248,6 +248,9 @@ _UNDECIDED = (
     hiring_pipeline.ASSESSMENT_IN_PROGRESS, hiring_pipeline.ASSESSMENT_COMPLETED,
 )
 _DECIDED = (hiring_pipeline.SHORTLISTED, hiring_pipeline.HOLD, hiring_pipeline.REJECTED)
+#: A result the candidate has not shared (consent withdrawn or never given) is
+#: not told by any figure: not its grade, and not that a report exists or failed.
+_READABLE = f"({report_access.MAY_READ_SQL})"
 #: The Version 14 report's Performance outcomes part, as a JSON path.
 _PERFORMANCE = '$.parts[*] ? (@.key == "performance_outcomes")'
 _PERF_SQL = _today_word(f"(jsonb_path_query_first(v.content_json, '{_PERFORMANCE}.after_joining.grade') #>> '{{}}')")
@@ -402,11 +405,15 @@ _RELATIONS: dict[str, tuple[tuple[str, ...], str]] = {
                {_ai_match_sql('l')} AS ai_match, ac.ai_match_at_send,
                ac.invitation_sent_at AS invited_at, {_on('ac.invitation_sent_at', 'invited_on')},
                ac.started_at, ac.completed_at, {_on('ac.completed_at', 'completed_on')},
-               (ac.completed_at IS NOT NULL OR fsr.job_candidate_link_id IS NOT NULL) AS completed,
-               ready.first_at AS report_at, {_on('ready.first_at', 'report_on')},
+               (ac.completed_at IS NOT NULL OR ({_READABLE} AND fsr.job_candidate_link_id IS NOT NULL)) AS completed,
+               CASE WHEN {_READABLE} THEN ready.first_at END AS report_at,
+               {_on(f"CASE WHEN {_READABLE} THEN ready.first_at END", 'report_on')},
                va.phrase, va.vhint, va.parameters, va.join_word, va.stay_word, va.perf, va.content,
-               w.created_at AS waiting_since,
-               CASE WHEN ready.first_at IS NOT NULL THEN 'Report ready'
+               CASE WHEN {_READABLE} THEN w.created_at END AS waiting_since,
+               CASE WHEN NOT {_READABLE} THEN
+                         CASE WHEN ac.completed_at IS NOT NULL THEN 'Report not shared'
+                              WHEN ac.started_at IS NOT NULL THEN 'In progress' ELSE 'Not started' END
+                    WHEN ready.first_at IS NOT NULL THEN 'Report ready'
                     WHEN l.id = ANY(CAST(:failed_links AS uuid[])) THEN 'Report failed'
                     WHEN w.created_at IS NOT NULL THEN 'Waiting for credits'
                     WHEN ac.completed_at IS NOT NULL OR fsr.job_candidate_link_id IS NOT NULL THEN 'Report being written'

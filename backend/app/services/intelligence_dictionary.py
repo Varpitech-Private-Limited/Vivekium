@@ -788,7 +788,7 @@ _RULES: tuple[Metric, ...] = (
     Metric(
         "assessment_status", "funnel", "Where each assessment stands", "words",
         "Candidates sent the assessment: not started, in progress, report being written, waiting for credits, "
-        "report ready or report failed.",
+        "report ready, report failed, or report not shared when the candidate has not shared the result.",
         "Shows where invited candidates are.", "Count of candidates sent the assessment, by where it stands",
         (INVITATION, SESSION, ANALYSIS), (R_PEOPLE, "Completed is report being written, waiting for credits, report "
                                           "ready and report failed together.", R_LIST),
