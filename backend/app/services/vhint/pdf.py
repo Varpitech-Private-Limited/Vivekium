@@ -703,8 +703,9 @@ def _probes(title: str, probes: Sequence[str]) -> _Card:
 
 
 def _likely(purpose: str, block: Likely) -> list[Any]:
-    """Likely to join or Likely to stay: the grade, the remark, the seven
-    checks, the survey line and the questions for the interview team."""
+    """"Likely to join" or "Likely to stay" (for the employer's years): the
+    grade, the remark, the seven checks, the survey line and the questions for
+    the interview team."""
     filled = _LIKELIHOODS.index(block.grade) + 1 if block.grade in _LIKELIHOODS else 0
     said = _columns(
         [[_p("GRADE", "label"), Spacer(1, 2 * mm), _p(block.grade, "big"),

@@ -19,8 +19,9 @@ from sqlalchemy.exc import DBAPIError
 
 from app.core.db import superadmin_scope
 from app.models.enums import Role
+from app.schemas.vhint_report import VHintReport
 from app.services import erasure, llm_router, rating
-from app.services.vhint import facts, generation, join_stay, spec, text_rules
+from app.services.vhint import facts, generation, join_stay, pdf, spec, text_rules
 from app.workers import dispatch, tasks
 from app.workers.runtime import TaskContext
 from harness.doubles.vhint_model import OUTCOMES, Model
@@ -252,17 +253,19 @@ async def test_lock_then_generate(world, monkeypatch) -> None:
         assert heard["answer"] == "Private answer. Topic for discussion: work hours and load."
         assert PRIVATE not in json.dumps(content) and "Kavitha" not in json.dumps(content)
         # Step 5: no employer account reads the words, on any route that shows
-        # answers: the report, its PDF and the transcript.
-        for path in (f"/api/v2/vhint/links/{link}", f"/api/v2/vhint/links/{link}/pdf",
-                     f"/api/v2/assessments/transcripts/links/{link}"):
+        # answers: the report and the transcript, and the PDF made from that
+        # report (its route asks for a download consent this world lacks).
+        for path in (f"/api/v2/vhint/links/{link}", f"/api/v2/assessments/transcripts/links/{link}"):
             read = await api.http.get(path)
             assert read.status_code == 200, (path, read.text[:300])
-            seen = (
-                " ".join(page.extract_text() for page in PdfReader(io.BytesIO(read.content)).pages)
-                if path.endswith("/pdf") else read.text
-            )
-            assert "Kavitha" not in seen and "brutal" not in seen, path
-            assert "work hours and load" in " ".join(seen.split()), path
+            assert "Kavitha" not in read.text and "brutal" not in read.text, path
+            assert "work hours and load" in read.text, path
+        shown = (await api.http.get(f"/api/v2/vhint/links/{link}")).json()
+        drawn = pdf.render(VHintReport.model_validate(
+            {key: shown[key] for key in VHintReport.model_fields}
+        ))
+        printed = " ".join(page.extract_text() for page in PdfReader(io.BytesIO(drawn)).pages)
+        assert "Kavitha" not in printed and "brutal" not in printed
         assert len(content["parameters"][3]["groups"][-1]["lines"]) == spec.OUTCOME_COUNT
 
         # With a reason the locked grade changes, as a new version.
