@@ -307,3 +307,23 @@ def test_each_follow_up_is_printed_as_its_own_numbered_line() -> None:
     places = [text.index(_flat(line)) for line in (
         "Q1. Must-have \u00b7 Voice", "Q2. Follow-up \u00b7 Voice", "Q3. Follow-up \u00b7 Voice")]
     assert places == sorted(places)
+
+
+def test_an_earlier_report_with_empty_blocks_still_draws() -> None:
+    """An earlier report read into 5.0 can have no groups, items, checks, facts
+    or table rows; each block is left out or says so, and nothing fails."""
+    report = payload()
+    report["earlier_format"] = True
+    for part in report["parts"]:
+        part |= {"groups": [], "items": [], "resume_claims": [], "after_joining": None, "questions": []}
+    for side in ("join", "stay"):
+        report["join_stay"][side] |= {"checks": [], "survey": None}
+    report["join_stay"]["questions"] = []
+    report["expects_offers"], report["first_90_days"] = [], []
+    report["background"]["employers"] = []
+    report["conversation_notes"]["facts"] = []
+    report["clarity"] = None
+    report["summary"] |= {"strengths": [], "confirm": []}
+    text = "".join(_pages(_render(report)))
+    assert _flat("This report was written in an earlier format.") in text
+    assert "Thefullconversation" in text

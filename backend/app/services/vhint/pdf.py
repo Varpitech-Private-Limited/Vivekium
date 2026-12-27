@@ -343,8 +343,10 @@ def _chart(points: Sequence[tuple[str, str]], width: float, radius: float) -> li
     return [_ladder(points, width)] if points else []
 
 
-def _ladder(points: Sequence[tuple[str, str]], width: float) -> Table:
-    """Each name with its grade and its four steps."""
+def _ladder(points: Sequence[tuple[str, str]], width: float) -> Any:
+    """Each name with its grade and its four steps. Nothing for no names."""
+    if not points:
+        return Spacer(1, 1)
     rows: list[list[Any]] = []
     for label, grade in points:
         rows += [[_p(label, "small"), _Chip(grade, align="right")], [_Steps(_steps(grade)), ""]]
@@ -479,8 +481,10 @@ def _section(first: list[Any], rest: list[Any]) -> list[Any]:
     return [Spacer(1, 6 * mm), KeepTogether(first), *kept]
 
 
-def _labelled(rows: Sequence[tuple[str, str | None]], across: int, width: float) -> Table:
-    """Small label over value, `across` to a line."""
+def _labelled(rows: Sequence[tuple[str, str | None]], across: int, width: float) -> Any:
+    """Small label over value, `across` to a line. Nothing for no rows."""
+    if not rows:
+        return Spacer(1, 1)
     cells: list[Any] = [[_p(label, "label"), _p(value or "Not stated", "value")] for label, value in rows]
     cells += [""] * (-len(cells) % across)
     lines = [cells[at:at + across] for at in range(0, len(cells), across)]
@@ -659,9 +663,10 @@ def _summary(report: VHintReport) -> list[Any]:
         _panel([
             _p("What each grade means for this job", "h3"), Spacer(1, 1 * mm),
             _p(report.scale.note, "small"), Spacer(1, 2 * mm),
-            _columns([[_Chip(row.grade), Spacer(1, 1.2 * mm), _p(row.meaning, "tiny")]
-                      for row in report.scale.rows],
-                     [INNER / max(len(report.scale.rows), 1)] * len(report.scale.rows)),
+            *([_columns([[_Chip(row.grade), Spacer(1, 1.2 * mm), _p(row.meaning, "tiny")]
+                         for row in report.scale.rows],
+                        [INNER / len(report.scale.rows)] * len(report.scale.rows))]
+              if report.scale.rows else []),
         ]),
     ]
     return out
@@ -820,8 +825,9 @@ def _background(report: VHintReport) -> list[Any]:
 def _conversation_notes(report: VHintReport) -> list[Any]:
     block = report.conversation_notes
     first = [_heading("Conversation notes", "How the conversation took place", block.note),
-             Spacer(1, 3 * mm),
-             _panel([_labelled([(fact.label, fact.value) for fact in block.facts], 4, INNER)])]
+             *([Spacer(1, 3 * mm),
+                _panel([_labelled([(fact.label, fact.value) for fact in block.facts], 4, INNER)])]
+               if block.facts else [])]
     rest: list[Any] = [
         Spacer(1, 3 * mm), *_remark(block.remark),
         *([_p(block.conduct), Spacer(1, 2 * mm)] if block.conduct else []), _p(block.identity, "value"),

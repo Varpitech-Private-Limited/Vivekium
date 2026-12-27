@@ -735,7 +735,7 @@ def test_the_file_opens_as_soon_as_the_report_is_ready(world: World, mode: str) 
     today = f"{datetime.now(timezone.utc):%Y%m%d}"
     assert names.startswith('attachment; filename="Vivekium_VHINT_')
     assert unquote(names.split("filename*=UTF-8''")[1]) == (
-        f"Vivekium_VHINT_Kavya-Raghunathan_NRP-BKE_{today}.pdf"
+        f"Vivekium_VHINT_Priya-N_AAAA-BBBB_{today}.pdf"
     )
     [row] = world.audit(audit.VHINT_PDF_DOWNLOADED)
     assert (row["actor_user_id"], row["application_id"], row["candidate_id"], row["job_id"]) == (
@@ -895,7 +895,7 @@ def test_a_name_in_another_script_still_makes_a_file_name(world: World) -> None:
     store(world, candidate=person)
     consent(world, "consented")
     names = world.call("owner", "GET", url(world, "/pdf")).headers["content-disposition"]
-    assert 'filename="Vivekium_VHINT_NRP-BKE-K7Q2_NRP-BKE_' in names
+    assert 'filename="Vivekium_VHINT_AAAA-BBBB-CCCC_AAAA-BBBB_' in names
     spelled = unquote(names.split("filename*=UTF-8''")[1])
     assert spelled.startswith("Vivekium_VHINT_క") and not set('/\\"\r\n ') & set(spelled)
 
