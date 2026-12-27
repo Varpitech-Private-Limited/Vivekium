@@ -209,9 +209,10 @@ async def test_the_start_opens_one_clock_and_a_reload_restores_chat_draft_and_cl
         assert _kinds(first) == ["question"] and first["turn_kind"] == "main"
         assert first["waiting"] is False and first["draft"] is None
         assert 89 * 60 < first["clock"]["remaining_seconds"] <= 90 * 60
+        opened = iw.ok(tab.ready())
         assert tab.draft("half an answer").status_code == 204
         again = iw.ok(tab.start())
-    assert again["messages"] == first["messages"] and again["turn_seq"] == first["turn_seq"]
+    assert again["messages"] == opened["messages"] and again["turn_seq"] == first["turn_seq"]
     assert again["clock"]["deadline_at"] == first["clock"]["deadline_at"]
     assert again["draft"] == "half an answer"
     row = await cw.conversation_row(cw.sessions(), world)
@@ -267,9 +268,9 @@ async def test_the_question_opens_on_ready_and_its_window_is_kept_by_the_server(
         # The window ends: the Ready moment moves back past think + type + grace.
         await cw.committed(
             cw.sessions(),
-            "UPDATE assessment_conversations SET prompt_shown_at = prompt_shown_at - :gap "
+            "UPDATE assessment_conversations SET prompt_shown_at = prompt_shown_at - make_interval(secs => :gap) "
             "WHERE id = :c RETURNING id",
-            gap=timedelta(seconds=30 + 180 + 60), c=str(world.conversation),
+            gap=30 + 180 + 60, c=str(world.conversation),
         )
         assert tab.draft("too late").status_code == 409
         iw.ok(tab.respond(iw.FULL))
@@ -983,6 +984,7 @@ async def test_a_lost_connection_returns_twice_and_the_third_time_ends_with_no_r
         # Every request now looks like a return after time away.
         monkeypatch.setattr(returns, "GAP_SECONDS", -1)
         back = iw.ok(tab.start())
+        monkeypatch.setattr(returns, "GAP_SECONDS", 10_000)
         assert back["resume_code_required"] is True
         assert returns.RETURNED_NOTICE in [m["text"] for m in back["messages"]]
         assert tab.respond(iw.FULL).status_code == 409
@@ -991,7 +993,6 @@ async def test_a_lost_connection_returns_twice_and_the_third_time_ends_with_no_r
             f"{iw.BASE}/conversations/{world.conversation}/resume-code/verify", json={"code": "123456"},
         )
         assert verify.status_code == 200
-        monkeypatch.setattr(returns, "GAP_SECONDS", 10_000)
         assert iw.ok(tab.start())["resume_code_required"] is False
         row = await cw.conversation_row(cw.sessions(), world)
         assert len(row.composition_json["returns"]) == 1
@@ -1009,7 +1010,7 @@ async def test_a_lost_connection_returns_twice_and_the_third_time_ends_with_no_r
         assert len(breaks) == 1 and breaks[0][0] is not None
         monkeypatch.setattr(returns, "GAP_SECONDS", -1)
         iw.ok(tab.start())  # the second return
-        third = iw.ok(tab.start())
+        third = iw.ok(tab.start())  # the third time away ends it
     assert third["status"] == "terminated"
     assert third["termination_message"] == returns.ABANDONED_DETAIL
     row = await cw.conversation_row(cw.sessions(), world)

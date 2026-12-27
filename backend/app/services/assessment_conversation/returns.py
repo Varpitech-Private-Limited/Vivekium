@@ -148,7 +148,9 @@ async def come_back(iv: Interview, away: datetime) -> None:
             await turns.show(iv)
             logger.info("interview.question_replaced conversation_id=%s position=%d", conversation.id, iv.position)
             return
-    turns._open_turn(conversation, iv.now)
+    if conversation.pending_question_key:
+        # A follow-up, asked again with a fresh Ready and its full time.
+        turns._open_turn(conversation, iv.now)
     await turns._refresh_clock(iv)
 
 

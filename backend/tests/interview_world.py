@@ -229,9 +229,10 @@ class Tab:
         return response
 
     def _open(self, seq: int) -> None:
-        """A tab answers as a candidate does: Ready first, on the turn on screen."""
+        """A tab answers as a candidate does: Ready first, on the turn on screen.
+        A refused Ready (an interview already over) leaves the answer to say why."""
         if self.view and self.view.get("awaiting_ready") and seq == self.view["turn_seq"]:
-            ok(self.ready())
+            self.ready()
 
     def respond(
         self, answer: str, *, turn_seq: int | None = None, input: str = "typed", press_ready: bool = True,
@@ -246,6 +247,11 @@ class Tab:
         )
         if response.status_code == 200:
             self.view = response.json()
+            if press_ready and self.view.get("awaiting_ready"):
+                # The next turn opens as the candidate presses Ready, so its words are read.
+                opened = self.ready()
+                if opened.status_code == 200:
+                    return opened
         return response
 
     def draft(self, answer: str):
