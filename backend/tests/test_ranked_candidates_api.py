@@ -104,7 +104,7 @@ def test_a_finished_row_carries_its_seven_columns_as_words(client, tenant_a) -> 
         tenant_a, name="Asha Rao", yukti_status="scored", pre=82.0,
         tags=[_skill_tag(tenant_a, "Python")], provenance=_provenance(tenant_a),
         validation={"expected_ctc": "28,00,000", "notice_period": "30 days"},
-        invited_days_ago=3, completed=True, analysis=("High", "Medium"),
+        invited_days_ago=3, completed=True, analysis=("Matching", "Medium"),
     )
     row = _row(_page(client, tenant_a), link)
     assert row["ai_match_label"] == "Matching"
@@ -125,7 +125,9 @@ def test_a_finished_row_carries_its_seven_columns_as_words(client, tenant_a) -> 
     assert not any(line.startswith("Application answers") for line in row["provenance"])
 
 
-def test_a_stored_earlier_grade_reads_in_todays_words(client, tenant_a) -> None:
+def test_a_stored_grade_reads_in_todays_words(client, tenant_a) -> None:
+    """The stored Overall phrase is the database's word; the list says it in
+    section 7's words (Very High, High, Medium, Low)."""
     link = add_link(tenant_a, name="Earlier", invited_days_ago=3, completed=True,
                     analysis=("Highly Matching", "High"))
     assert _row(_page(client, tenant_a), link)["vhint_grade"] == "Very High"
@@ -202,10 +204,10 @@ def test_finished_by_grade_then_under_process_then_not_invited_by_ai_match(
 ) -> None:
     low = add_link(tenant_a, name="Low report", yukti_status="scored", pre=95.0,
                    provenance=_provenance(tenant_a), invited_days_ago=4, completed=True,
-                   analysis=("Low", "Low"))
+                   analysis=("Not Matching", "Low"))
     very_high = add_link(tenant_a, name="Very high report", yukti_status="scored", pre=61.0,
                          provenance=_provenance(tenant_a), invited_days_ago=4, completed=True,
-                         analysis=("Very High", "High"))
+                         analysis=("Highly Matching", "High"))
     waiting = add_link(tenant_a, name="Under process", yukti_status="scored", pre=99.0,
                        provenance=_provenance(tenant_a), invited_days_ago=1)
     best = add_link(tenant_a, name="Best resume", yukti_status="scored", pre=91.0,
@@ -366,11 +368,11 @@ def test_select_all_lists_the_not_invited_best_ai_match_first(client, tenant_a) 
 
 def test_compare_orders_by_overall_then_name_with_no_rank(client, tenant_a) -> None:
     medium = add_link(tenant_a, name="Zara", invited_days_ago=3, completed=True,
-                      analysis=("Medium", "High"))
+                      analysis=("Partly Matching", "High"))
     high_b = add_link(tenant_a, name="Bala", invited_days_ago=3, completed=True,
-                      analysis=("High", "High"))
+                      analysis=("Matching", "High"))
     high_a = add_link(tenant_a, name="Anil", invited_days_ago=3, completed=True,
-                      analysis=("High", "Low"))
+                      analysis=("Matching", "Low"))
     response = client.get(
         f"/api/v1/jobs/{tenant_a.job}/candidates/compare",
         params={"link_ids": [str(medium), str(high_b), str(high_a)]},
@@ -386,7 +388,7 @@ def test_compare_orders_by_overall_then_name_with_no_rank(client, tenant_a) -> N
 
 def test_compare_refuses_one_an_eleventh_and_an_unfinished(client, tenant_a) -> None:
     done = add_link(tenant_a, name="Done", invited_days_ago=3, completed=True,
-                    analysis=("High", "High"))
+                    analysis=("Matching", "High"))
     open_ = add_link(tenant_a, name="Open", invited_days_ago=3)
     url = f"/api/v1/jobs/{tenant_a.job}/candidates/compare"
     assert client.get(url, params={"link_ids": [str(done)]}).status_code == 422

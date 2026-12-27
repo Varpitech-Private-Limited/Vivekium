@@ -449,10 +449,10 @@ async def test_the_hand_move_to_invited_goes_through_the_invitation(
 ) -> None:
     """Applied directly, the hand move wrote the stage with NO conversation
     row, which is the invitation: the candidate was mailed a link the start
-    route refused, no credit was asked about, and `select-candidates` could
-    never invite them afterwards because they had left `applied`. It is the
-    one invitation path now: the row, the credit question, the email by a
-    worker after the commit, and a second move is refused, not doubled.
+    route refused, and `select-candidates` could never invite them afterwards
+    because they had left `applied`. It is the one invitation path now: the
+    row, the email by a worker after the commit, and a second move is refused,
+    not doubled (one assessment email per candidate per job).
 
     Mutation-checked: routing the move back to `apply_transition` fails the
     conversation-row assertion (0 rows) and the dispatch assertion."""
@@ -467,7 +467,7 @@ async def test_the_hand_move_to_invited_goes_through_the_invitation(
         again = _move(http, link, "assessment_invited")
 
     assert again.status_code == 409
-    assert again.json()["detail"] == "Already at stage 'Assessment invitation sent'"
+    assert again.json()["detail"] == assessment_invitations.ALREADY_SENT_DETAIL
     rows = await comms_world.rows(
         comms_world.factory(),
         "SELECT invitation_sent_at, invited_by FROM assessment_conversations "

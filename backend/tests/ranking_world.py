@@ -90,6 +90,8 @@ class Tenant:
     job: uuid.UUID = field(default_factory=uuid.uuid4)
     #: skill name -> job_competencies.id
     skills: dict[str, uuid.UUID] = field(default_factory=dict)
+    #: The job's frozen evaluation cycle, once a matched link asks for it.
+    cycle: uuid.UUID | None = None
 
 
 SKILLS: tuple[tuple[str, str, int], ...] = (
@@ -190,6 +192,27 @@ def current_digest(tenant: Tenant) -> str:
     return run(_read())
 
 
+def _cycle(tenant: Tenant) -> uuid.UUID:
+    """The job's evaluation cycle, frozen once through its one writer, so the
+    page's integrity check reads a real digest."""
+    if tenant.cycle is None:
+        from app.models.job import Job
+        from app.services import evaluation_cycles
+
+        async def _freeze() -> uuid.UUID:
+            async with sessions()() as session:
+                async with session.begin():
+                    async with superadmin_scope(session):
+                        cycle = await evaluation_cycles.freeze(
+                            session, await session.get(Job, tenant.job),
+                            created_by=None, task_id=None, given_by=[],
+                        )
+                        return cycle.id
+
+        tenant.cycle = run(_freeze())
+    return tenant.cycle
+
+
 def add_link(
     tenant: Tenant,
     *,
@@ -231,6 +254,7 @@ def add_link(
         failure_reason = "model_unavailable"
     candidate, profile, link = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     other_profile = uuid.uuid4()
+    cycle = _cycle(tenant) if matched else None
     at = NOW - timedelta(days=created_days_ago)
 
     async def _insert() -> None:
@@ -322,20 +346,10 @@ def add_link(
                     if matched:
                         await session.execute(
                             sa.text(
-                                "INSERT INTO job_evaluation_cycles (id, tenant_id, job_id, "
-                                " version, content_json, digest) VALUES (gen_random_uuid(), "
-                                " :tid, :job, 1, '{}'::jsonb, 'test') "
-                                "ON CONFLICT (job_id, version) DO NOTHING"
+                                "UPDATE job_candidate_links SET evaluation_cycle_id = :c "
+                                "WHERE id = :id"
                             ),
-                            {"tid": str(tenant.id), "job": str(tenant.job)},
-                        )
-                        await session.execute(
-                            sa.text(
-                                "UPDATE job_candidate_links SET evaluation_cycle_id = "
-                                " (SELECT id FROM job_evaluation_cycles WHERE job_id = :job "
-                                "  AND version = 1) WHERE id = :id"
-                            ),
-                            {"job": str(tenant.job), "id": str(link)},
+                            {"c": str(cycle), "id": str(link)},
                         )
                     if invited_days_ago is not None:
                         invited = NOW - timedelta(days=invited_days_ago)

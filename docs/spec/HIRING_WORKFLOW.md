@@ -123,10 +123,12 @@ The Hiring Manager (or HR and Recruitment Managers) owns the Skills. Sutra draft
 
 ### Gate 5: a databank candidate must onboard before counting as an applicant
 
-- **Enforced by a MISSING EDGE.** `hiring_pipeline.SOURCED` is the first
-  pipeline stage and its only forward edge is `applied`. A sourced candidate
-  cannot be invited to an assessment or shortlisted, because the transition
-  does not exist. It is not a flag a future caller has to remember.
+- **Enforced by the edges.** `hiring_pipeline.SOURCED` is the first pipeline
+  stage. Its forward edges are `applied` (the person applies) and
+  `assessment_invited` (the company sends the one assessment email, build
+  document 2026-12-27 section 10). A sourced candidate cannot be shortlisted:
+  the transition does not exist, and no decision is taken without a finished
+  V-HINT Analysis.
 - **What was wrong before:** `POST /jobs/{id}/candidates/databank` wrote every
   uploaded resume as `applied`. That row says a person read this job, wanted
   it, and submitted an application with their notice period in it. None of that
@@ -156,18 +158,51 @@ The Hiring Manager (or HR and Recruitment Managers) owns the Skills. Sutra draft
 
 ### Gate 6: only candidates the hiring team selects are assessed
 
-Already built. `POST /pipeline/jobs/{id}/select-candidates`. The
+`POST /pipeline/jobs/{id}/select-candidates`, from the Candidates list's Send
+assessments (build document 2026-12-27, section 10). The
 `assessment_conversations` row IS the invitation, so an uninvited candidate
 cannot reach the questions by guessing a URL. The assessment itself:
 [ASSESSMENT_FLOW.md](ASSESSMENT_FLOW.md).
 
-### Gate 7: the final ranking incorporates the assessment
+- **One assessment email per candidate per job, ever.** A candidate whose row
+  already carries `invitation_sent_at` is skipped, whatever their stage; there
+  is no reminder. One-time sign-in codes are not counted. When the email
+  bounced or failed, the address can be corrected and the email sent there
+  (`POST /pipeline/applications/{id}/assessment-email`), only for a record
+  nobody signs in to and before the candidate starts.
+- **Sending uses no credits.** A credit is used only when a report is ready.
+- **Applied and Sourced candidates can be sent it**, once a matching run has
+  taken them in. Select all (`GET /jobs/{id}/candidates/invitable`) lists them,
+  best AI Match first. After the job's 30 days no new assessment is sent.
+- **The AI Match word held at send time** is saved on the row
+  (`assessment_conversations.ai_match_at_send`, migration 0181).
+- **The email** carries the link, the last date (the job's closing date), the
+  maximum time (90 minutes) and what to keep ready; no credits.
+- **Tests:** `tests/test_invite_batch_credits.py`, `tests/test_candidate_list_words.py`.
 
-- **Enforced by** `services/yukti/ranking.rank_score_sql`, the one ordering key, derived in SQL at read time and never stored: for an assessed candidate a weighted blend of the assessment and Yukti's resume reading (the weight is `tenants.yukti_assessment_weight_pct`, default 70); for an unassessed one the resume reading; a candidate Yukti could not read sorts last but is listed, never hidden. A failed Must-have caps the result outermost. A total order (`created_at`, `id`) keeps pagination stable.
-- **The point:** a candidate who ranked first on their resume can move down after a poor assessment.
-- **The stage is read from the REPORT** (`rep.synthesized_at`), never from `l.status`; a status is a denormalised mirror.
-- The Candidate Dashboard reads the same key, so two surfaces cannot order a job two ways. Detail: [RETRIEVAL.md](RETRIEVAL.md).
-- **Tests:** `tests/test_yukti_rank_expression.py`, `tests/test_ranked_candidates_api.py`.
+### Gate 7: the Candidates list's order and its decisions
+
+Build document 2026-12-27, section 10 (`services/job_candidates.py`).
+
+- **Order, in SQL, one total order:** candidates with a finished V-HINT
+  Analysis by Overall Analysis grade (Very High first), then those under
+  process, then those not invited by AI Match, then name and id.
+- **AI Match is the resume check alone** (`yukti.ranking.pre_score_sql`): never
+  blended with the assessment and never moved by notice period, pay or
+  documents (item 8). The Candidate Dashboard (`services/dashboard.py`) still
+  reads the blended `rank_score_sql`.
+- **One row per person per job** (item 18): links of the same email address are
+  merged at read time; migration 0181 archived duplicate sourced links.
+- **Decisions:** Shortlist, Hold and Not shortlisted are taken only on a
+  candidate with a finished V-HINT Analysis (`hiring_pipeline.decision_refusal`,
+  enforced by `change-status`). After Shortlist the same control offers
+  Interview, Offer and Joined. A candidate on hold can be shortlisted. Not
+  shortlisted needs one reason (`hiring_pipeline.NOT_SHORTLISTED_REASONS`),
+  saved on the `pipeline_status` row with the date and the person (`reason`,
+  and the text for Other in `remarks`). Company-only: never sent to the
+  candidate.
+- **Tests:** `tests/test_ranked_candidates_api.py`, `tests/test_candidate_list_words.py`,
+  `tests/test_job_access.py`.
 
 ### Gate 8: the client closes the job when the requirement is met
 
@@ -238,30 +273,9 @@ side ever finding out. Missing an email must not mean missing an opportunity.
 
 ## 4. New Candidates
 
-Section 32. Candidates who apply after a selection round are surfaced in their
-own section so they are not invisible.
-
-The invisibility is real and it is a consequence of ranking: a recruiter works
-down a ranked page, selects a batch and moves on, and somebody who applies the
-next morning lands wherever their score puts them, which for most people is a
-page nobody opens again.
-
-- **New means: arrived after the most recent time this job invited anyone to an
-  assessment.** That instant is when the team last acted on the ranking.
-- **Derived, never stored**, exactly like `profile_age`. A stored flag needs
-  back-filling on every round and is wrong for every row written between the
-  round and the backfill.
-- **Before the first round, nobody is new.** The comparison is against a MAX
-  over an empty set, which is NULL, and `created_at > NULL` is NULL. A job
-  whose first batch has not gone out has one pool, not a pool plus a
-  supplement.
-- **The count is over the whole job, never narrowed by the page filters.** It
-  answers "how many people are waiting outside the list you are looking at",
-  which a count narrowed by the same filter could not.
-- **Presentation only.** It changes no score, no ranking and no access.
-- **Tests:** `tests/test_new_candidates.py`, against a real database, because
-  the two properties most worth pinning are three-valued-logic behaviours that
-  read as correct in Python and are wrong in SQL.
+Removed 2026-12-28 (build document 2026-12-27, section 10): the list's order
+puts finished reports, then those under process, then the not invited, so no
+separate section is kept. Record: [../history/removal-candidate-table-2026-12-28.md](../history/removal-candidate-table-2026-12-28.md).
 
 ---
 

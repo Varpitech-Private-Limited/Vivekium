@@ -186,7 +186,7 @@ class World:
         sql(
             "INSERT INTO vhint_analyses (id, tenant_id, job_id, job_candidate_link_id, "
             " report_version, settings_version, overall_phrase, recommendation, content_json) "
-            "SELECT gen_random_uuid(), l.tenant_id, l.job_id, l.id, '4.0', 1, 'High', 'Proceed', "
+            "SELECT gen_random_uuid(), l.tenant_id, l.job_id, l.id, '4.0', 1, 'Matching', 'Proceed', "
             " CAST(:c AS jsonb) FROM job_candidate_links l WHERE l.id = :l",
             l=link, c=json.dumps({"overall": {"grade": "High", "narrative": "Overall."}}),
         )
