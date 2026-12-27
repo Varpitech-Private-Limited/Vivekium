@@ -237,7 +237,7 @@ def test_one_job_matches_its_own_candidate_list(co: World) -> None:
     # lane, reads the waiting sentence as a give-up and says Report failed: compare
     # the others with it, and hold Esha to section 11.
     others = [r for r in invited if r["link_id"] != people["esha"]]
-    assert Counter(LIST_STATE[r["progress_state"]] for r in others) == states - Counter({"Waiting for credits": 1})
+    assert Counter(LIST_STATE[r["progress_state"]] for r in others) == Counter(states) - Counter({"Waiting for credits": 1})
     assert cards["assessments_completed"]["value"] == 4
     # Sent the assessment: Asha, Bala, Chitra and Farid by the grade they held; Esha had none.
     assert co.words("ai_match_sent", **mine) == {
