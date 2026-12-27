@@ -114,7 +114,7 @@ export function pipelineStatus(state: DemoState, application: Application): Pipe
       return assessment.status === "in progress" ? "assessment_in_progress" : "assessment_invited";
     case "Decision": {
       const choice = state.hiring.decisions[application.id]?.choice ?? "";
-      if (choice.startsWith("Proceed")) return "shortlisted";
+      if (choice === "Shortlist") return "shortlisted";
       if (choice === "Hold") return "hold";
       return "assessment_completed";
     }

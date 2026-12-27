@@ -1,30 +1,27 @@
 "use client";
 
-// The candidate's side of the download choice (V-13): see it, answer the
-// employer's request, and the prompt to follow up with previous HRs (V-12).
-// There is no withdraw control (owner spec section 2): withdrawal is through
-// Vivekium support, as the terms say.
+// What a candidate sees about the V-HINT Analysis after the conversation, and
+// the prompt to follow up with previous HRs (V-12). Candidates cannot download
+// or open the report (build document 2026-12-27, section 1 item 17), so there is
+// no download choice here: only one plain sentence about who reads it.
 
 import * as React from "react";
 
-import { Button } from "@/components/ui/button";
-import { apiGet, apiPost } from "@/lib/api";
+import { apiGet } from "@/lib/api";
 
 interface MyAccess {
-  report_download: string | null;
-  tick_text: string;
-  employer_request: string | null;
-  undertaking: string;
   bgv_follow_up: {
     prompt: string | null;
     employers: { employer_name: string; hr_email_masked: string; status: string }[];
   };
 }
 
+export const CANDIDATE_REPORT_SENTENCE =
+  "The V-HINT Analysis is written for this employer's hiring team only. You cannot open or download it. You can follow your application's progress on this page.";
+
 export function CandidateReportAccess({ linkId }: { linkId: string }) {
   const [data, setData] = React.useState<MyAccess | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [busy, setBusy] = React.useState(false);
   const path = `/api/v2/report-access/me/links/${linkId}`;
 
   React.useEffect(() => {
@@ -34,48 +31,18 @@ export function CandidateReportAccess({ linkId }: { linkId: string }) {
         if (!cancelled) setData(loaded);
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Your report choice could not be loaded.");
+        if (!cancelled) setError(e instanceof Error ? e.message : "The follow-up with your previous employers could not be loaded.");
       });
     return () => {
       cancelled = true;
     };
   }, [path]);
 
-  const act = async (suffix: string, body: object) => {
-    setBusy(true);
-    setError(null);
-    try {
-      setData(await apiPost<MyAccess>(`${path}/${suffix}`, body));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "That could not be saved. Please try again.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const follow = data?.bgv_follow_up;
   return (
     <div className="space-y-2 text-sm">
+      <p>{CANDIDATE_REPORT_SENTENCE}</p>
       {error ? <p role="alert">{error}</p> : null}
-      {data?.report_download ? (
-        <p>Report download by the employer: {data.report_download}</p>
-      ) : null}
-      {data?.employer_request === "Pending" ? (
-        <div className="space-y-2 rounded-md border border-border p-3">
-          <p>
-            The employer asks to download your report and has given this undertaking: &quot;
-            {data.undertaking}&quot;
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={busy} onClick={() => void act("request", { accept: true })}>
-              Allow download
-            </Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void act("request", { accept: false })}>
-              Decline
-            </Button>
-          </div>
-        </div>
-      ) : null}
       {follow?.prompt ? (
         <div>
           <p>{follow.prompt}</p>

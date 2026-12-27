@@ -10,12 +10,12 @@ import { FileClock } from "lucide-react";
 import { AiActivityIndicator, useAiActivity } from "@/components/ai-activity";
 import { AssessmentVideoSection } from "@/components/assessment-video-section";
 import { VivekiumAiMark } from "@/components/brand";
-import { EmptyState, ErrorState, LoadingText } from "@/components/page-primitives";
+import { EmptyState, ErrorState, InlineError, LoadingText } from "@/components/page-primitives";
 import { ReportAccessPanel, useReportAccess } from "@/components/report-access-panel";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
 import { CAP } from "@/lib/permissions";
-import type { ReportState, VHintReport, VHintReportResponse } from "@/lib/vhint-report";
+import type { ReportStateOut as ReportState, VHintReportOut } from "@/lib/vhint-report-v14";
 import { DecisionPanel } from "./decision-panel";
 import { DownloadReport } from "./download";
 import { VHintFeedback } from "./feedback";
@@ -115,23 +115,48 @@ function WritingProgress({
   );
 }
 
+/** Orders a failed report written again, then asks where it stands, which shows its progress. */
+function RetryReport({ url, onDone }: { url: string; onDone: () => void }) {
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const retry = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`${url}/retry`, { method: "POST" });
+      onDone();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The report could not be ordered again. Please try again.");
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-2">
+      <Button variant="outline" disabled={busy} onClick={() => void retry()}>
+        Try again
+      </Button>
+      {error ? <InlineError>{error}</InlineError> : null}
+    </div>
+  );
+}
+
 /** Somebody who may record a decision but not read the report gets the decision alone. */
-const isReport = (value: VHintReportResponse): boolean => Boolean((value as Partial<VHintReport>).overall);
+const isReport = (value: VHintReportOut): boolean => Boolean((value as Partial<VHintReportOut>).summary);
 
 export function VHintReportScreen({
   linkId,
   can,
-  inDialog = false,
   children,
 }: {
   linkId: string;
   /** What the reader may do on this job. */
   can: (capability: string) => boolean;
+  /** Opened in the candidate table's dialog. The report reads the same there. */
   inDialog?: boolean;
   /** Shown after the decision, such as the job's approvals. */
   children?: React.ReactNode;
 }) {
-  const [report, setReport] = React.useState<VHintReportResponse | null>(null);
+  const [report, setReport] = React.useState<VHintReportOut | null>(null);
   const [failure, setFailure] = React.useState<Failure | null>(null);
   const [attempt, setAttempt] = React.useState(0);
   const access = useReportAccess(linkId);
@@ -141,7 +166,7 @@ export function VHintReportScreen({
     let cancelled = false;
     setReport(null);
     setFailure(null);
-    api<VHintReportResponse>(url)
+    api<VHintReportOut>(url)
       .then((loaded) => {
         if (!cancelled) setReport(loaded);
       })
@@ -168,7 +193,7 @@ export function VHintReportScreen({
           <div className="flex justify-end">
             <DownloadReport linkId={linkId} state={access} can={can} />
           </div>
-          <VHintReportView report={report} inDialog={inDialog} />
+          <VHintReportView report={report} />
         </>
       ) : failure?.state?.state === "being_written" ? (
         <WritingProgress url={url} first={failure.state} onDone={reload} />
@@ -179,12 +204,14 @@ export function VHintReportScreen({
           description={[failure.message, ...failure.waitingFor].join(" ")}
           action={again("Check again")}
         />
-      ) : failure ? (
+      ) : failure?.kind === "not written" ? (
         <ErrorState
-          title={failure.kind === "not written" ? "The report could not be written" : "The report could not be opened"}
+          title="Report failed"
           description={failure.message}
-          action={again(failure.kind === "not written" ? "Check again" : "Try again")}
+          action={failure.state?.can_retry ? <RetryReport url={url} onDone={reload} /> : again("Check again")}
         />
+      ) : failure ? (
+        <ErrorState title="The report could not be opened" description={failure.message} action={again("Try again")} />
       ) : report ? null : (
         <LoadingText lines={12} label="Loading the report" />
       )}
@@ -195,7 +222,7 @@ export function VHintReportScreen({
             report={report}
             onDecide={async (decision, reason) => {
               setReport(
-                await api<VHintReportResponse>(`${url}/manager-decision`, {
+                await api<VHintReportOut>(`${url}/manager-decision`, {
                   method: "POST",
                   body: { decision, reason: reason || null },
                 })

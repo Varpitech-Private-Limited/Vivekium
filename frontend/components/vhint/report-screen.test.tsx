@@ -20,14 +20,12 @@ vi.mock("@/components/assessment-video-section", () => ({ AssessmentVideoSection
 vi.mock("./feedback", () => ({ VHintFeedback: () => <p>Feedback form</p> }));
 
 import { ApiError } from "@/lib/api";
-import { buildReport } from "@/lib/demo-sim/hiring-report";
-import { createSeed } from "@/lib/demo-sim/seed";
-import type { VHintReportResponse } from "@/lib/vhint-report";
+import type { VHintReportOut } from "@/lib/vhint-report-v14";
+import { SAMPLE_REPORT } from "./report-fixture";
 import { VHintReportScreen, WRITING_POLL_MS } from "./report-screen";
 
-const state = createSeed();
-const report: VHintReportResponse = {
-  ...buildReport(state, state.applications.find((item) => item.id === "app-meena-data")!)!,
+const report: VHintReportOut = {
+  ...SAMPLE_REPORT,
   job_id: "job-data",
   decision: null,
   can_decide: true,
@@ -53,7 +51,7 @@ describe("VHintReportScreen", () => {
     open();
     expect(screen.getByText("Loading the report")).toBeTruthy();
     const button = await screen.findByRole("button", { name: DOWNLOAD });
-    expect(screen.getByRole("heading", { name: "Overall Analysis" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Overall analysis" })).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /download/i })).toHaveLength(1);
     fireEvent.click(button);
     expect(await screen.findByRole("button", { name: "Preparing the PDF" })).toBeTruthy();
@@ -72,8 +70,8 @@ describe("VHintReportScreen", () => {
     expect((screen.getByRole("button", { name: DOWNLOAD }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("offers the download for a flagged session and before the access answer arrives", async () => {
-    api.mockResolvedValue({ ...report, proctoring: { ...report.proctoring, status: "Flagged for review" } });
+  it("offers the download before the access answer arrives", async () => {
+    api.mockResolvedValue(report);
     apiGet.mockReturnValue(new Promise(() => undefined));
     open();
     expect(await screen.findByRole("button", { name: DOWNLOAD })).toBeTruthy();
@@ -162,11 +160,52 @@ describe("VHintReportScreen", () => {
     );
     apiGet.mockResolvedValue(access(null));
     open();
-    expect(await screen.findByText("The report could not be written")).toBeTruthy();
+    expect(await screen.findByText("Report failed")).toBeTruthy();
     expect(screen.getByText(sentence)).toBeTruthy();
     expect(screen.queryByText("The report is not ready")).toBeNull();
-    expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: DOWNLOAD })).toBeNull();
+    // Without the server's leave to try again, it can only be asked about again.
+    expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("orders a failed report again with Try again, then shows it being written", async () => {
+    const sentence = "The V-HINT Analysis could not be written after several attempts.";
+    let retried = false;
+    api.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === "POST") {
+        retried = true;
+        return Promise.resolve({ state: "being_written", message: "The V-HINT Analysis is being written.", waiting_for: [] });
+      }
+      if (path.endsWith("/state")) {
+        return Promise.resolve(
+          retried
+            ? { state: "being_written", message: "The V-HINT Analysis is being written.", waiting_for: [] }
+            : { state: "failed", message: sentence, waiting_for: [], can_retry: true },
+        );
+      }
+      return Promise.reject(new ApiError(404, null, sentence));
+    });
+    apiGet.mockResolvedValue(access(null));
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Writing the V-HINT Analysis")).toBeTruthy();
+    expect(api).toHaveBeenCalledWith("/api/v2/vhint/links/l1/retry", { method: "POST" });
+    expect(screen.queryByText("Report failed")).toBeNull();
+  });
+
+  it("says why Try again did not work", async () => {
+    api.mockImplementation((path: string, init?: { method?: string }) =>
+      init?.method === "POST"
+        ? Promise.reject(new Error("Your access on this job does not include this."))
+        : path.endsWith("/state")
+          ? Promise.resolve({ state: "failed", message: "Failed.", waiting_for: [], can_retry: true })
+          : Promise.reject(new ApiError(404, null, "Failed.")),
+    );
+    apiGet.mockResolvedValue(access(null));
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Your access on this job does not include this.")).toBeTruthy();
   });
 
   it("shows the server's sentence and a retry when the report could not be loaded", async () => {

@@ -8,15 +8,16 @@ import { InlineError } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import type { VHintReportResponse } from "@/lib/vhint-report";
+import type { VHintReportOut } from "@/lib/vhint-report-v14";
 
-export const DECISIONS = ["Proceed to next round", "Hold", "Do not proceed", "Refer to the functional head"];
+/** Build document section 10: Not shortlisted always gives a short reason. */
+export const DECISIONS = ["Shortlist", "Hold", "Not shortlisted"];
 
 export function DecisionPanel({
   report,
   onDecide,
 }: {
-  report: VHintReportResponse;
+  report: VHintReportOut;
   onDecide: (decision: string, reason: string) => Promise<void>;
 }) {
   const [reason, setReason] = React.useState("");
@@ -49,7 +50,7 @@ export function DecisionPanel({
       {report.can_decide ? (
         <CardContent className="space-y-4">
           <label className="block text-label">
-            Reason (needed when you differ from the recommendation)
+            Reason (needed for Not shortlisted, at most 25 words)
             <Textarea className="mt-1" value={reason} onChange={(event) => setReason(event.target.value)} />
           </label>
           <div className="flex flex-wrap gap-2">

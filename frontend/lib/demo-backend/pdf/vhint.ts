@@ -1,33 +1,38 @@
-// The V-HINT Analysis as one PDF, drawn in the browser. It follows the server's
-// file (backend/app/services/vhint/pdf.py), which follows the owner's sample:
-// the same sections in the same order, an ink opening panel, violet accents, a
-// radar for each parameter, ink table heads, each grade in a tinted chip, and
-// the candidate, the position and the company repeated on every page. A row, a
-// card or a question moves to the next page whole; only one longer than a page
-// is cut. Nothing is reworded here.
-import { correctLabel, evidenceLead, isInterviewItem, optionsIn, reach, type Code, type Group, type InterviewItem, type Match, type Likely, type ReportParameter, type TranscriptItem, type VHintReport } from "@/lib/vhint-report";
+// The V-HINT Analysis (5.0) as one PDF, drawn in the browser. It follows the
+// server's file (backend/app/services/vhint/pdf.py), which follows the owner's
+// Version 14 sample: the same sections in the same order under the same
+// headings, an ink opening panel, violet only on chips, steps and charts, grey
+// pale boxes, ink table heads, and the candidate, the position, the report
+// title, the company with its legal name and the page number on every
+// page. A row, an item or an answer moves to the next page whole; only one
+// longer than a page is cut. Nothing is reworded here.
+import type { Grade, Likely, Part, VHintReport } from "@/lib/vhint-report-v14";
 import { measure, Page, printable, writePdf, type Font, type Rgb } from "./writer";
 
 const hex = (value: string): Rgb => [1, 3, 5].map((at) => parseInt(value.slice(at, at + 2), 16)) as unknown as Rgb;
-// The violet brand palette (W-102), as the server's file.
-const [INK, INK_CARD, TEXT, VIOLET, VIOLET_DEEP] = ["#060E36", "#101942", "#434A68", "#7F43EC", "#5A25C4"].map(hex);
-const [VIOLET_MID, VIOLET_LIGHT, VIOLET_PALE, LINE, WHITE] = ["#BFA0F7", "#E6DAFF", "#F5F0FF", "#E3E4EE", "#FFFFFF"].map(hex);
+// The brand palette, as the server's file: violet is the accent (W-105).
+const [INK, TEXT, VIOLET, VIOLET_DEEP, VIOLET_MID] = ["#060E36", "#434A68", "#7F43EC", "#5A25C4", "#BFA0F7"].map(hex);
+const [VIOLET_LIGHT, PALE, LOW, LINE, WHITE] = ["#E6DAFF", "#F4F4F6", "#ECEDF4", "#E3E4EE", "#FFFFFF"].map(hex);
+const [TEAL_PALE, TEAL_INK] = ["#D8F3EC", "#075E4C"].map(hex);
 
 type Tint = [ink: Rgb, ground: Rgb, edge?: Rgb];
 const STRONG: Tint = [WHITE, VIOLET_DEEP];
 const GOOD: Tint = [INK, VIOLET_MID];
 const FAIR: Tint = [INK, VIOLET_LIGHT];
-const WEAK: Tint = [INK, WHITE, INK];
-const NONE: Tint = [TEXT, VIOLET_PALE, LINE];
+const WEAK: Tint = [INK, LOW];
+const NONE: Tint = [INK, WHITE, LINE];
+const CONFIRMED: Tint = [TEAL_INK, TEAL_PALE];
+const SETTLED: Tint = [INK, WHITE, INK];
+const PROOF: Tint = [TEXT, WHITE, VIOLET_MID];
 const TINTS: Record<string, Tint> = {
-  "Highly Matching": STRONG, Matching: GOOD, "Partly Matching": FAIR, "Not Matching": WEAK,
-  Right: STRONG, "Partly right": FAIR, Wrong: WEAK,
-  "Strongest choice": STRONG, "Acceptable choice": GOOD, "Weak choice": FAIR, "Harmful choice": WEAK,
-  "Strong solution": STRONG, "Workable solution": GOOD, "Weak solution": WEAK,
-  "Very High": STRONG, High: GOOD, Medium: FAIR, Low: WEAK,
-  "No flags observed": FAIR, "Flagged for review": WEAK,
+  "Very High": STRONG, High: GOOD, Medium: FAIR, Low: WEAK, "Not enough information": NONE,
+  Replied: CONFIRMED, Confirmed: CONFIRMED, Checked: CONFIRMED,
+  Supported: SETTLED, "Meets the need": SETTLED, Reached: SETTLED,
+  Shown: PROOF, "Only stated": PROOF, "Not shown": PROOF,
 };
-const LIKELIHOODS = ["Low", "Medium", "High", "Very High"];
+const GRADE_WORDS = ["Very High", "High", "Medium", "Low"];
+/** How many of the four steps a grade fills. None for Not enough information. */
+const reach = (grade: string) => (GRADE_WORDS.includes(grade) ? 4 - GRADE_WORDS.indexOf(grade) : 0);
 
 const MM = 72 / 25.4;
 const SIZE = { width: 595.28, height: 841.89 };
@@ -44,7 +49,7 @@ interface Style { size: number; leading: number; font: Font; color: Rgb }
 const style = (size: number, leading: number, color: Rgb = TEXT, font: Font = "Helvetica"): Style => ({ size, leading, color, font });
 const bold = (size: number, leading: number, color: Rgb = INK) => style(size, leading, color, "Helvetica-Bold");
 const S = {
-  title: bold(23, 29, WHITE), lead: style(9.2, 13.5, WHITE), tileLabel: style(7.4, 10, VIOLET_MID), tileValue: bold(9.2, 12.5, WHITE),
+  kicker: bold(8.4, 12, LOW), title: bold(21, 26, WHITE), lead: style(9.6, 13.5, WHITE), tileLabel: style(7.4, 10, LOW), tileValue: bold(9.2, 12.5, WHITE), eyebrow: bold(8.2, 11, VIOLET_DEEP), tag: bold(8, 11, TEXT),
   h1: bold(15.5, 20), h2: bold(11, 15), h3: bold(9.2, 13), body: style(9.2, 13.8), small: style(8.2, 11.8), muted: style(8.2, 11.8, TEXT),
   label: bold(7.4, 10.4, TEXT), value: bold(9.2, 12.8), th: bold(8, 11, WHITE), td: style(8.4, 12), tdBold: bold(8.4, 12), tiny: style(7.3, 10.2),
   tinyTh: bold(7, 9.5, WHITE), big: bold(15, 19), axis: style(7.4, 9.4), code: style(7.6, 10.6, INK, "Courier"),
@@ -131,7 +136,7 @@ const steps = (filled: number, width: number): Box => ({
   },
 });
 
-interface Point { label: string; grade: Match }
+interface Point { label: string; grade: Grade }
 
 /** The grades of one chart on their axes, best at the rim. A line that was not assessed sits at the centre with an open marker. */
 function radar(points: Point[], width: number, radius: number): Box {
@@ -195,13 +200,6 @@ function listed(items: string[], kind: Style, width: number, numbered = false): 
   });
 }
 
-function bullets(title: string, items: string[], width: number, numbered = false): Box[] {
-  if (!items.length) return [];
-  const rows = listed(items, S.body, width, numbered);
-  // The title never stays behind without its first item.
-  return [whole([...text(title, S.h3, width), rows[0]]), ...rows.slice(1), gap(2 * MM)];
-}
-
 /** Label and value pairs in columns, the empty ones left out. */
 function labelled(rows: [string, string | null][], across: number, width: number): Box[] {
   const each = width / across;
@@ -232,6 +230,11 @@ class Flow {
     this.pages.push(page);
     this.furniture(page);
     this.y = SIZE.height - TOP;
+  }
+
+  /** Start a new page, unless this one is still empty. */
+  turnPage(): void {
+    if (this.y < SIZE.height - TOP) this.turn();
   }
 
   /** Go on at the top of a page unless this much fits here. */
@@ -303,7 +306,7 @@ class Flow {
           return cell.slice(0, count);
         });
         const rowH = tall(taken);
-        this.page.rect(MARGIN, this.y - rowH, WIDTH, rowH, { fill: number % 2 ? VIOLET_PALE : WHITE, stroke: LINE, width: 0.5 });
+        this.page.rect(MARGIN, this.y - rowH, WIDTH, rowH, { fill: number % 2 ? PALE : WHITE, stroke: LINE, width: 0.5 });
         let at = MARGIN;
         for (const width of widths.slice(0, -1)) this.page.line((at += width), this.y, at, this.y - rowH, LINE, 0.5);
         this.cells(taken, widths, h);
@@ -322,333 +325,228 @@ class Flow {
   }
 }
 
-/** A section's name, what it covers and its word, over a violet rule. */
-const heading = (title: string, purpose: string, word?: string): Box => {
-  const wide = word ? WIDTH - 45 * MM : WIDTH;
+/** A section: its small label, its name, what it covers and its word. */
+const heading = (eyebrow: string, title: string, purpose: string, word?: string, proof?: string | null): Box => {
+  const wide = word ? WIDTH - 62 * MM : WIDTH;
   return whole([
-    columns([[...text(title, S.h1, wide), ...text(purpose, S.muted, wide)], word ? [gap(2.4), chip(word, 45 * MM, "right")] : []], [wide, WIDTH - wide]),
-    gap(1.5 * MM),
-    { h: 1.2, draw: (page, x, top) => page.rect(x, top - 1.2, WIDTH, 1.2, { fill: VIOLET }) },
+    columns([[...text(eyebrow, S.eyebrow, wide), ...text(title, S.h1, wide), ...text(purpose, S.muted, wide)], word ? [gap(8 * MM), chips([proof ?? null, word], 62 * MM)] : []], [wide, WIDTH - wide]),
     gap(3 * MM),
   ]);
 };
 
-// ── The opening page ────────────────────────────────────────────────────────
+// ── Pieces of the 5.0 report ────────────────────────────────────────────────
 
-function opening(flow: Flow, { header, candidate, job, ...report }: VHintReport): void {
-  const aside = 52 * MM;
-  const notice = [...text(header.confidentiality, S.tileLabel, 46 * MM), ...text(header.candidate_reference, S.tileValue, 46 * MM), ...text(header.report_date, S.tileLabel, 46 * MM)];
-  const boxed: Box = {
-    h: heightOf(notice) + 4 * MM,
+/** Chips on one line, right aligned: a proof level, then its grade. */
+function chips(words: (string | null)[], width: number): Box {
+  const shown = words.filter((word): word is string => Boolean(word));
+  const wide = (word: string) => measure(word, "Helvetica-Bold", 7.8) + 4 * MM;
+  return {
+    h: CHIP,
     draw: (page, x, top) => {
-      page.rect(x, top - heightOf(notice) - 4 * MM, aside, heightOf(notice) + 4 * MM, { stroke: VIOLET_MID, width: 0.6 });
-      drawAll(notice, page, x + 2.5 * MM, top - 2 * MM);
+      // Drawn from the left, so the proof level is read before its grade.
+      let at = x + width - shown.reduce((sum, word) => sum + wide(word), 0) - 1.5 * MM * Math.max(shown.length - 1, 0);
+      for (const word of shown) {
+        chip(word, wide(word)).draw(page, at, top);
+        at += wide(word) + 1.5 * MM;
+      }
     },
   };
-  const tile = INNER / 4;
-  const tiles = (
-    [["Candidate", candidate.name], ["Employer", job.employer], ["Position", job.title], ["Job reference", header.job_reference]] as const
-  ).map(([label, value]) => [...text(label, S.tileLabel, tile - 5 * MM), ...text(value, S.tileValue, tile - 5 * MM)]);
-  const tall = Math.max(...tiles.map(heightOf)) + 4.4 * MM;
-  flow.card(
-    [
-      gap(2 * MM),
-      columns([[...text(header.title, S.title, INNER - aside - 4 * MM), gap(MM), ...text(header.subtitle, S.lead, INNER - aside - 4 * MM)], [boxed]], [INNER - aside, aside]),
-      ...(candidate.headline ? [gap(2 * MM), ...text(candidate.headline, S.lead, INNER)] : []),
-      gap(4 * MM),
-      {
-        h: tall,
-        draw: (page, x, top) =>
-          tiles.forEach((cell, index) => {
-            page.rect(x + index * tile, top - tall, tile - (index < 3 ? 2.5 : 0), tall, { fill: INK_CARD });
-            drawAll(cell, page, x + index * tile + 2.5 * MM, top - 2 * MM);
-          }),
-      },
-    ],
-    { fill: INK, edge: null },
-  );
-  flow.space(4 * MM);
-  if (candidate.facts.length) {
-    flow.card([...text("About the candidate", S.h2, INNER), gap(1.5 * MM), ...labelled(candidate.facts.map((fact) => [fact.label, fact.value]), 3, INNER)]);
-    flow.space(3 * MM);
-  }
-  flow.card(
-    [
-      ...text("The job", S.h2, INNER),
-      gap(1.5 * MM),
-      ...labelled([["Employer", job.employer], ["Position", job.title], ["Job level", job.grade_level], ["Location", job.location], ["Reporting to", job.reporting_line], ["Compensation", job.compensation], ["Joining requirement", job.joining_requirement]], 3, INNER),
-    ],
-    { top: VIOLET },
-  );
-  flow.space(3 * MM);
-  if (report.from_earlier_assessment) {
-    flow.card(text("This report comes from an earlier assessment. It shows what was recorded then. Anything that assessment did not collect reads Not assessed, which is not a negative finding.", S.small, INNER), { fill: VIOLET_LIGHT, edge: null, bar: VIOLET });
-    flow.space(3 * MM);
-  }
-  flow.need(60 * MM);
-  flow.put([...text("How to read the grades", S.h3, WIDTH), gap(MM)]);
-  flow.table(["Grade", "What it means"], report.scale.map((row) => [[chip(row.grade, 34 * MM)], [gap(1.5), ...text(row.meaning, S.td, WIDTH - 42 * MM)]]), [38 * MM, WIDTH - 38 * MM]);
-  flow.space(6 * MM);
 }
 
-function overall(flow: Flow, { overall: said }: VHintReport): void {
-  const widths = [WIDTH * 0.24, WIDTH * 0.41, WIDTH * 0.35];
-  const [first, second, third] = widths.map((width) => width - 6 * MM);
-  const head = heading("Overall Analysis", "What the four parameters say together. It is not a fifth parameter.");
-  const cards = columns(
-    [
-      [...text("Overall V-HINT grade", S.label, first, "centre"), gap(7 * MM), ...text(said.grade, S.big, first, "centre"), gap(2.5 * MM), steps(reach(said.grade), first), gap(4 * MM), ...text(said.recommendation, S.td, first, "centre"), gap(3 * MM), chip(said.confidence, first, "centre")],
-      [radar(said.radar, second, 14 * MM)],
-      [...text("The four parameters", S.h3, third), gap(2 * MM), ...ladder(said.radar, third)],
-    ],
-    widths,
-    true,
-  );
-  flow.need(head.h + cards.h);
-  flow.put([head, cards]);
+/** "Remarks." in bold, then the server's remark. The first line carries both. */
+function remark(value: string, width: number): Box[] {
+  const parts = value.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
+  if (!parts.length) return [];
+  const lead = "Remarks. ";
+  const room = measure(lead, "Helvetica-Bold", S.body.size);
+  const [first, ...more] = parts;
+  const [line, ...rest] = lines(first, S.body, width - room);
+  const head: Box = {
+    h: S.body.leading,
+    draw: (page, x, top) => {
+      const y = top - S.body.leading + (S.body.leading - S.body.size) / 2 + S.body.size * 0.22;
+      page.text(x, y, "Remarks.", "Helvetica-Bold", S.body.size, INK);
+      page.text(x + room, y, line, "Helvetica", S.body.size, TEXT);
+    },
+  };
+  return [head, ...text(rest.join(" "), S.body, width), ...more.flatMap((part) => [gap(1.6 * MM), ...text(part, S.body, width)]), gap(2 * MM)];
+}
+
+function questions(flow: Flow, items: string[]): void {
+  if (!items.length) return;
   flow.space(3 * MM);
-  if (said.must_have_note) {
-    flow.card(text(said.must_have_note, S.h3, INNER), { fill: VIOLET_LIGHT, edge: null, bar: VIOLET_DEEP });
+  flow.card([...text("Recommended questions for the interview team", S.h3, INNER), gap(MM), ...listed(items, S.body, INNER, true)], { fill: PALE, edge: null });
+}
+
+/** One sub-parameter or result: its name and tag, proof and grade, then the remark and where it was read. */
+function gradedItem(title: string, tag: string | null, grade: Grade, proof: string | null, said: string, source: string): Box[] {
+  const name = tag ? `${title}  ${tag}` : title;
+  const body = text(source ? `${said} ${source}` : said, S.body, WIDTH);
+  const head = columns([text(name, S.h3, WIDTH - 64 * MM), [chips([proof, grade], 62 * MM)]], [WIDTH - 62 * MM, 62 * MM]);
+  return [whole([gap(2.5 * MM), head, gap(MM), ...body.slice(0, 1)]), ...body.slice(1)];
+}
+
+const rule: Box = { h: 2 * MM, draw: (page, x, top) => page.line(x, top - MM, x + WIDTH, top - MM, LINE, 0.6) };
+
+// ── The summary page ────────────────────────────────────────────────────────
+
+function summary(flow: Flow, { header, candidate, job, summary: said, scale, earlier_format }: VHintReport): void {
+  const aside = 52 * MM;
+  const notice = [...text("Employer view, confidential", S.tileLabel, 46 * MM), ...text(header.candidate_reference, S.tileValue, 46 * MM), ...text(header.report_date, S.tileLabel, 46 * MM)];
+  const words = [...text(header.title, S.kicker, INNER - aside), ...text(candidate.name, S.title, INNER - aside), gap(MM), ...text(candidate.headline, S.lead, INNER - aside)];
+  flow.card([columns([words, notice], [INNER - aside, aside])], { fill: INK, edge: null });
+  flow.space(3 * MM);
+  if (earlier_format) {
+    flow.card(text("This report was written in an earlier format. It shows what was recorded then; anything that was not collected reads Not enough information.", S.small, INNER), { fill: PALE, edge: null });
     flow.space(3 * MM);
   }
-  flow.card(paras(said.narrative, S.body, INNER), { fill: VIOLET_PALE, edge: null, bar: VIOLET });
+  flow.card(labelled([["Employer", job.employer], ["Position", job.title], ["Location", job.location], ["Reporting to", job.reporting_to], ["Pay for the role", job.pay], ["Joining", job.joining]], 3, INNER));
   flow.space(3 * MM);
-  const points = [...bullets("Strengths", said.strengths, INNER), ...bullets("Gaps", said.gaps, INNER), ...bullets("What to focus on next", said.focus, INNER)];
-  if (points.length) flow.card(points);
-  flow.space(6 * MM);
-}
-
-// ── The four parameters ─────────────────────────────────────────────────────
-
-function groupOut(flow: Flow, group: Group): void {
-  const widths = [46 * MM, 36 * MM, WIDTH - 82 * MM];
-  const finding = widths[2] - 4 * MM;
-  const head = whole([columns([text(group.label, S.h2, WIDTH - 45 * MM), [chip(group.grade, 45 * MM, "right")]], [WIDTH - 45 * MM, 45 * MM]), gap(1.5 * MM), steps(reach(group.grade), WIDTH), gap(2 * MM), ...paras(group.remarks, S.body, WIDTH), gap(2 * MM)]);
-  if (!group.lines.length) flow.put([head]);
-  else {
-    flow.table(
-      ["Requirement", "Grade", "Finding and evidence"],
-      group.lines.map((line) => [
-        text(line.name, S.tdBold, widths[0] - 4 * MM),
-        [chip(line.grade, widths[1] - 4 * MM)],
-        [...text(line.finding, S.td, finding), ...line.evidence.flatMap((row) => [gap(2), ...text(`${evidenceLead(row)}${row.text}`, { ...S.tiny, color: TEXT }, finding)])],
-      ]),
-      widths,
-      head,
-    );
+  const notes = [job.assessed_at, said.coverage_note].filter((note): note is string => Boolean(note));
+  if (notes.length) {
+    flow.card(notes.flatMap((note) => text(note, S.value, INNER)), { fill: PALE, edge: null });
+    flow.space(3 * MM);
   }
-  flow.space(5 * MM);
-}
-
-function parameterOut(flow: Flow, block: ReportParameter): void {
   const half = WIDTH / 2;
-  const chart = block.chart.length >= 3;
-  const wide = chart ? half - 6 * MM : INNER;
-  const cover = [...text("What was covered", S.h3, wide), gap(MM), ...text(block.coverage, S.small, wide), gap(3 * MM), chip(block.confidence, wide)];
-  const head = heading(block.label, block.purpose, block.grade);
-  if (chart) {
-    const first = columns([[radar(block.chart, half - 6 * MM, 21 * MM)], cover], [half, half], true);
-    flow.need(head.h + first.h);
-    flow.put([head, first]);
-  } else {
-    flow.need(head.h + 40 * MM);
-    flow.put([head]);
-    flow.card(cover);
-  }
+  flow.put([columns([[radar(said.parts, half - 6 * MM, 14 * MM)], [gap(3 * MM), ...ladder(said.parts, half - 6 * MM)]], [half, half], true), gap(3 * MM)]);
+  flow.card([columns([text("Overall analysis", S.h2, INNER - 50 * MM), [chip(said.overall, 50 * MM, "right")]], [INNER - 50 * MM, 50 * MM]), gap(2 * MM), ...remark(said.remark, INNER), ...(said.missing_note ? text(said.missing_note, S.value, INNER) : [])], { fill: PALE, edge: null });
   flow.space(3 * MM);
-  if (block.remarks.trim()) {
-    flow.card(paras(block.remarks, S.body, INNER), { fill: VIOLET_PALE, edge: null, bar: VIOLET });
-    flow.space(5 * MM);
-  }
-  for (const group of block.groups) groupOut(flow, group);
-  const findings = (
-    [["Aligned", block.aligned], ["Partly aligned", block.partial], ["Gaps", block.gaps], ["Contradictions to clear up", block.contradictions], ["What this reading assumes", block.assumptions]] as const
-  ).flatMap(([title, items]) => bullets(title, items, INNER));
-  if (findings.length) flow.card(findings);
-  flow.space(3 * MM);
-  probes(flow, block.label, block.probes);
-  flow.space(7 * MM);
+  flow.put([
+    columns([[...text("Three strengths", S.h3, half - 6 * MM), ...listed(said.strengths, S.body, half - 6 * MM)], [...text("Confirm before you decide", S.h3, half - 6 * MM), ...listed(said.confirm, S.body, half - 6 * MM)]], [half, half], true),
+    gap(3 * MM),
+  ]);
+  const each = INNER / Math.max(scale.rows.length, 1);
+  flow.card([...text("What each grade means for this job", S.h3, INNER), gap(MM), ...text(scale.note, S.small, INNER), gap(2 * MM), columns(scale.rows.map((row) => [chip(row.grade, each - 2 * MM), gap(1.2 * MM), ...text(row.meaning, S.tiny, each - 3 * MM)]), Array(scale.rows.length).fill(each))]);
 }
 
-function probes(flow: Flow, about: string, items: string[]): void {
-  if (items.length) flow.card(bullets(`Recommended questions: ${about}`, items, INNER, true), { fill: VIOLET_PALE });
-}
+// ── The four parts ──────────────────────────────────────────────────────────
 
-// ── Joining, staying, integrity, background ─────────────────────────────────
+/** In place of a table the report holds no rows for, as on the screen. */
+const NOT_RECORDED = "Not recorded in this report.";
 
-const facts = (flow: Flow, head: [string, string], rows: [string, string][]) =>
-  flow.table(head, rows.map(([label, reading]) => [text(label, S.tdBold, 51 * MM), text(reading, S.td, WIDTH - 59 * MM)]), [55 * MM, WIDTH - 55 * MM]);
+const ITEMS_TITLE: Record<Part["key"], string> = {
+  job_requirements: "Each requirement",
+  functional_alignment: "Each area",
+  business_match: "Each area",
+  performance_outcomes: "Each agreed result",
+};
 
-function likelyOut(flow: Flow, purpose: string, block: Likely): void {
-  const widths = [WIDTH * 0.3, WIDTH * 0.7];
-  const [first, second] = widths.map((width) => width - 6 * MM);
-  const head = heading(block.title, purpose);
-  const said = columns(
-    [
-      [...text("Grade", S.label, first, "centre"), gap(2 * MM), ...text(block.grade, S.big, first, "centre"), gap(2.5 * MM), steps(LIKELIHOODS.indexOf(block.grade) + 1, first), gap(2 * MM)],
-      [...text("Remarks.", S.h3, second), gap(1.5 * MM), ...text(block.limits, S.muted, second)],
-    ],
-    widths,
-    true,
-  );
-  flow.need(head.h + said.h + 30 * MM);
-  flow.put([head, said, gap(3 * MM), ...paras(block.remark, S.body, WIDTH), gap(3 * MM)]);
-  if (block.checks.length) {
+const tagOf = (kind: string, reached?: string | null) => (kind === "Agreed result" ? (reached ?? null) : kind === "Area" ? null : kind);
+
+function partOut(flow: Flow, number: number, part: Part): void {
+  const half = WIDTH / 2;
+  flow.space(6 * MM);
+  flow.put([whole([heading(`Part ${number}`, part.label, part.purpose, part.grade, part.proof), columns([[radar(part.groups, half - 6 * MM, 19 * MM)], [gap(6 * MM), ...ladder(part.groups, half - 6 * MM)]], [half, half], true)]), gap(3 * MM)]);
+  flow.put(remark(part.remark, WIDTH));
+  if (part.quote) {
+    flow.card(text(`Their words: \u201c${part.quote.replace(/^[\u201c"]|[\u201d"]$/g, "")}\u201d`, S.body, INNER), { fill: PALE, edge: null });
+    flow.space(2 * MM);
+  }
+  if (part.note) flow.put([...text(part.note, S.small, WIDTH), gap(MM)]);
+  flow.need(40 * MM);
+  flow.put(text(ITEMS_TITLE[part.key], S.h2, WIDTH));
+  part.items.forEach((item, index) => flow.put([...(index ? [rule] : []), ...gradedItem(item.name, tagOf(item.kind, item.reached), item.grade, item.proof, item.remark || item.reason || "", item.source)]));
+  if (part.resume_claims.length) {
+    flow.space(4 * MM);
     flow.table(
-      ["Check", "Grade", "Reason"],
-      block.checks.map((check) => [text(check.label, S.tdBold, 51 * MM), text(check.grade, S.td, 31 * MM), text(check.reason, S.td, WIDTH - 94 * MM)]),
-      [55 * MM, 35 * MM, WIDTH - 90 * MM],
+      ["Resume claim", "Their answers", "Result"],
+      part.resume_claims.map((row) => [text(row.claim, S.tdBold, 58 * MM), text(row.answers, S.td, WIDTH - 108 * MM), [chip(row.result, 38 * MM)]]),
+      [62 * MM, WIDTH - 104 * MM, 42 * MM],
+      whole([...text("Resume and answers", S.h2, WIDTH), gap(1.5 * MM)]),
     );
-    flow.space(3 * MM);
   }
-  flow.put([...text(block.survey, S.muted, WIDTH), gap(3 * MM)]);
-  probes(flow, block.title, block.questions);
-  flow.space(7 * MM);
+  if (part.after_joining) {
+    const block = part.after_joining;
+    flow.space(4 * MM);
+    flow.need(45 * MM);
+    flow.put([...text("Performance after joining", S.h2, WIDTH), ...text("How they are likely to perform in this job, by the measures your company uses for its own people.", S.small, WIDTH)]);
+    flow.put(gradedItem("Against your own measures", null, block.grade, block.proof, block.remark || block.reason || "", block.source));
+  }
+  questions(flow, part.questions);
 }
 
-function proctoring(flow: Flow, { proctoring: block }: VHintReport): void {
-  const head = heading("Proctoring and Session Integrity", "What was observed during the assessment session.", block.status);
-  flow.need(head.h + 50 * MM);
-  flow.put([head]);
-  flow.card(paras(block.summary, S.body, INNER));
-  flow.space(3 * MM);
+// ── Join and Stay, expects and offers, the first 90 days ────────────────────
+
+function likely(flow: Flow, block: Likely): void {
+  const said = remark(block.remark, WIDTH);
+  flow.put([whole([gap(3 * MM), columns([text(block.label, S.h2, WIDTH - 62 * MM), [chips([block.proof ?? null, block.grade], 62 * MM)]], [WIDTH - 62 * MM, 62 * MM]), gap(1.5 * MM), ...said.slice(0, 1)]), ...said.slice(1)]);
   if (block.checks.length) {
-    facts(flow, ["Check", "What was recorded"], block.checks.map((check) => [check.label, check.status]));
-    flow.space(3 * MM);
+    flow.table(["Check", "Grade", "Reason"], block.checks.map((check) => [text(check.label, S.tdBold, 46 * MM), [chip(check.grade, 38 * MM)], text(check.reason, S.td, WIDTH - 96 * MM)]), [50 * MM, 42 * MM, WIDTH - 92 * MM]);
   }
-  if (block.events.length) {
-    const widths = [36 * MM, 50 * MM, WIDTH - 86 * MM];
-    flow.table(["When", "What happened", "Detail"], block.events.map((event) => [text(event.at, S.td, widths[0] - 4 * MM), text(event.label, S.tdBold, widths[1] - 4 * MM), text(event.detail, S.td, widths[2] - 4 * MM)]), widths);
-    flow.space(3 * MM);
-  }
-  flow.card([...text("Employer review", S.h3, INNER), gap(MM), ...text(block.review_note ?? "Read this section beside the rest of the report. It moves no grade, and it holds nothing back.", S.small, INNER)], { fill: VIOLET_PALE, edge: null, bar: VIOLET });
-  flow.space(7 * MM);
+  if (block.survey) flow.put([gap(1.5 * MM), ...text(block.survey, S.muted, WIDTH)]);
 }
 
-/** Employer, response, period, title, pay, then the three third-party checks. */
-const BGV = [0.165, 0.105, 0.17, 0.18, 0.12, 0.09, 0.08, 0.09].map((share) => share * WIDTH);
-const BGV_HEADS = ["Previous employer", "Response", "Employment period", "Job title", "Compensation", "Education", "Address", "Identity proof"];
+function joinStay(flow: Flow, { join_stay: block }: VHintReport): void {
+  flow.space(6 * MM);
+  flow.put([heading("Part 5", "Join and Stay", block.note)]);
+  likely(flow, block.join);
+  likely(flow, block.stay);
+  questions(flow, block.questions);
+}
+
+function expectsOffers(flow: Flow, { expects_offers: rows }: VHintReport): void {
+  flow.space(6 * MM);
+  const side = (WIDTH - 72 * MM) / 2;
+  const title = heading("Expects and offers", "What they expect and what the job offers", "Settle the differences before the offer.");
+  if (!rows.length) return flow.put([title, ...text(NOT_RECORDED, S.body, WIDTH)]);
+  flow.table(["Point", "They expect", "The job offers", "Result"], rows.map((row) => [text(row.point, S.tdBold, 30 * MM), text(row.expects, S.td, side - 4 * MM), text(row.offers, S.td, side - 4 * MM), [chip(row.result, 34 * MM)]]), [34 * MM, side, side, 38 * MM], title);
+}
+
+function firstDays(flow: Flow, { first_90_days: rows }: VHintReport): void {
+  flow.space(6 * MM);
+  const side = (WIDTH - 30 * MM) / 2;
+  const title = heading("First 90 days", "If they join", "Where they will need support, and what to agree early.");
+  if (!rows.length) return flow.put([title, ...text(NOT_RECORDED, S.body, WIDTH)]);
+  flow.table(["Time", "Support needed", "What the manager should agree"], rows.map((row) => [text(row.period, S.tdBold, 26 * MM), text(row.support, S.td, side - 4 * MM), text(row.agree, S.td, side - 4 * MM)]), [30 * MM, side, side], title);
+}
+
+// ── Background verification and conversation notes ──────────────────────────
+
+const BGV = [0.19, 0.1, 0.15, 0.17, 0.1, 0.1, 0.09, 0.1].map((share) => share * WIDTH);
+const BGV_HEADS = ["Employer", "Reply", "Period", "Job title", "Pay", "Education", "Address", "Identity"];
 
 function background(flow: Flow, { background: block }: VHintReport): void {
-  const head = heading("Background Verification", "What previous employers have confirmed so far, one row for each employer.");
-  const rows = block.employers.map((row) =>
-    [row.employer, row.response, row.period, row.title, row.compensation, row.education, row.address, row.identity].map((value, index) => text(value, index ? S.tiny : { ...S.tiny, font: "Helvetica-Bold" }, BGV[index] - 2.4 * MM)),
-  );
-  const headH = 16.5 * MM;
-  const heads: Box = {
-    h: headH,
-    draw: (page, x, top) => {
-      page.rect(x, top - headH, WIDTH, headH, { fill: INK });
-      const from = x + BGV.slice(0, 5).reduce((sum, width) => sum + width, 0);
-      drawAll(text("Third-party checks by the previous employer", S.tinyTh, WIDTH - (from - x) - 2 * MM), page, from + 1.3 * MM, top - 1.2 * MM);
-      page.line(from, top - 8 * MM, x + WIDTH, top - 8 * MM, INK_CARD, 0.6);
-      let at = x;
-      BGV_HEADS.forEach((word, index) => {
-        drawAll(text(word, S.tinyTh, BGV[index] - 2 * MM), page, at + 1.3 * MM, top - (index > 4 ? 8.8 : 3) * MM);
-        at += BGV[index];
-      });
-    },
-  };
-  const body = rows.map((cells, number): Box => {
-    const h = Math.max(...cells.map(heightOf)) + 3.4 * MM;
-    return {
-      h,
-      draw: (page, x, top) => {
-        page.rect(x, top - h, WIDTH, h, { fill: number % 2 ? VIOLET_PALE : WHITE, stroke: LINE, width: 0.5 });
-        let at = x;
-        cells.forEach((cell, index) => {
-          if (index) page.line(at, top, at, top - h, LINE, 0.5);
-          drawAll(cell, page, at + 1.3 * MM, top - 1.7 * MM);
-          at += BGV[index];
-        });
-      },
-    };
-  });
-  const table = rows.length ? [whole([heads, ...body]), gap(3 * MM)] : [];
-  flow.need(head.h + 14 * MM + Math.min(heightOf(table), FRAME / 2));
-  flow.put([head]);
-  flow.card(text(block.status, S.h3, INNER));
-  flow.space(3 * MM);
-  if (rows.length) {
-    flow.put(table);
-    flow.card([...text("How to read this view", S.h3, INNER), gap(MM), ...text("Each entry shows what the previous employer answered. Pending means no answer yet. Not reported means the employer did not say, and it is not a failed check.", S.small, INNER)], { fill: VIOLET_PALE, edge: null, bar: VIOLET });
-  }
-  flow.space(7 * MM);
+  flow.space(6 * MM);
+  const title = heading("Background verification", "What past employers confirmed", "With the candidate's consent, every previous employer is asked. The report shows who replied.", block.status);
+  if (block.employers.length) {
+    flow.table(
+      BGV_HEADS,
+      block.employers.map((row) => [
+        [...text(row.employer, S.tiny, BGV[0] - 4 * MM), ...(row.present ? text("Present employer", S.label, BGV[0] - 4 * MM) : [])],
+        text(row.reply, S.tiny, BGV[1] - 4 * MM),
+        [...text(row.period, S.tiny, BGV[2] - 4 * MM), ...(row.period_note ? text(row.period_note, S.label, BGV[2] - 4 * MM) : [])],
+        [...text(row.title, S.tiny, BGV[3] - 4 * MM), ...(row.title_note ? text(row.title_note, S.label, BGV[3] - 4 * MM) : [])],
+        ...[row.pay, row.education, row.address, row.identity].map((value, index) => text(value, S.tiny, BGV[index + 4] - 4 * MM)),
+      ]),
+      BGV,
+      title,
+    );
+  } else flow.put([title]);
+  flow.put([gap(3 * MM), ...remark(block.remark, WIDTH), ...(block.note ? text(block.note, S.muted, WIDTH) : [])]);
 }
 
-// ── The transcript ──────────────────────────────────────────────────────────
-
-/** Code keeps its spaces; a line wider than the block goes on in the next. */
-function codeOut({ language, text: source }: Code): Box[] {
-  const columnsWide = Math.floor((INNER - 6 * MM) / (S.code.size * 0.6));
-  const rows = source.replace(/\t/g, "    ").split("\n").flatMap((line) => line.match(new RegExp(`.{1,${columnsWide}}`, "g")) ?? [""]);
-  const ground = (box: Box): Box => ({ h: box.h, draw: (page, x, top) => { page.rect(x, top - box.h, INNER, box.h + 0.3, { fill: VIOLET_PALE }); box.draw(page, x + 3 * MM, top); } });
-  return [gap(1.5 * MM), ...[gap(1.5 * MM), ...text(language, S.label, INNER), ...rows.map((line): Box => ({ h: S.code.leading, draw: (page, x, top) => page.text(x, top - 8, line, "Courier", S.code.size, INK) })), gap(1.5 * MM)].map(ground), gap(2 * MM)];
-}
-
-function itemOut(item: TranscriptItem, situation: boolean): Box[] {
-  const right = 45 * MM;
-  const said = (words: string, kind: Style) => {
-    const options = optionsIn(item, words);
-    return options ? listed(options, kind, INNER) : paras(words, kind, INNER);
-  };
-  return [
-    columns([text(`${item.reference ?? `Question ${item.number}`}. ${item.kind}`, S.label, INNER - right), item.result ? [chip(item.result, right, "right")] : []], [INNER - right, right]),
-    gap(MM),
-    ...(situation && item.situation ? [...text(item.case_title ?? "The situation", S.h3, INNER), ...paras(item.situation, S.small, INNER), gap(2 * MM)] : []),
-    ...paras(item.question, S.value, INNER),
-    ...(item.code ? codeOut(item.code) : [gap(1.5 * MM)]),
-    ...text("Candidate's answer", S.label, INNER),
-    ...said(item.answer, S.body),
-    ...(item.answer_code ? codeOut(item.answer_code) : []),
-    ...(item.correct_answer ? [gap(1.5 * MM), ...text(correctLabel(item), S.label, INNER), ...said(item.correct_answer, S.small)] : []),
-    ...(item.explanation ? [gap(1.5 * MM), ...text("Why", S.label, INNER), ...paras(item.explanation, S.small, INNER)] : []),
-  ];
-}
-
-/** One main question of an AI interview: the extra turn when there was one, its grade word and reason. */
-function interviewOut(item: InterviewItem): Box[] {
-  const right = 45 * MM;
-  return [
-    columns([text(`Question ${item.position}`, S.label, INNER - right), [chip(item.grade_word, right, "right")]], [INNER - right, right]),
-    gap(MM),
-    ...paras(item.question, S.value, INNER),
-    gap(1.5 * MM),
-    ...text("Candidate's answer", S.label, INNER),
-    ...paras(item.answer, S.body, INNER),
-    ...(item.extra_question
-      ? [gap(1.5 * MM), ...text("Further question", S.label, INNER), ...paras(item.extra_question, S.value, INNER), gap(1.5 * MM), ...text("Answer to the further question", S.label, INNER), ...paras(item.extra_answer || "No response recorded", S.body, INNER)]
-      : []),
-    gap(1.5 * MM),
-    ...text("Why", S.label, INNER),
-    ...paras(item.reason, S.small, INNER),
-  ];
-}
-
-function transcript(flow: Flow, { transcript: block }: VHintReport): void {
-  const head = heading("Questions and Answers", "Each question in the order it was asked, with the answer as given.");
-  flow.need(head.h + 60 * MM);
-  flow.put([head, ...text(block.note, S.small, WIDTH), ...(block.conduct_note ? [gap(2 * MM), ...paras(block.conduct_note, S.body, WIDTH)] : []), gap(3 * MM)]);
-  for (const section of block.sections) {
-    let told: string | null = null;
-    section.items.forEach((item, index) => {
-      // The situation is printed with the first question asked about it.
-      const card = isInterviewItem(item) ? interviewOut(item) : itemOut(item, item.situation !== told);
-      told = isInterviewItem(item) ? null : item.situation;
-      if (!index) {
-        flow.need(Math.min(heightOf(card) + 14 * MM, FRAME));
-        flow.put([...text(section.label, S.h2, WIDTH), gap(2 * MM)]);
-      }
-      flow.card(card, { bar: VIOLET });
-      flow.space(3 * MM);
-    });
-    flow.space(3 * MM);
+function conversationNotes(flow: Flow, { conversation_notes: block, clarity }: VHintReport): void {
+  flow.space(6 * MM);
+  flow.put([heading("Conversation notes", "How the conversation took place", block.note)]);
+  if (block.facts.length) flow.card(labelled(block.facts.map(({ label, value }) => [label, value]), 4, INNER));
+  flow.put([gap(3 * MM), ...remark(block.remark, WIDTH), ...(block.conduct ? [...text(block.conduct, S.body, WIDTH), gap(2 * MM)] : []), ...text(block.identity, S.value, WIDTH)]);
+  if (clarity) {
+    const said = remark(clarity.remark, WIDTH);
+    flow.put([whole([gap(4 * MM), columns([text("Clarity of answers", S.h2, WIDTH - 62 * MM), [chips([clarity.proof ?? null, clarity.grade], 62 * MM)]], [WIDTH - 62 * MM, 62 * MM]), gap(1.5 * MM), ...said.slice(0, 1)]), ...said.slice(1)]);
   }
 }
 
-// ── Pages ───────────────────────────────────────────────────────────────────
+// ── The full conversation ───────────────────────────────────────────────────
 
-/** The Vivekium mark (`LogoGlyph`): four ink chevrons round a violet dot. */
+function conversation(flow: Flow, { questions_answers: block }: VHintReport): void {
+  flow.put([heading("Questions and answers", "The full conversation", block.note)]);
+  for (const item of block.items) {
+    const said = item.answer !== null ? paras(item.answer, S.body, INNER) : text(`Private answer. Topic for discussion: ${item.private_topic}.`, S.muted, INNER);
+    flow.card([...text(item.mode ? `${item.ref}. ${item.kind} \u00b7 ${item.mode}` : `${item.ref}. ${item.kind}`, S.tag, INNER), gap(0.6 * MM), ...paras(item.question, S.value, INNER), gap(MM), ...said]);
+    flow.space(2 * MM);
+  }
+}
+
 function mark(page: Page, x: number, y: number, size: number): void {
   const scale = size / 48;
   const at = ([px, py]: number[]): [number, number] => [x + px * scale, y + (48 - py) * scale];
@@ -683,17 +581,19 @@ function furniture({ header, candidate, job }: VHintReport): (page: Page) => voi
   };
 }
 
-/** The whole report, in order, the questions and answers last. */
+/** The whole report, in the screen's order, the full conversation last. */
 export function vhintPdf(report: VHintReport): Uint8Array {
   const flow = new Flow(furniture(report));
-  opening(flow, report);
-  overall(flow, report);
-  for (const block of report.parameters) parameterOut(flow, block);
-  likelyOut(flow, "Join and Stay. Based on what the candidate told us. It is separate from the four parameters.", report.joining);
-  likelyOut(flow, "Join and Stay. Based on what the candidate told us, for the years the employer chose.", report.stay);
-  proctoring(flow, report);
+  summary(flow, report);
+  flow.turnPage();
+  report.parts.forEach((part, index) => partOut(flow, index + 1, part));
+  joinStay(flow, report);
+  expectsOffers(flow, report);
+  firstDays(flow, report);
   background(flow, report);
-  transcript(flow, report);
+  conversationNotes(flow, report);
+  flow.turnPage();
+  conversation(flow, report);
   flow.pages.forEach((page, index) => page.textRight(SIZE.width - MARGIN, 9 * MM, `Page ${index + 1} of ${flow.pages.length}`, "Helvetica", 7.4, TEXT));
   return writePdf(flow.pages, SIZE, { title: `${report.header.title}: ${report.candidate.name}`, author: report.header.company, subject: report.job.title });
 }
