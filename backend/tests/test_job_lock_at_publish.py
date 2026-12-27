@@ -183,7 +183,10 @@ def test_the_publish_route_is_the_one_caller_of_the_freeze() -> None:
                     getattr(inner.func, "attr", None), getattr(inner.func, "id", None)
                 ):
                     callers.append(f"{path.relative_to(BACKEND).as_posix()}::{node.name}")
-    assert sorted(set(callers)) == ["app/api/jobs.py::publish_job"], callers
+    # The backfill locks jobs published before the lock moved to publication.
+    assert sorted(set(callers)) == [
+        "app/api/jobs.py::publish_job", "app/scripts/backfill_publish_locks.py::run"
+    ], callers
     assert not hasattr(assessment_contract, "freeze_at_application")
 
 
