@@ -17,7 +17,6 @@ import {
   FileText,
   Loader2,
   MoreHorizontal,
-  Play,
   ScrollText,
   X,
   type LucideIcon,
@@ -47,7 +46,6 @@ export interface RowHandlers {
   canOpenResume?: boolean;
   onOpenReport?: OnRow;
   canDownloadReport?: boolean;
-  onOpenVideo?: OnRow;
   /** The rest of the actions, in menu order. */
   menu: Array<{ label: string; icon: LucideIcon; open: OnRow }>;
 }
@@ -121,10 +119,6 @@ function RowAction({
     </Tip>
   );
 }
-
-/** Only an assessment taken before the AI interview can have a stored video.
- *  An interview records none, so its row has no Video action at all. */
-export const hasStoredVideo = (row: RankedCandidate): boolean => row.video_status === "Ready";
 
 const NO_RESUME = "This candidate has no resume on file.";
 
@@ -216,14 +210,6 @@ export function RowActions({
           reason={noReport}
           busy={saving}
           onClick={() => void savePdf()}
-        />
-      ) : null}
-      {handlers.onOpenVideo && hasStoredVideo(row) ? (
-        <RowAction
-          icon={Play}
-          label="Video"
-          name={`Stored video of ${who}`}
-          onClick={() => handlers.onOpenVideo?.(row)}
         />
       ) : null}
       {handlers.menu.length ? (
@@ -349,9 +335,6 @@ export function CandidateDetails({ row, handlers }: { row: RankedCandidate; hand
               row.vhint_report_detail || "Not available yet."
             )}
           </Fact>
-        ) : null}
-        {handlers.onOpenVideo && hasStoredVideo(row) ? (
-          <Fact label="Video">{row.video_status_detail || "Stored from an earlier assessment."}</Fact>
         ) : null}
       </dl>
     </div>

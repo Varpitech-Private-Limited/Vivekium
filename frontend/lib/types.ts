@@ -700,10 +700,6 @@ export interface RankedCandidate {
   vhint_report_status?: string;
   /** Why there is no report to open yet, in one sentence; null once there is. */
   vhint_report_detail?: string | null;
-  /** "Ready" / "Processing" / "Failed" / "No recording", with its sentence:
-   *  the same words `GET /videos/links/{link_id}` answers with. */
-  video_status?: string;
-  video_status_detail?: string;
   /** Proctoring Report availability word, same vocabulary. */
   proctoring_report_status?: string;
   /** "Within range" / "Above range" / "Below range", or null for "Not
@@ -1230,13 +1226,7 @@ export interface BgvList {
 //
 // There is one assessment mode. The dual-mode types that lived here (the mode
 // choice, the per-mode consent state and the video interview's question list)
-// are deleted with the screens that used them. A mode is still STORED on old
-// rows, so the recruiter-side payloads that describe a recording carry it as
-// the server's plain string; nothing on the candidate side reads or sends one.
-
-/** The mode a stored session was taken in: "conversational" for every new
- *  session, "video_interview" only on rows written before 2026-09-24. */
-export type StoredAssessmentMode = string;
+// are deleted with the screens that used them.
 
 /** One consent item, server-authored (vivekium feature 6). The version is the
  *  wording's, bumped whenever the text changes, and it is stored with the
@@ -1291,49 +1281,6 @@ export interface AssessmentConsentState {
 export interface InterviewReadiness {
   state: "preparing" | "waiting_projects" | "waiting_company" | "ready" | "in_progress" | "finished" | "failed";
   message: string | null;
-}
-
-// ── Client-portal video access (2026-09-05 dashboard/video spec 15-18) ──────
-
-/** GET /videos/links/{link_id}: one application's video facts. Metadata only;
- *  no bucket, no object key, no score ever appears here. */
-export interface VideoAccess {
-  job_candidate_link_id: string;
-  /** Null when no recording exists (every conversational session today). */
-  recording_id: string | null;
-  assessment_mode: StoredAssessmentMode | null;
-  /** "Video interview" / "Conversational" / "Not started". */
-  assessment_mode_label: string;
-  /** "Ready" / "Processing" / "Failed" / "No recording". */
-  video_status: string;
-  /** One client-facing sentence explaining the word above. */
-  video_status_detail: string;
-  /** recording, uploaded, compressing, storing, ready, missing, failed or stalled. */
-  video_stage: string;
-  /** What the stage means and what the reviewer can do about it. */
-  video_stage_detail: string;
-  /** When the pipeline last reported on this recording; null when unknown. */
-  last_reported_at: string | null;
-  /** Set only once the recording is ready; null is "not known yet". */
-  duration_seconds: number | null;
-  compressed_size_bytes: number | null;
-  /** Whether POST .../preview will mint a URL right now. */
-  preview_available: boolean;
-  /** Preview availability AND the candidate's download consent. */
-  download_available: boolean;
-  /** Why download is withheld while preview works; null otherwise. */
-  download_blocked_reason: string | null;
-  /** Whether the retry endpoint would accept this recording. */
-  can_retry: boolean;
-}
-
-/** POST /videos/links/{link_id}/preview or /download: one minted short-lived
- *  URL. Returned once, expires on the server's clock, never stored. */
-export interface VideoDelivery {
-  url: string;
-  expires_in_seconds: number;
-  disposition: "inline" | "attachment";
-  filename: string | null;
 }
 
 // ── In-product support (2026-09-10) ─────────────────────────────────────────

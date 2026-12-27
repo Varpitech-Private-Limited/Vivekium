@@ -323,7 +323,6 @@ describe("a row's actions", () => {
     onOpenTranscript: vi.fn(),
     onOpenEvidence: vi.fn(),
     onOpenIntegrity: vi.fn(),
-    onOpenVideo: vi.fn(),
     onOpenMessages: vi.fn(),
     onOpenBackgroundCheck: vi.fn(),
     onShare: vi.fn(),
@@ -333,13 +332,11 @@ describe("a row's actions", () => {
     render(<CandidateRankingTable jobId="job" {...props} />);
     await screen.findByText(results[0].full_name);
   };
-  const ready = row({ full_name: "Ready", link_id: "l-ready", has_report: true, video_status: "Ready", video_status_detail: "The assessment video is ready to preview." });
+  const ready = row({ full_name: "Ready", link_id: "l-ready", has_report: true });
   const waiting = row({
     full_name: "Waiting",
     link_id: "l-wait",
     vhint_report_detail: "The candidate has not completed the assessment yet.",
-    video_status: "Processing",
-    video_status_detail: "The recording is still being processed. Check back shortly.",
   });
 
   it("keeps an action that is not available yet in its place, with the server's reason", async () => {
@@ -380,17 +377,9 @@ describe("a row's actions", () => {
     expect(pdf.getAttribute("aria-disabled")).toBe("true");
   });
 
-  it("has a Video button only where a video from an earlier assessment is stored", async () => {
-    const handlers = everything();
-    // An AI interview records no video: its row reports none, or no status at all.
-    const none = row({ full_name: "None", link_id: "l-none", video_status: "No recording", video_status_detail: "There is no recording yet." });
-    const interview = row({ full_name: "Interview", link_id: "l-new", has_report: true });
-    await show([ready, waiting, none, interview], handlers);
-    const buttons = screen.getAllByRole("button", { name: /video of/i });
-    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Stored video of Ready"]);
-    expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
-    fireEvent.click(buttons[0]);
-    expect(handlers.onOpenVideo).toHaveBeenCalledWith(ready);
+  it("has no Video button on any row: video playback is removed", async () => {
+    await show([ready, waiting], everything());
+    expect(screen.queryByRole("button", { name: /video/i })).toBeNull();
   });
 
   it("saves the PDF in one click and says why when the server refuses", async () => {
@@ -444,7 +433,7 @@ describe("a narrow screen", () => {
   it("shows each candidate as a card with the same actions, and no table", async () => {
     vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
     api.apiGet.mockResolvedValue(page());
-    render(<CandidateRankingTable jobId="job" onOpenVideo={vi.fn()} onOpenReport={vi.fn()} onEmail={vi.fn()} />);
+    render(<CandidateRankingTable jobId="job" onOpenReport={vi.fn()} onEmail={vi.fn()} />);
     await screen.findByText("Asha Scored");
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.getAllByRole("button", { name: /^V-HINT Analysis of/ })).toHaveLength(ROWS.length);

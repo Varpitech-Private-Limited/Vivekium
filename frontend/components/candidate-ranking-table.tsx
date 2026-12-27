@@ -345,7 +345,6 @@ export function CandidateRankingTable({
   onOpenTranscript,
   onOpenEvidence,
   onOpenIntegrity,
-  onOpenVideo,
   onOpenMessages,
   onOpenBackgroundCheck,
   canDownloadReport = false,
@@ -375,9 +374,6 @@ export function CandidateRankingTable({
   /** Open the stage and integrity disposition panel. Omit to hide it
    *  (caller lacks integrity_disposition). */
   onOpenIntegrity?: (row: RankedCandidate) => void;
-  /** Open the recording's player. Omit to hide it (caller lacks
-   *  view_detailed_analysis). */
-  onOpenVideo?: (row: RankedCandidate) => void;
   /** Omit to hide it (caller lacks view_candidate_communication). */
   onOpenMessages?: (row: RankedCandidate) => void;
   /** Omit to hide it (caller lacks view_bgv). */
@@ -543,7 +539,6 @@ export function CandidateRankingTable({
     canOpenResume,
     onOpenReport,
     canDownloadReport,
-    onOpenVideo,
     menu: [
       { label: "Questions and answers", icon: MessagesSquare, open: onOpenTranscript },
       { label: "Candidate evidence", icon: FileSearch, open: onOpenEvidence },

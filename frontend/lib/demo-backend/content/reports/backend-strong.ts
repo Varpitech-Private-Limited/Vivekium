@@ -326,9 +326,8 @@ export const NITIN: Dossier = {
   },
   flagged: {
     summary:
-      "The session was completed. Two moments were marked for a person to look at. They do not show that anything was wrong, and they have no effect on any grade in this report.",
+      "The session was completed. One moment was marked for a person to look at. It does not show that anything was wrong, and it has no effect on any grade in this report.",
     events: [
-      { minute: 22, label: "Left the camera view", detail: "The candidate was out of view for about half a minute and returned to the same case." },
       { minute: 47, label: "Second voice heard", detail: "A second voice was heard in the room for a few seconds. The words could not be made out." },
     ],
   },

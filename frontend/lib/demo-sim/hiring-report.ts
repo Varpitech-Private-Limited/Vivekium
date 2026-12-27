@@ -361,9 +361,6 @@ function proctoring(flagged: Dossier["flagged"]): VHintReport["proctoring"] {
     status: flagged ? "Flagged for review" : "No flags observed",
     summary: flagged?.summary ?? "The candidate completed the session. It was monitored from start to finish, and nothing was recorded that needs a second look.",
     checks: [
-      { label: "Camera permission", status: "Kept for the whole session" },
-      { label: "Face presence", status: seen(/camera view/i) ? "Not visible for part of the session" : "No absence recorded" },
-      { label: "Multiple-face events", status: "None recorded" },
       { label: "Sound", status: seen(/voice/i) ? "A second voice was recorded" : "Nothing unusual recorded" },
       { label: "Tab or window changes", status: "None recorded" },
       { label: "Session interruptions", status: "None recorded" },

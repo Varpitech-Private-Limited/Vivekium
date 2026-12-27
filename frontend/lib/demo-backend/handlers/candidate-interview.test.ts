@@ -353,6 +353,8 @@ describe("the end", () => {
       ["POST", `/api/v2/report-access/me/links/${LINK}/withdraw`],
       ["POST", `/api/v2/assessments/conversations/conv-${LINK}/voice/begin`],
       ["POST", `/api/v2/assessments/videos/recordings/rec-1/retry`],
+      ["GET", `/api/v1/videos/links/${LINK}`],
+      ["POST", `/api/v1/videos/links/${LINK}/preview`],
     ] as const) {
       expect(match(method, apiPath(`http://demo.localhost${path}`) as string), path).toBeNull();
     }

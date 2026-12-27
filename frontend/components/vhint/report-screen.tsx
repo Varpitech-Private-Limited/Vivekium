@@ -3,12 +3,11 @@
 // One application's V-HINT Analysis wherever it opens: the job's report page and
 // the dialog in the candidate table. It loads the report, offers the download,
 // and keeps the work that follows a reading under it: the decision, approvals,
-// background checks, any video stored by an earlier assessment and feedback on the analysis.
+// background checks and feedback on the analysis.
 import * as React from "react";
 import { FileClock } from "lucide-react";
 
 import { AiActivityIndicator, useAiActivity } from "@/components/ai-activity";
-import { AssessmentVideoSection } from "@/components/assessment-video-section";
 import { VivekiumAiMark } from "@/components/brand";
 import { EmptyState, ErrorState, LoadingText } from "@/components/page-primitives";
 import { ReportAccessPanel, useReportAccess } from "@/components/report-access-panel";
@@ -205,10 +204,6 @@ export function VHintReportScreen({
         ) : null}
         {report ? children : null}
         <ReportAccessPanel state={access} can={can} />
-        {/* The video answers separately from the report, so it stays reachable when the report failed. */}
-        {can(CAP.viewDetailedAnalysis) ? (
-          <AssessmentVideoSection linkId={linkId} canDownload={can(CAP.downloadReports)} />
-        ) : null}
         {report && isReport(report) ? <VHintFeedback linkId={linkId} /> : null}
       </section>
     </div>

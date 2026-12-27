@@ -19,7 +19,7 @@ import { UNREADABLE, profileFrom, readUpload, type TakenResume } from "../resume
 import { DemoRefusal, file, refuse, reply, route } from "../router";
 import { sharingOf } from "./candidate-assessment";
 import { photoOf } from "./candidate-profile";
-import { videoState, WRITING_FAILED } from "./candidate-misc";
+import { WRITING_FAILED } from "./candidate-misc";
 import { integrityHold, jobsFor, now, onJob, permissionsOn } from "./jobs-shared";
 import { change, fields, me } from "./workspace-shared";
 
@@ -203,7 +203,6 @@ function rowOf(s: DemoState, job: Job, app: Application) {
   const bgv = bgvOf(s, app.candidateId).status;
   const { must, nice } = inputsFor(s, app).setup.skills;
   const listOf = (skill: string) => (must.includes(skill) ? "must_have" : nice.includes(skill) ? "nice_to_have" : null);
-  const video = videoState(app);
   const failed = app.assessment.unwritten === "failed";
   const reportWord = withheld || failed ? "Not available" : report ? "Available" : app.assessment.status === "complete" ? "Processing" : "Not available";
   const ready = report ? (app.history.find((item) => item.stage === "Decision")?.at ?? null) : null;
@@ -265,8 +264,6 @@ function rowOf(s: DemoState, job: Job, app: Application) {
             : failed
               ? WRITING_FAILED
               : "The candidate has not completed the assessment yet.",
-    video_status: video.word,
-    video_status_detail: video.detail,
     proctoring_report_status: report && !withheld ? "Available" : !read && app.assessment.status === "in progress" ? "Processing" : "Not available",
     ctc_match_label: null,
     notice_period_label: NOTICE[profile?.preferences.noticePeriod ?? ""] ?? null,
