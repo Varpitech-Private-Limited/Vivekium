@@ -611,7 +611,7 @@ async def test_the_vhint_prompts_carry_no_compensation(monkeypatch) -> None:
     is given: names, evidence, the resume, projects, history and answers."""
     from datetime import date
 
-    from app.services.vhint import evidence, generation, grading, predictions, prose, spec
+    from app.services.vhint import analysis, evidence, generation, predictions, prose
 
     said = PAY(f"CTC {AMOUNT} {SENTINEL}")
     router = CapturingRouter(lambda task, messages: "{}")
@@ -620,25 +620,24 @@ async def test_the_vhint_prompts_carry_no_compensation(monkeypatch) -> None:
         f"Data Engineer {said}", "Junior", role_summary=JD_WITH_PAY, leaders_need=(said,),
         about_the_employer=said,
     )
-    unit = evidence.Unit(
-        "e1", f"Python {said}", spec.MUST_HAVE, "Assessment", 82.0, 1.0, "strongest choice",
-        f"The task. {said}", f"The candidate said {said}",
+    asked = (
+        analysis.Asked("Q1", f"Python {said}", f"The task. {said}", f"The candidate said {said}"),
+        analysis.Asked("Q2", f"Python {said}", f"Why? {said}", f"Because {said}", parent="Q1"),
     )
-    skills = [
-        grading.Skill(unit.skill, spec.MUST_HAVE, 1, 82.0),
-        grading.Skill(f"Kafka {said}", spec.MUST_HAVE, 2, None),
-    ]
-    block = grading.requirements(skills, [unit], must_have_failed=False)
-    context = prose.Context(
-        brief=brief,
-        support={unit.skill: prose.Support(resume=(RESUME_WITH_PAY,), projects=({"name": said},))},
-        history=(said,), projects=({"name": said},), names=(unit.skill,),
+    specs = analysis.checklist(
+        [analysis.Skill(f"Python {said}", "must_have"), analysis.Skill(f"Kafka {said}", "must_have")],
+        [{"text": said}], asked,
     )
-    finished = {
-        key: [said] for key in ("aligned", "partial", "gaps", "contradictions")
-    } | {"label": "Job", "grade": "Matching", "confidence": "Limited", "coverage": said,
-         "remarks": said}
-    result = grading.overall("Junior", [block], skills, must_have_failed=False)
+    base = {
+        "job": brief.payload(),
+        "agreed_results": [{"key": "result_1", "text": said}],
+        "resume_study": {"history": [evidence.FromCandidate(said)],
+                         "resume": evidence.FromCandidate(RESUME_WITH_PAY)},
+        "questions": [{"ref": q.ref, "kind": q.kind, "follows": q.parent, "mode": q.mode,
+                       "question": q.question, "answer": evidence.FromCandidate(q.answer)}
+                      for q in asked],
+    }
+    known = {q.ref: q for q in asked}
     # The buy-out limit is money, and the candidate's own words may state pay.
     inputs = {
         "stay_horizon_years": 3, "needed_by_date": "2027-01-31", "max_notice_days": 30,
@@ -668,11 +667,10 @@ async def test_the_vhint_prompts_carry_no_compensation(monkeypatch) -> None:
     assert all(reading.assessed for reading in readings)
     job = SimpleNamespace(title="Data Engineer", jd_markdown=JD_WITH_PAY)
     for call in (
-        lambda: prose.tag(
-            None, brief=brief, units=[unit], outcomes=[{"id": "o1", "text": said}]
+        *(
+            (lambda key=key: generation.write_part(None, base, key, specs[key], known))
+            for key in analysis.PART_KEYS
         ),
-        lambda: prose.parameter(None, block, context=context),
-        lambda: prose.overall(None, context=context, result=result, blocks=[finished], said={}),
         lambda: prose.joining_and_stay(None, title=brief.title, readings=readings, names=()),
         lambda: generation.suggest_outcomes(None, job=job, job_grade="Junior", kpi_text=said),
         lambda: generation.suggest_role_offer(None, job=job, job_grade="Junior"),

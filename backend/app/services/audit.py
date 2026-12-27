@@ -257,6 +257,8 @@ ACTIVITY_ACTIONS: tuple[str, ...] = (
 REPORT_PDF_DOWNLOADED = "prism_report.pdf_downloaded"
 #: The V-HINT Analysis or its Q and A; `metadata.document` says which.
 VHINT_PDF_DOWNLOADED = "vhint_analysis.pdf_downloaded"
+#: Try again on a failed V-HINT Analysis (item 1).
+VHINT_RETRY_ORDERED = "vhint_analysis.retry_ordered"
 ASSESSMENT_TRANSCRIPT_VIEWED = "assessment_transcript.viewed"
 
 #: Actions that record a candidate leaving the process. RBAC 39 and this

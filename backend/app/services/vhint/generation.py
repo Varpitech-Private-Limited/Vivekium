@@ -1,28 +1,27 @@
-"""Siddhi writes the V-HINT Analysis, version 4.0 (design sections 1 and 4).
+"""Agent D writes the V-HINT Analysis, version 5.0: the Version 14 report
+(Final Build Document sections 4, 7, 8 and 13D).
 
 WHAT DECIDES WHAT
 -----------------
-* Grades: code (`vhint.grading`), from Miti's internal points. A model never
-  chooses one (S-01).
-* The prose: the model calls in `vhint.prose`, bounded and checked. A part no
-  evidence reached is written by code and says so; no model is asked to fill
-  it.
-* Joining and stay: decided in code (`vhint.join_stay`), worded by a model
+* The checklist, the floor of honesty, every check on a draft, how grades
+  combine and gate 3: code (`vhint.analysis`, `vhint.grades`).
+* Each sub-parameter's grade word, proof level, source and remark, and the
+  words of the summary page: Agent D (`vhint.prose.analyse`), one call for
+  each part, side by side, and one for the summary page.
+* The header, the meaning of the grades, Conversation notes facts, Expects and
+  offers, and Questions and answers: code (`vhint.sections`), from the records.
+* Joining and staying: decided in code (`vhint.predictions`), worded by a model
   that is never told anything about pay (A-09).
-* The rest (header, briefs, transcript, the frozen proctoring section): code
-  (`vhint.sections`), from the records.
+* Background verification: read live when the report is opened (`reading`).
 
 The job, its settings and the employer are read through one reader,
-`evaluation_cycles.inputs_for`: an application matched in a cycle is reported on
-the locked settings that cycle kept, whatever the job says today.
+`evaluation_cycles.inputs_for`. An application no cycle kept settings for still
+gets its report, from the locked skills contract, stored under version 0.
 
-An application no cycle kept settings for STILL GETS ITS REPORT, from the locked
-skills contract. The report states what it was read from. On settings that are
-not locked it is stored under version 0, and a later lock writes version 1
-beside it.
-
-`suggest_outcomes` and `suggest_role_offer` serve the job set-up screens,
-before the lock.
+A run that cannot release a report raises: `VHintGenerationFailed` when no
+draft met the rules, `ReportNotReleased` when gate 3 refused it. Nothing is
+written then, the run is recorded failed, the report reads "Report failed" and
+the hiring team may press Try again (`api.vhint`, `POST /links/{id}/retry`).
 """
 from __future__ import annotations
 
@@ -44,22 +43,22 @@ from app.models.assessment import (
     CandidateQuestion,
     FunctionalSkillsReport,
     JobCompetency,
-    ReportDimension,
 )
 from app.models.candidate import Candidate, JobCandidateLink, Profile
 from app.models.job import Job
 from app.models.vhint import JoinStayAnswers, VHintAnalysis
 from app.prompts import registry
-from app.services import assessment_contract, compensation_guard, cost_telemetry, evaluation_cycles, rating
+from app.schemas.vhint_report_v14 import REPORT_VERSION
+from app.services import assessment_contract, compensation_guard, cost_telemetry, evaluation_cycles
 from app.services.activity import events as ev
 from app.services.activity.stream import ActivityStream
 from app.services.agent_loop import Defect
 from app.services.miti import interview, paper
-from app.services.projects.skills import project_evidence_for_skills
 from app.services.vhint import (
+    analysis,
     evidence,
     facts,
-    grading,
+    grades,
     join_stay,
     predictions,
     prose,
@@ -67,10 +66,13 @@ from app.services.vhint import (
     spec,
     text_rules,
 )
+from app.services.vhint.analysis import Asked
 from app.services.vhint.prose import VHintGenerationFailed
 from app.services.vhint.text_rules import check_text
 
-__all__ = ["VHintGenerationFailed", "generate", "suggest_outcomes", "suggest_role_offer"]
+__all__ = [
+    "ReportNotReleased", "VHintGenerationFailed", "generate", "suggest_outcomes", "suggest_role_offer",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -79,77 +81,20 @@ ROLE_OFFER_PROMPT = "vhint_role_offer"
 
 _ROLE_SUMMARY_CHARS = 1500
 _EMPLOYER_CHARS = 1200
-#: How many points a parameter lists under aligned, partial and gaps. Every
-#: line is in the report; these are the ones the hiring manager reads first.
-_POINTS = 6
-#: A chart with more spokes than this cannot be read.
-_CHART_POINTS = 8
+_RESUME_CHARS = 6000
+_ANSWER_CHARS = 4000
+
+CODE_READING_NOTE = "Code reading and reasoning was checked. Code writing was not tested."
+
+
+class ReportNotReleased(RuntimeError):
+    """Gate 3 refused the report: an item without its grade and reason, or one
+    that was asked and could not be graded. Nothing was written."""
 
 
 def _redact(text: Any, limit: int | None = None) -> str:
     cleaned = compensation_guard.redact_text(str(text or ""))
     return cleaned[:limit] if limit else cleaned
-
-
-@dataclass(frozen=True)
-class Exchange:
-    id: str
-    question: str
-    answer: str
-    competency: str | None
-    category: str | None
-
-
-async def _exchanges(session: AsyncSession, link_id: uuid.UUID) -> list[Exchange]:
-    """The base question-and-answer pairs of the assessment, in ask order.
-
-    A follow-up reuses its parent's question key and is skipped: it is more
-    evidence for the same question, not a new one.
-    """
-    conversation = (
-        await session.execute(
-            select(AssessmentConversation).where(
-                AssessmentConversation.job_candidate_link_id == link_id
-            )
-        )
-    ).scalars().first()
-    if conversation is None:
-        return []
-    messages = (
-        await session.execute(
-            select(AssessmentMessage)
-            .where(AssessmentMessage.conversation_id == conversation.id)
-            .order_by(AssessmentMessage.ordinal)
-        )
-    ).scalars().all()
-    competencies = {
-        str(question_id): (name, category)
-        for question_id, name, category in (
-            await session.execute(
-                select(CandidateQuestion.id, JobCompetency.name, JobCompetency.category)
-                .join(JobCompetency, JobCompetency.id == CandidateQuestion.competency_id)
-                .where(CandidateQuestion.job_candidate_link_id == link_id)
-            )
-        ).all()
-    }
-    out: list[Exchange] = []
-    seen: set[str] = set()
-    pending: AssessmentMessage | None = None
-    for message in messages:
-        if message.speaker == "agent":
-            pending = message
-            continue
-        if pending is None:
-            continue
-        key = pending.question_key or ""
-        if key and key not in seen:
-            seen.add(key)
-            name, category = competencies.get(key, (None, None))
-            out.append(
-                Exchange(f"q{len(out) + 1}", pending.content, message.content, name, category)
-            )
-        pending = None
-    return out
 
 
 # ── What the report is built from ────────────────────────────────────────────
@@ -165,16 +110,10 @@ class _Source:
     profile: Profile | None
     report: FunctionalSkillsReport
     contract: assessment_contract.AssessmentContract
-    dimensions: tuple[ReportDimension, ...]
-    is_paper: bool
-    is_interview: bool
-    #: Confirmed abuse and injection of an AI interview; nothing for any other.
-    conduct: interview.Conduct
-    units: tuple[evidence.Unit, ...]
-    transcript: dict[str, Any]
-    projects: evidence.Projects
+    conversation: AssessmentConversation
+    asked: tuple[Asked, ...]
     join_stay_answers: dict[str, Any]
-    proctoring: dict[str, Any]
+    events: tuple[tuple[str, int | None, Mapping[str, Any]], ...]
 
     @property
     def job(self) -> Any:
@@ -193,6 +132,28 @@ class _Source:
         if self.settings is not None and self.settings.job_grade:
             return self.settings.job_grade
         return spec.LEVEL_FOR_ASSESSMENT_GRADE[self.contract.grade]
+
+    @property
+    def suggested_level(self) -> str | None:
+        """The level suggested from the duties, when the contract snapshot holds
+        one (section 2)."""
+        return getattr(self.contract, "suggested_level", None)
+
+    @property
+    def code_reading(self) -> bool:
+        """Whether the conversation showed code to read (section 5)."""
+        composition = self.conversation.composition_json or {}
+        return bool(composition.get("code_reading"))
+
+
+async def _messages(session: AsyncSession, conversation_id: uuid.UUID) -> list[Any]:
+    return list((
+        await session.execute(
+            select(AssessmentMessage)
+            .where(AssessmentMessage.conversation_id == conversation_id)
+            .order_by(AssessmentMessage.ordinal)
+        )
+    ).scalars())
 
 
 async def _answers(session: AsyncSession, conversation_id: uuid.UUID) -> dict[str, Any]:
@@ -218,6 +179,29 @@ async def _questions(session: AsyncSession, link_id: uuid.UUID) -> list[Any]:
     )
 
 
+def asked_from(
+    items: Sequence[Mapping[str, Any]], skills: Mapping[int, tuple[str | None, str | None]],
+    modes: Mapping[int, str],
+) -> list[Asked]:
+    """The stored questions as the report numbers them: every main question
+    and every follow-up its own line, in ask order. `skills` is the skill name
+    and bucket a question was prepared for, by its transcript number."""
+    out: list[Asked] = []
+    kinds = {bucket: kind for bucket, _, _, kind in analysis.REQUIREMENT_GROUPS}
+    for item in items:
+        skill, bucket = skills.get(item["number"], (None, None))
+        answer = "" if item.get("answer") == evidence.NO_RESPONSE else str(item.get("answer") or "")
+        ref = f"Q{len(out) + 1}"
+        mode = modes.get(item["number"], "Typed")
+        out.append(Asked(ref, skill, str(item["question"]), answer.strip(), mode,
+                         kinds.get(bucket or "", "Question")))
+        if item.get("extra_question"):
+            extra = "" if item.get("extra_answer") == evidence.NO_RESPONSE else str(item.get("extra_answer") or "")
+            out.append(Asked(f"Q{len(out) + 1}", skill, str(item["extra_question"]), extra.strip(),
+                             mode, "Follow-up", parent=ref))
+    return out
+
+
 async def _load(
     session: AsyncSession, link: JobCandidateLink, report: FunctionalSkillsReport,
     given: evaluation_cycles.ApplicationInputs,
@@ -230,58 +214,27 @@ async def _load(
         )
     ).scalars().one()
     contract = await assessment_contract.load_contract_for_conversation(session, conversation.id)
-    dimensions = tuple(
-        (
-            await session.execute(
-                select(ReportDimension)
-                .where(ReportDimension.report_id == report.id)
-                .order_by(ReportDimension.category, ReportDimension.ordinal)
-            )
-        ).scalars()
-    )
-    conduct = interview.Conduct()
+    skills: dict[Any, tuple[str | None, str | None]] = {s.id: (s.name, s.bucket) for s in contract.skills}
+    by_name = {s.name: s.bucket for s in contract.skills}
+    modes: dict[int, str] = {}
     if interview.is_interview(conversation):
-        questions = interview.issued(
-            conversation, await _questions(session, link.id)
-        )
+        questions = interview.issued(conversation, await _questions(session, link.id))
         answers = await _answers(session, conversation.id)
-        messages = (
-            await session.execute(
-                select(AssessmentMessage)
-                .where(AssessmentMessage.conversation_id == conversation.id)
-                .order_by(AssessmentMessage.ordinal)
-            )
-        ).scalars().all()
-        asked: dict[str, list[str]] = {}
-        names = {s.id: s.name for s in contract.skills}
-        for question in questions:
-            asked.setdefault(names.get(question.competency_id, ""), []).append(question.prompt)
-        units = evidence.earlier_units(dimensions, asked)
-        transcript = sections.interview_transcript(questions, answers, messages)
-        conduct = await interview.conduct(session, conversation.id)
+        transcript = sections.interview_transcript(questions, answers, await _messages(session, conversation.id))
+        numbered = {q.ordinal: skills.get(q.competency_id, (None, None)) for q in questions}
+        for q in questions:
+            said = (getattr(answers.get(str(q.id)), "answer_json", None) or {}).get("input")
+            modes[q.ordinal] = "Voice" if said in ("voice", "mixed") else "Typed"
     elif paper.is_paper(conversation):
-        questions = list(
-            (
-                await session.execute(
-                    select(CandidateQuestion)
-                    .where(CandidateQuestion.job_candidate_link_id == link.id)
-                    .order_by(CandidateQuestion.ordinal)
-                )
-            ).scalars()
-        )
+        questions = await _questions(session, link.id)
         answers = await _answers(session, conversation.id)
-        cases = await evidence.cases(session, link.id)
-        units = evidence.paper_units(
-            questions, answers, {s.id: (s.name, s.bucket) for s in contract.skills}, cases
-        )
-        transcript = sections.paper_transcript(questions, answers, cases)
+        transcript = sections.paper_transcript(questions, answers, await evidence.cases(session, link.id))
+        numbered = {n: skills.get(q.competency_id, (None, None)) for n, q in enumerate(questions, 1)}
     else:
         exchanges = await _exchanges(session, link.id)
-        asked: dict[str, list[str]] = {}
-        for exchange in exchanges:
-            asked.setdefault(exchange.competency or "", []).append(exchange.question)
-        units = evidence.earlier_units(dimensions, asked)
         transcript = sections.earlier_transcript([(e.question, e.answer) for e in exchanges])
+        numbered = {n: (e.competency, by_name.get(e.competency or "")) for n, e in enumerate(exchanges, 1)}
+    items = [item for section in transcript["sections"] for item in section["items"]]
     return _Source(
         link=link,
         given=given,
@@ -289,13 +242,8 @@ async def _load(
         profile=await session.get(Profile, link.profile_id) if link.profile_id else None,
         report=report,
         contract=contract,
-        dimensions=dimensions,
-        is_paper=paper.is_paper(conversation),
-        is_interview=interview.is_interview(conversation),
-        conduct=conduct,
-        units=tuple(units),
-        transcript=transcript,
-        projects=evidence.group_projects(await project_evidence_for_skills(session, link.id)),
+        conversation=conversation,
+        asked=tuple(asked_from(items, numbered, modes)),
         join_stay_answers=(
             await session.execute(
                 select(JoinStayAnswers.answers_json).where(
@@ -303,25 +251,55 @@ async def _load(
                 )
             )
         ).scalar() or {},
-        proctoring=await sections.proctoring(session, link.id),
+        events=tuple(await sections.recorded_events(session, link.id)),
     )
 
 
-def _skills(source: _Source) -> list[grading.Skill]:
-    """Every skill of the locked contract with Miti's recorded reading. A skill
-    the graded report has no line for was never asked about."""
-    scores = {(d.category, d.name): d.score for d in source.dimensions}
-    return [
-        grading.Skill(
-            skill.name, skill.bucket, skill.priority,
-            None if scores.get((skill.bucket, skill.name)) is None
-            else float(scores[(skill.bucket, skill.name)]),
+@dataclass(frozen=True)
+class Exchange:
+    question: str
+    answer: str
+    competency: str | None
+
+
+async def _exchanges(session: AsyncSession, link_id: uuid.UUID) -> list[Exchange]:
+    """The base question-and-answer pairs of an earlier conversation, in ask
+    order. A follow-up reuses its parent's question key and is skipped."""
+    conversation = (
+        await session.execute(
+            select(AssessmentConversation).where(AssessmentConversation.job_candidate_link_id == link_id)
         )
-        for skill in source.contract.skills
-    ]
+    ).scalars().first()
+    if conversation is None:
+        return []
+    competencies = {
+        str(question_id): name
+        for question_id, name in (
+            await session.execute(
+                select(CandidateQuestion.id, JobCompetency.name)
+                .join(JobCompetency, JobCompetency.id == CandidateQuestion.competency_id)
+                .where(CandidateQuestion.job_candidate_link_id == link_id)
+            )
+        ).all()
+    }
+    out: list[Exchange] = []
+    seen: set[str] = set()
+    pending: Any = None
+    for message in await _messages(session, conversation.id):
+        if message.speaker == "agent":
+            pending = message
+            continue
+        if pending is None:
+            continue
+        key = pending.question_key or ""
+        if key and key not in seen:
+            seen.add(key)
+            out.append(Exchange(pending.content, message.content, competencies.get(key)))
+        pending = None
+    return out
 
 
-def _history(profile: Profile | None) -> tuple[str, ...]:
+def _history(profile: Profile | None) -> list[evidence.FromCandidate]:
     """Past roles as the resume states them. No pay."""
     rows = ((profile.parsed_fields_json if profile else None) or {}).get("employment_history") or []
     said = []
@@ -329,131 +307,180 @@ def _history(profile: Profile | None) -> tuple[str, ...]:
         if isinstance(row, Mapping):
             title, company = (evidence.clean(row.get(key), 120) for key in ("title", "company"))
             if title or company:
-                said.append(evidence.FromCandidate(
-                    " at ".join(part for part in (title, company) if part)
-                ))
-    return tuple(said)
-
-
-# ── The parts of one parameter ───────────────────────────────────────────────
-
-
-def _line(
-    line: grading.Line, prose_lines: Mapping[str, Any], *, support: Mapping[str, list],
-    outcome: bool, contradicted: bool,
-) -> dict[str, Any]:
-    if line.assessed:
-        finding = prose_lines[line.id]["finding"].strip()
-    else:
-        finding = sections.NOT_REVIEWED if line.units else sections.NO_EVIDENCE
-    rows = evidence.observed_rows(line.units)
-    for row in support.get(line.name, ()):
-        if contradicted and row["source"] == evidence.SOURCE_RESUME and (
-            line.grade == rating.GRADE_NOT
-        ):
-            row = row | {"status": evidence.STATUS_CONTRADICTORY}
-        rows.append(row)
-    if outcome:
-        rows.insert(0, evidence.row(
-            evidence.SOURCE_EMPLOYER, evidence.STATUS_EMPLOYER,
-            "The hiring team confirmed this as an expected outcome of the role.",
-        ))
-    return {"name": line.name, "grade": line.grade, "finding": finding, "evidence": rows}
-
-
-def _parameter(
-    block: grading.Parameter, written: Mapping[str, Any] | None, *,
-    support: Mapping[str, list], assumptions: Sequence[str], title: str, level: str,
-) -> dict[str, Any]:
-    """The contract's parameter: grades from code, words from the model where
-    there was evidence to write from."""
-    label, purpose = next(
-        (name, why) for key, name, why in spec.REPORT_PARAMETERS if key == block.key
-    )
-    written = written or {}
-    lines, remarks = written.get("lines") or {}, written.get("groups") or {}
-    contradictions = written.get("contradictions") or []
-    contradicted = {entry["line"] for entry in contradictions}
-    by_id = {line.id: line for line in block.lines}
-    points: dict[str, list[str]] = {standing: [] for standing in evidence.STANDINGS}
-    for line in block.lines:
-        if line.assessed:
-            for standing in line.standings:
-                points[standing].append(
-                    f"{line.name}: {lines[line.id]['points'][standing].strip()}"
-                )
-    own_axes = [group for group in block.groups if group.key != spec.OUTCOMES_GROUP]
-    if block.key != spec.JOB_REQUIREMENTS:
-        chart = [(group.label, group.grade) for group in own_axes]
-    elif len(block.lines) > 2:
-        chart = [(line.name, line.grade) for line in block.lines[:_CHART_POINTS]]
-    else:
-        chart = [(group.label, group.grade) for group in block.groups]
-    return {
-        "key": block.key,
-        "label": label,
-        "purpose": purpose,
-        "grade": block.grade,
-        "confidence": block.confidence,
-        "coverage": grading.coverage(block),
-        "chart": [{"label": name, "grade": grade} for name, grade in chart],
-        "groups": [
-            {
-                "key": group.key,
-                "label": group.label,
-                "grade": group.grade,
-                "remarks": remarks[group.key].strip() if group.score is not None
-                else f"Insufficient evidence. Nothing in the assessment could be graded under "
-                     f"{group.label}, so it is open and not held against the candidate.",
-                "lines": [
-                    _line(line, lines, support=support, contradicted=line.id in contradicted,
-                          outcome=group.key == spec.OUTCOMES_GROUP)
-                    for line in group.lines
-                ],
-            }
-            for group in block.groups
-        ],
-        **{key: rows[:_POINTS] for key, rows in points.items()},
-        "contradictions": [
-            f"{by_id[entry['line']].name}: {entry['text'].strip()}" for entry in contradictions
-        ],
-        "assumptions": [*assumptions, *(t.strip() for t in written.get("assumptions") or [])],
-        "remarks": written["remarks"].strip() if written else sections.not_assessed_remarks(
-            block.key, title=title, level=level
-        ),
-        "probes": [p.strip() for p in written["probes"]] if written
-        else list(spec.OPEN_PROBES[block.key]),
-    }
-
-
-def _assumptions(source: _Source) -> list[str]:
-    """What the whole analysis takes as given because nobody recorded it."""
-    said = []
-    if source.settings is None or not source.settings.job_grade:
-        said.append(
-            f"No job level was recorded for this role, so it is read at {source.level} level, "
-            "the level its assessment was set for."
-        )
-    if not source.locked:
-        said.append(
-            "The V-HINT settings of this job were not locked, so no expected outcomes were "
-            "confirmed and none are graded."
-        )
-    elif not source.given.settings_kept:
-        said.append(
-            "The job's inputs were not kept when this candidate was matched, so the job level, "
-            "the outcomes and the joining and stay inputs are the ones the job had on the day "
-            "this analysis was written."
-        )
-    if not source.is_paper and not source.is_interview:
-        said.append(
-            "This assessment was a conversation, so each skill is read from its recorded "
-            "grading and not from single questions."
-        )
+                said.append(evidence.FromCandidate(" at ".join(p for p in (title, company) if p)))
     return said
 
 
-# ── The analysis ─────────────────────────────────────────────────────────────
+# ── Agent D ──────────────────────────────────────────────────────────────────
+
+
+def _brief(source: _Source) -> dict[str, Any]:
+    leadership = source.contract.leadership
+    return prose.Brief(
+        title=source.job.title,
+        level=source.level,
+        role_summary=evidence.clean(source.contract.role_summary, _ROLE_SUMMARY_CHARS),
+        leaders_need=tuple(
+            text for line in (leadership.context.lines if leadership else ())
+            if (text := evidence.clean(line.text))
+        ),
+        about_the_employer=evidence.clean(source.given.about_the_employer, _EMPLOYER_CHARS),
+    ).payload()
+
+
+def base_payload(source: _Source, outcomes: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """What every call of Agent D is told. Candidate text is marked as such,
+    so it is screened and never read as an instruction."""
+    resume = source.profile.resume_text if source.profile is not None else None
+    return {
+        "job": _brief(source),
+        "agreed_results": [{"key": f"result_{n}", "text": o["text"]} for n, o in enumerate(outcomes, 1)],
+        "resume_study": {
+            "history": _history(source.profile),
+            "resume": evidence.FromCandidate(evidence.clean(resume, _RESUME_CHARS)),
+        },
+        "questions": [
+            {"ref": q.ref, "kind": q.kind, "follows": q.parent, "mode": q.mode,
+             "question": q.question,
+             "answer": evidence.FromCandidate(evidence.clean(q.answer, _ANSWER_CHARS)) if q.answer
+             else "No answer was given."}
+            for q in source.asked
+        ],
+    }
+
+
+async def write_part(
+    session: AsyncSession, base: Mapping[str, Any], key: str, specs: Sequence[analysis.Spec],
+    known: Mapping[str, Asked], *, said: Mapping[str, str] | None = None,
+    leave: Sequence[str] = (), deadline: float = prose.PART_DEADLINE,
+) -> analysis.Kept:
+    label, purpose = next((lbl, why) for k, lbl, why in analysis.PARTS if k == key)
+    answers = [q.answer for q in known.values() if q.answer]
+    kept = analysis.Kept(specs=specs, part=key, known=known, answers=answers, said=dict(said or {}))
+    if not specs:
+        return kept
+    payload = {
+        "task": "part",
+        **base,
+        "part": {
+            "key": key, "label": label, "purpose": purpose,
+            "items": [
+                {"key": s.key, "name": s.name, "kind": s.kind, "linked": list(s.linked),
+                 **({"meaning": s.meaning} if s.meaning else {})}
+                for s in specs
+            ],
+        },
+    }
+    if leave:
+        payload["already_written"] = list(leave)
+    await prose.analyse(session, f"vhint_analysis_{key}", payload, kept.take, deadline=deadline)
+    return kept
+
+
+def _block(key: str, kept: analysis.Kept) -> dict[str, Any]:
+    """One part as the report shows it, its grades combined in code."""
+    label, purpose = next((lbl, why) for k, lbl, why in analysis.PARTS if k == key)
+    items = [analysis.settle_item(s, kept.items[s.key], kept.known) for s in kept.specs]
+    missing: tuple[str, ...] = ()
+    if key == analysis.JOB_REQUIREMENTS:
+        groups, result = analysis.requirement_groups(items)
+        grade, missing = result.grade, result.missing
+    else:
+        groups = analysis.area_groups(key, items)
+        grade = grades.part([i["grade"] for i in items])
+    fields = kept.fields
+    after = None
+    if key == analysis.PERFORMANCE_OUTCOMES and items:
+        written = fields.get("after_joining") or {}
+        allowed = grades.after_joining(str(written.get("grade")), grade)
+        graded = allowed != grades.NOT_ENOUGH
+        refs, _ = analysis.cited(written.get("source"), kept.known)
+        after = {
+            "grade": allowed,
+            "proof": written.get("proof") if graded else None,
+            "source": ", ".join(refs) if graded else "",
+            "remark": str(written.get("remark") or "").strip() if graded
+            else analysis.not_graded_line("Performance after joining", "there was not enough to read it from"),
+            "reason": None if graded else "Not enough to read it from",
+        }
+    quote = fields.get("quote")
+    return {
+        "key": key,
+        "label": label,
+        "purpose": purpose,
+        "grade": grade,
+        "groups": groups,
+        "remark": str(fields.get("remark") or "").strip() if kept.specs else analysis.NO_RESULTS,
+        "quote": quote.strip() if isinstance(quote, str) and quote.strip() else None,
+        "note": (analysis.RESULTS_NOTE if items else analysis.NO_RESULTS)
+        if key == analysis.PERFORMANCE_OUTCOMES else None,
+        "items": items,
+        "resume_claims": [
+            {name: str(claim[name]).strip() for name in ("claim", "answers", "result")}
+            for claim in fields.get("resume_claims") or []
+        ] if key == analysis.JOB_REQUIREMENTS else [],
+        "after_joining": after,
+        "questions": [str(q).strip() for q in fields.get("questions") or []],
+        "_missing": missing,
+    }
+
+
+def _missing_note(names: Sequence[str]) -> str | None:
+    if not names:
+        return None
+    listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    if len(names) == 1:
+        return (f"{listed} has no grade, so Job requirements cannot be above High until it is "
+                "asked in the interview.")
+    return (f"{listed} have no grade, so Job requirements reads Not enough information until "
+            "they are asked in the interview.")
+
+
+async def _summary(
+    session: AsyncSession, base: Mapping[str, Any], parts: Sequence[Mapping[str, Any]],
+    notes: Sequence[Mapping[str, str]], offers: Sequence[Mapping[str, str]], said: Mapping[str, str],
+    answers: Sequence[str],
+) -> dict[str, Any]:
+    kept: dict[str, Any] = {}
+
+    def take(draft: Any) -> list[Defect]:
+        defects = analysis.summary_defects(draft, answers=answers, said=said)
+        if not defects:
+            kept.update(draft)
+        return defects
+
+    payload = {
+        "task": "summary",
+        **base,
+        "parts": [
+            {"label": p["label"], "grade": p["grade"], "remark": p["remark"],
+             "items": [{"name": i["name"], "grade": i["grade"], "proof": i["proof"]} for i in p["items"]]}
+            for p in parts
+        ],
+        "conversation_facts": list(notes),
+        "expects_and_offers": list(offers),
+    }
+    await prose.analyse(session, "vhint_analysis_summary", payload, take, deadline=prose.SUMMARY_DEADLINE)
+    return kept
+
+
+def _join_stay(readings: Sequence[predictions.Reading], written: Mapping[str, Any]) -> dict[str, Any]:
+    """The Join and Stay block in the 5.0 shape, from the two readings."""
+    def likely(reading: predictions.Reading) -> dict[str, Any]:
+        block = predictions.block(reading, written.get(reading.key))
+        word = block["likelihood"]
+        return {
+            "label": reading.line,
+            "grade": word if word in grades.GRADES else grades.NOT_ENOUGH,
+            "remark": block["rationale"],
+            "checks": [],
+            "survey": None,
+        }
+
+    join, stay = (likely(r) for r in readings)
+    questions = [q for r in readings for q in predictions.block(r, written.get(r.key))["probes"]]
+    return {"note": join_stay.FOOTNOTE, "join": join, "stay": stay,
+            "questions": list(dict.fromkeys(questions))[: spec.PROBE_MAX]}
 
 
 async def _build(
@@ -462,52 +489,15 @@ async def _build(
     """The finished content and the prompts it used. `activity` hears each
     milestone as it is reached; the writing is the same without it."""
     reached = activity.emit if activity is not None else (lambda kind: None)
-    reached(ev.REQUIREMENTS_IDENTIFIED)
     settings, level, title = source.settings, source.level, source.job.title
     today = datetime.now(timezone.utc).date()
     outcomes = [dict(o) for o in settings.outcomes_json] if source.locked else []
-    skills = _skills(source)
-    must_have_failed = bool(source.report.must_have_failed)
-    resume = source.profile.resume_text if source.profile is not None else None
-    resume_rows = {s.name: evidence.resume_rows(resume, s.name) for s in skills}
-    support_rows = {
-        s.name: [
-            *resume_rows[s.name], *evidence.project_rows(source.projects.of(s.name), s.name)
-        ]
-        for s in skills
-    }
-    leadership = source.contract.leadership
-    context = prose.Context(
-        brief=prose.Brief(
-            title=title,
-            level=level,
-            role_summary=evidence.clean(source.contract.role_summary, _ROLE_SUMMARY_CHARS),
-            leaders_need=tuple(
-                text for line in (leadership.context.lines if leadership else ())
-                if (text := evidence.clean(line.text))
-            ),
-            about_the_employer=evidence.clean(source.given.about_the_employer, _EMPLOYER_CHARS),
-        ),
-        support={
-            s.name: prose.Support(
-                resume=tuple(evidence.FromCandidate(row["text"]) for row in resume_rows[s.name]),
-                projects=tuple(p.for_writer() for p in source.projects.of(s.name)),
-            )
-            for s in skills
-        },
-        history=_history(source.profile),
-        projects=tuple(source.projects.for_writer()),
-        # The longest first: "Project 10" is taken out before "Project 1".
-        names=(title, *(s.name for s in skills), *(o["text"] for o in outcomes),
-               *sorted(source.projects.ids, key=len, reverse=True)),
-    )
+    skills = [analysis.Skill(s.name, s.bucket) for s in source.contract.skills]
+    specs = analysis.checklist(skills, outcomes, source.asked)
+    known = {q.ref: q for q in source.asked}
+    answers = [q.answer for q in source.asked if q.answer]
+    reached(ev.REQUIREMENTS_IDENTIFIED)
 
-    reached(ev.SKILLS_COMPARED)
-    tags = await prose.tag(session, brief=context.brief, units=source.units, outcomes=outcomes)
-    blocks = [
-        grading.requirements(skills, source.units, must_have_failed=must_have_failed),
-        *(grading.aligned(key, source.units, tags, skills, outcomes) for key in spec.AXES),
-    ]
     compared = facts.compute(
         application=source.link.validation_json,
         profile=source.candidate.profile_form_json if source.candidate else None,
@@ -519,76 +509,86 @@ async def _build(
     )
     inputs = settings.join_stay_json if source.locked else None
     readings = (
-        predictions.joining(
-            source.join_stay_answers, inputs,
-            pay_fit=compared["expected_pay"]["vs_requirement"], today=today,
-        ),
+        predictions.joining(source.join_stay_answers, inputs,
+                            pay_fit=compared["expected_pay"]["vs_requirement"], today=today),
         predictions.stay(source.join_stay_answers, inputs),
     )
-    assessed = [block for block in blocks if block.assessed]
+    base = base_payload(source, outcomes)
+    names = (title, *(s.name for s in skills), *(o["text"] for o in outcomes))
+    reached(ev.SKILLS_COMPARED)
+    written_js, *kepts = await prose.together(
+        prose.joining_and_stay(session, title=title, readings=readings, names=names),
+        *(write_part(session, base, key, specs[key], known) for key in analysis.PART_KEYS),
+    )
+    # Written side by side, so none knew what the others say: a part that
+    # repeats an earlier one is written once more with that text to stay off.
+    said: dict[str, str] = {}
+    for index, kept in enumerate(kepts):
+        clashes = text_rules.said_twice(kept.texts(), said)
+        if clashes:
+            logger.info("vhint.part_rewritten key=%s clashes=%d", kept.part, len(clashes))
+            kepts[index] = kept = await write_part(
+                session, base, kept.part, kept.specs, known, said=said,
+                leave=tuple(dict.fromkeys(kept.texts()[d.location] for d in clashes
+                                          if d.location in kept.texts())),
+                deadline=prose.REWRITE_DEADLINE,
+            )
+        said |= kept.texts()
+    parts = [_block(key, kept) for key, kept in zip(analysis.PART_KEYS, kepts)]
     reached(ev.GAPS_IDENTIFIED)
-    predicted, *texts = await prose.together(
-        prose.joining_and_stay(
-            session, title=title, readings=readings, names=context.names
-        ),
-        *(prose.parameter(session, block, context=context) for block in assessed),
-    )
-    said = {
-        f"{key}.{name}": text for key, reading in predicted.items()
-        for name, text in (reading | dict(enumerate(reading["probes"]))).items()
-        if isinstance(text, str)
-    }
+
+    job_line = sections.job(source.job, source.given.employer, settings, level, source.suggested_level)
+    offers = sections.expects_offers(compared, job_line)
+    started, finished = source.conversation.started_at, source.conversation.completed_at
+    minutes = round((finished - started).total_seconds() / 60) if started and finished else None
+    notes = sections.notes(source.events, [q.mode for q in source.asked if q.parent is None], minutes)
+    summary = await _summary(session, base, parts, notes, offers, said, answers)
+
     reached(ev.RECOMMENDATIONS_GENERATED)
-    written, said = await prose.settle(
-        session, list(zip(assessed, texts)), context=context, said=said
-    )
-    parameters = [
-        _parameter(
-            block, written.get(block.key),
-            support=support_rows if block.key == spec.JOB_REQUIREMENTS else {},
-            assumptions=_assumptions(source) if index == 0 else (),
-            title=title, level=level,
-        )
-        for index, block in enumerate(blocks)
-    ]
-    result = grading.overall(
-        level, blocks, skills, must_have_failed=must_have_failed, conduct=source.conduct
-    )
-    opening = await prose.overall(
-        session, context=context, result=result, blocks=parameters, said=said
-    ) if assessed else {
-        "narrative": sections.OVERALL_NOT_ASSESSED, "strengths": [], "gaps": [],
-        "focus": [spec.OPEN_PROBES[spec.JOB_REQUIREMENTS][0]],
-    }
-    used = [prose.TAG_PROMPT] if source.units else []
-    used += [prose.WRITE_PROMPT, prose.OVERALL_PROMPT] if assessed else []
-    used += [prose.JOIN_STAY_PROMPT] if predicted else []
-    return {
-        "report_version": spec.REPORT_VERSION,
-        "from_earlier_assessment": not source.is_paper and not source.is_interview,
+    blocked = analysis.gate_three(parts)
+    if blocked:
+        raise ReportNotReleased("; ".join(blocked[:10]))
+    requirements = parts[0]
+    overall = grades.overall([p["grade"] for p in parts], requirements["grade"])
+    missing = requirements.pop("_missing")
+    for part in parts:
+        part.pop("_missing", None)
+        for item in part["items"]:
+            item.pop("_asked", None)
+    content = {
+        "report_version": REPORT_VERSION,
+        "earlier_format": False,
         "header": sections.header(source.link, today=today),
-        "candidate": sections.candidate_brief(source.candidate, source.link),
-        "job": sections.job_brief(source.job, source.given.employer, settings, level),
-        "scale": [dict(row) for row in sections.SCALE],
-        "overall": {
-            "grade": result.grade,
-            "recommendation": result.recommendation,
-            "narrative": opening["narrative"].strip(),
-            "confidence": result.confidence,
-            "radar": [
-                {"key": p["key"], "label": p["label"], "grade": p["grade"]} for p in parameters
-            ],
-            **{key: [t["text"].strip() for t in opening[key]] for key in ("strengths", "gaps")},
-            "focus": [t.strip() for t in opening["focus"]],
-            "must_have_note": result.must_have_note,
-            "conduct_note": result.conduct_note,
+        "candidate": sections.candidate(source.candidate, title=title, level=level),
+        "job": job_line,
+        "scale": sections.scale(),
+        "summary": {
+            "overall": overall,
+            "parts": [{"key": p["key"], "label": p["label"], "grade": p["grade"]} for p in parts],
+            "remark": summary["remark"].strip(),
+            "strengths": [str(t).strip() for t in summary["strengths"]],
+            "confirm": [str(t).strip() for t in summary["confirm"]],
+            "missing_note": _missing_note(missing),
+            "coverage_note": CODE_READING_NOTE if source.code_reading else None,
         },
-        "parameters": parameters,
-        **{r.key: predictions.block(r, predicted.get(r.key)) for r in readings},
-        "proctoring": source.proctoring,
-        "background": dict(sections.BACKGROUND),
-        "transcript": source.transcript,
-    }, used
+        "parts": parts,
+        "join_stay": _join_stay(readings, written_js),
+        "expects_offers": offers,
+        "first_90_days": [
+            {name: str(row[name]).strip() for name in ("period", "support", "agree")}
+            for row in summary["first_90_days"]
+        ],
+        # Read live when the report is opened (`reading.background_section`).
+        "background": {"status": "", "employers": [], "remark": "", "note": ""},
+        "conversation_notes": {
+            "note": sections.NOTES_NOTE, "facts": notes,
+            "remark": summary["conversation_remark"].strip(), "identity": sections.IDENTITY,
+        },
+        "clarity": {"grade": summary["clarity"]["grade"], "remark": summary["clarity"]["remark"].strip()},
+        "questions_answers": {"note": sections.QA_NOTE, "items": sections.answers(source.asked)},
+    }
+    used = [prose.ANALYSIS_PROMPT] + ([prose.JOIN_STAY_PROMPT] if written_js else [])
+    return content, used
 
 
 async def generate(
@@ -596,8 +596,8 @@ async def generate(
 ) -> VHintAnalysis | None:
     """Write the V-HINT Analysis for one application, or return None when it
     has no graded report yet. One already written for the current settings
-    version is returned as it stands. Raises `VHintGenerationFailed` when no
-    draft met the rules; nothing is written then."""
+    version is returned as it stands. Raises `VHintGenerationFailed` or
+    `ReportNotReleased` when no report may be released; nothing is written."""
     link = await session.get(JobCandidateLink, link_id)
     if link is None:
         return None
@@ -625,21 +625,20 @@ async def generate(
         activity.emit(ev.DOCUMENT_PARSED)
     async with cost_telemetry.record_for(session, tenant_id=link.tenant_id, job_id=link.job_id, link_id=link.id):
         content, prompts = await _build(session, source, activity)
-    content = text_rules.plain_facts(content)
     text_rules.assert_writable(content)
     row = VHintAnalysis(
         tenant_id=link.tenant_id,
         job_id=link.job_id,
         job_candidate_link_id=link.id,
         source_report_id=report.id,
-        report_version=spec.REPORT_VERSION,
+        report_version=REPORT_VERSION,
         settings_version=version,
-        overall_phrase=content["overall"]["grade"],
-        recommendation=content["overall"]["recommendation"],
+        overall_phrase=content["summary"]["overall"],
+        recommendation=spec.NO_RECOMMENDATION,
         content_json=content,
-        project_ids_json=dict(source.projects.ids) or None,
-        model_id=llm_providers.model_for(prose.TASK_TYPE) if prompts else None,
-        prompt_version=";".join(registry.load(name).label for name in prompts) or None,
+        project_ids_json=None,
+        model_id=llm_providers.model_for(prose.TASK_TYPE),
+        prompt_version=";".join(registry.load(name).label for name in prompts),
     )
     if activity is not None:
         activity.emit(ev.RESULTS_RECORDED)

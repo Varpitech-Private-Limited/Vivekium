@@ -1,10 +1,14 @@
-"""The V-HINT text rules, checked on write (V-05, V-14, W-94, CLAUDE.md rules 1 and 7).
+"""The V-HINT text rules, checked on write (Final Build Document section 8,
+CLAUDE.md rules 1 and 7).
 
 `check_text` reads one drafted text and returns every general rule it breaks,
-phrased as an instruction the next attempt can act on. `check_prose` adds the
-rules of the report's own prose: no figures at all, no reference to a question
-by its place or to an option by its letter, a minimum counted in real words,
-and no grade word other than the one code gave.
+phrased as an instruction the next attempt can act on. `check_words` and
+`check_remark` add the rules of the 5.0 report: the length counted here (a
+remark at least 75 and at most about 120 words), no word of section 8 and none
+about a camera or a face, no question named by its place inside prose, and
+every quotation copied exactly from a stored answer. `said_twice` finds a
+sentence or paragraph written twice. `check_prose` and `check_section_words`
+serve the joining and stay wording.
 
 `assert_writable` is the last check before the INSERT: the finished content
 again, raising on any hit, so no path writes an analysis that breaks them.
@@ -57,16 +61,13 @@ _FIGURE = re.compile(r"(?<![A-Za-z0-9])\d")
 _GRADE_PHRASE = re.compile(
     "|".join(re.escape(word) for word in (*rating.GRADES, spec.NOT_ASSESSED) if " " in word)
 )
-_NONE_OF = r"\b(?:no|nothing|none|(?:not|never)\s+\w+\s+any)\b[^.!?;,]{0,40}\b"
-_NO_STRENGTH = re.compile(rf"{_NONE_OF}strengths?\b", re.IGNORECASE)
-_NO_GAP = re.compile(rf"{_NONE_OF}(?:gaps?|weakness(?:es)?)\b", re.IGNORECASE)
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 #: Sentences shorter than this may honestly recur ("Ask for an example.").
 _REPEAT_MIN_WORDS = 6
 #: Two passages that share this many first words read as one form filled in twice.
 _OPENING_WORDS = 4
 #: The texts that open a passage of the report.
-_OPENS = re.compile(r"(?:^|\.)(?:remarks|narrative|rationale|groups\.\w+)$")
+_OPENS = re.compile(r"(?:^|\.)(?:remarks?|narrative|rationale|groups\.\w+)$")
 
 
 class VHintTextError(ValueError):
@@ -172,21 +173,6 @@ def check_prose(
     return found
 
 
-def check_denial(
-    text: Any, *, location: str, strengths: bool, gaps: bool
-) -> list[Defect]:
-    """A passage may not say there is no strength, or no gap, beside evidence
-    that is listed as one."""
-    return [
-        Defect("denial", location,
-               f"{location} says there is no {word}, and the evidence it covers lists one; name it")
-        for word, listed, pattern in (
-            ("strength", strengths, _NO_STRENGTH), ("gap", gaps, _NO_GAP)
-        )
-        if listed and pattern.search(str(text or ""))
-    ]
-
-
 def check_probes(probes: Any, *, location: str, names: Collection[str] = ()) -> list[Defect]:
     if not isinstance(probes, list):
         return [Defect("missing", location, f"return {location} as a list of questions")]
@@ -281,23 +267,173 @@ def repeated(texts: Mapping[str, str], said: Mapping[str, str] | None = None) ->
     return found
 
 
-# ── The finished report ──────────────────────────────────────────────────────
 
-#: Where a figure is a fact and not a judgement: the transcript (what was asked
-#: and answered, but never the grader's reason, which is a judgement), who the
-#: candidate is, what the job asks, past employment, the joining and stay
-#: readings, and the times of the session. Every other text in the report goes
-#: through the reader rules.
-_FACTS = re.compile(
-    r"^(?:header|candidate|job|background|proctoring)\."
-    r"|^transcript\.(?!.*\.reason$)"
-    r"|^(?:joining|stay)\.(?:signals|unknowns)\b"
-    # The employer's own words for a skill or an outcome, and the lines that
-    # quote them. What a model wrote in those lines was checked as a finding.
-    r"|\.(?:name|label|coverage|must_have_note|conduct_note)$"
-    r"|^parameters\[\d+\]\.(?:aligned|partial|gaps|contradictions)\["
+
+# ── Version 5.0, the Version 14 report (Final Build Document section 8) ──────
+
+#: "At least 75 words", "below about 120": counted here, never left to a model.
+REMARK_MIN_WORDS = 75
+REMARK_MAX_WORDS = 125
+QUESTION_MAX_WORDS = 35
+LINE_MAX_WORDS = 40
+
+#: Section 8: never in a grade, heading or remark. Item 6 and section 8:
+#: nothing about a camera, a face, a photo, emotion, voice or body language
+#: reading, a personality label or culture fit. And never an agent's or a
+#: model's name, the instructions or a cost (section 8, "Display").
+_SECTION_8 = re.compile(
+    r"\b(?:scor(?:e|es|ed|ing)|index|predictions?|predict(?:s|ed)?|percentage\s+match"
+    r"|proctor(?:ing|ed)?|integrity|select(?:s|ed|ion)?|reject(?:s|ed|ion)?"
+    r"|hir(?:e|es|ed)|do\s+not\s+hire|proceed(?:s|ed)?|do\s+not\s+proceed"
+    r"|cameras?|webcams?|facial|face\s+(?:detection|absent|presence|visible)|photos?|photographs?"
+    r"|emotions?|emotional\s+state|body\s+language|personality|culture\s+fit"
+    r"|siddhi|miti|yukti|gpt|openai|anthropic|claude|bedrock|language\s+model)\b",
+    re.IGNORECASE,
 )
-_ITEM_NUMBER = re.compile(r"^transcript\.sections\[\d+\]\.items\[\d+\]\.number$")
+#: A quotation in a remark: what a reader takes for the candidate's words.
+_QUOTED = re.compile(r"[\u201c\"]([^\u201d\"]{3,})[\u201d\"]")
+#: Section 3: Performance after joining mentions no period and promises nothing.
+_PERIOD = re.compile(
+    r"\b(?:\d+|one|two|three|four|five|six|twelve|first|a|an)\s+(?:years?|months?|weeks?|days?|quarters?)\b"
+    r"|\b(?:within|in)\s+(?:a|the\s+first)\s+(?:year|month|quarter)\b|\bannual(?:ly)?\b",
+    re.IGNORECASE,
+)
+_PROMISE = re.compile(r"\b(?:will\s+(?:certainly|definitely|surely)|guarantee[sd]?|promise[sd]?|assured?)\b",
+                      re.IGNORECASE)
+
+
+def said_twice(texts: Mapping[str, str], said: Mapping[str, str] | None = None) -> list[Defect]:
+    """A sentence or paragraph written twice. Two remarks that merely open
+    alike are not refused here: "She has" opens many honest remarks."""
+    return [defect for defect in repeated(texts, said) if defect.type == "repeated"]
+
+
+def report_word(text: str | None) -> str | None:
+    """The first word of section 8 (or item 6, or an internal name) in `text`."""
+    found = _SECTION_8.search(text or "")
+    return found.group(0) if found else None
+
+
+def _norm(text: str) -> str:
+    return " ".join(text.replace("\u2019", "'").split()).casefold()
+
+
+def unquoted(text: str | None, answers: Iterable[str]) -> list[str]:
+    """Quotations in `text` that are not, word for word, in a stored answer."""
+    stored = [_norm(answer) for answer in answers if answer]
+    return [
+        quote for quote in _QUOTED.findall(text or "")
+        if not any(_norm(quote).strip(" .,;:!?") in answer for answer in stored)
+    ]
+
+
+def check_words(
+    text: Any, *, location: str, minimum: int = 1, limit: int = REMARK_MAX_WORDS,
+    answers: Iterable[str] = (),
+) -> list[Defect]:
+    """One text of a version 5.0 report: its length counted here, no em dash,
+    no score, no word of section 8, no question named by its place inside the
+    prose, and every quotation copied exactly from a stored answer."""
+    found = check_text(text, location=location, limit=limit)
+    if not isinstance(text, str) or not text.strip():
+        return found
+    count = real_words(text)
+    if count < minimum:
+        found.append(Defect(
+            "too_short", location,
+            f"rewrite {location} in at least {minimum} words; the previous attempt was {count}. "
+            "Add substance from the answers, never repetition or filler",
+        ))
+    word = report_word(text)
+    if word:
+        found.append(Defect("banned_word", location, f"remove the word {word!r} from {location}"))
+    if _POSITION.search(text) or _TALLY.search(text):
+        found.append(Defect(
+            "position", location,
+            f"name the evidence in {location} by what was said, not by a question's number; "
+            "references belong in source",
+        ))
+    for quote in unquoted(text, answers):
+        found.append(Defect(
+            "quote", location,
+            f"the quotation {quote!r} in {location} is not word for word in any stored answer; "
+            "copy it exactly or do not quote",
+        ))
+    return found
+
+
+def check_remark(text: Any, *, location: str, answers: Iterable[str] = ()) -> list[Defect]:
+    return check_words(
+        text, location=location, minimum=REMARK_MIN_WORDS, limit=REMARK_MAX_WORDS, answers=answers
+    )
+
+
+def check_after_joining(text: Any, *, location: str, answers: Iterable[str] = ()) -> list[Defect]:
+    """A remark that names no period and promises nothing (section 3)."""
+    found = check_remark(text, location=location, answers=answers)
+    if isinstance(text, str) and _PERIOD.search(text):
+        found.append(Defect("period", location, f"mention no period of time in {location}"))
+    if isinstance(text, str) and _PROMISE.search(text):
+        found.append(Defect("promise", location, f"promise nothing in {location}"))
+    return found
+
+
+def check_questions(value: Any, *, location: str) -> list[Defect]:
+    """Three to five questions, each short and plain."""
+    if not isinstance(value, list):
+        return [Defect("missing", location, f"return {location} as a list of three to five questions")]
+    found = []
+    if not spec.PROBE_MIN <= len(value) <= spec.PROBE_MAX:
+        found.append(Defect(
+            "count", location,
+            f"return {spec.PROBE_MIN} to {spec.PROBE_MAX} questions in {location}; there were {len(value)}",
+        ))
+    for index, text in enumerate(value):
+        found += check_words(text, location=f"{location}[{index}]", limit=QUESTION_MAX_WORDS)
+    return found
+
+
+# ── The finished version 5.0 report ──────────────────────────────────────────
+
+#: The paths whose text is a recorded fact (the candidate's words, the job's
+#: own terms, employer replies, the conversation's facts): read for the em
+#: dash and for a number field only.
+_FACTS_V5 = re.compile(
+    r"^(?:header|candidate|job|scale|background\.employers|conversation_notes\.facts"
+    r"|questions_answers|expects_offers)\b"
+    r"|\.(?:name|label|key|group|kind|source|reason|reached|proof|grade|claim|answers|result|quote)$"
+)
+
+
+def report_problems(content: Mapping[str, Any]) -> list[str]:
+    """Every rule the finished version 5.0 report breaks, by path: no number
+    field, no em dash, no word of section 8 outside the recorded facts, remarks
+    of at least the minimum, and no paragraph or sentence said twice."""
+    problems = []
+    for path, value in _leaves(content):
+        if isinstance(value, bool) or value is None:
+            continue
+        if isinstance(value, (int, float)):
+            problems.append(f"{path}: a number reached the report")
+        elif not isinstance(value, str):
+            problems.append(f"{path}: {type(value).__name__} is not a word")
+        elif EM_DASH in value:
+            problems.append(f"{path}: an em dash")
+        elif not _FACTS_V5.search(path) and report_word(value):
+            problems.append(f"{path}: the word {report_word(value)!r}")
+        elif not _FACTS_V5.search(path) and numbers.scan_text(value):
+            problems.append(f"{path}: states a score")
+    texts = {path: value for path, value in _leaves(content)
+             if isinstance(value, str) and re.search(r"(?:^|\.)remark$", path)}
+    problems += [f"{d.location}: {d.type}" for d in said_twice(texts)]
+    return problems
+
+
+def assert_writable(content: Mapping[str, Any]) -> None:
+    """Refuse to write a V-HINT Analysis that breaks a rule."""
+    problems = report_problems(content)
+    if problems:
+        raise VHintTextError("; ".join(problems[:10]))
 
 
 def _leaves(value: Any, path: str = "") -> Iterable[tuple[str, Any]]:
@@ -309,59 +445,3 @@ def _leaves(value: Any, path: str = "") -> Iterable[tuple[str, Any]]:
             yield from _leaves(child, f"{path}[{index}]")
     else:
         yield path, value
-
-
-def plain_facts(value: Any, path: str = "") -> Any:
-    """`value` with the em dash of a recorded fact (a job title, a skill name,
-    a question) written as a hyphen. A judgement is left alone, so one that
-    carries the dash is still refused below."""
-    if isinstance(value, Mapping):
-        return {k: plain_facts(v, f"{path}.{k}" if path else str(k)) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [plain_facts(v, f"{path}[{i}]") for i, v in enumerate(value)]
-    if isinstance(value, str) and _FACTS.search(path):
-        return value.replace(EM_DASH, "-")
-    return value
-
-
-def report_defects(content: Mapping[str, Any]) -> list[str]:
-    """Every rule the finished report breaks, by path."""
-    problems = []
-    for path, value in _leaves(content):
-        if isinstance(value, bool) or value is None:
-            continue
-        if isinstance(value, (int, float)):
-            if not _ITEM_NUMBER.match(path):
-                problems.append(f"{path}: a number reached the report")
-        elif not isinstance(value, str):
-            problems.append(f"{path}: {type(value).__name__} is not a word")
-        elif EM_DASH in value:
-            problems.append(f"{path}: an em dash")
-        elif not _FACTS.search(path) and breaks_reader_rules(value):
-            problems.append(f"{path}: states a score or names a question or an option")
-    if [p["key"] for p in content["parameters"]] != [k for k, *_ in spec.REPORT_PARAMETERS]:
-        problems.append("parameters: the four parameters, in order")
-    texts = {"overall.narrative": content["overall"]["narrative"]}
-    for block in content["parameters"]:
-        problems += [f"{d.location}: {d.type}" for d in check_denial(
-            block["remarks"], location=f"parameters.{block['key']}.remarks",
-            strengths=bool(block["aligned"]), gaps=bool(block["partial"] or block["gaps"]),
-        )]
-        texts[f"parameters.{block['key']}.remarks"] = block["remarks"]
-        if not spec.PROBE_MIN <= len(block["probes"]) <= spec.PROBE_MAX:
-            problems.append(f"parameters.{block['key']}.probes: three to five questions")
-    for key in ("joining", "stay"):
-        texts[f"{key}.rationale"] = content[key]["rationale"]
-    problems += [f"{d.location}: {d.type}" for d in repeated(texts)]
-    problems += [
-        f"{path}: fewer than {spec.REMARKS_MIN_WORDS} words"
-        for path, text in texts.items() if real_words(text) < spec.REMARKS_MIN_WORDS
-    ]
-    return problems
-
-
-def assert_writable(content: Mapping[str, Any]) -> None:
-    """Refuse to write a V-HINT Analysis that breaks a rule."""
-    problems = report_defects(content)
-    if problems:
-        raise VHintTextError("; ".join(problems[:10]))

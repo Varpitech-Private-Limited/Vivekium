@@ -32,7 +32,6 @@ from app.services.miti.grades import (
     ANSWER_UNANSWERED,
     SkillGrade,
 )
-from app.services.vhint import grading as vhint_grading
 from app.services.vhint import pdf, sections
 from app.services.yukti import ranking
 from tests import miti_fixtures as mf
@@ -276,24 +275,6 @@ def test_the_ranking_follows_the_lowered_grade() -> None:
     assert ranking.grade_word(keys[1]) == rating.GRADE_MATCHING
 
 
-def _parameter(key: str, score: float) -> vhint_grading.Parameter:
-    return vhint_grading.Parameter(key, score, rating.grade_for_percent(score), "Strong evidence", ())
-
-
-@pytest.mark.parametrize("count,word", [(0, "Highly Matching"), (1, "Matching"), (2, "Partly Matching"), (3, "Partly Matching")])
-def test_the_vhint_word_agrees_with_miti(count: int, word: str) -> None:
-    from app.services.vhint import spec
-
-    blocks = [_parameter(key, 95.0) for key, *_ in spec.REPORT_PARAMETERS]
-    result = vhint_grading.overall(
-        "Junior", blocks, [], must_have_failed=False, conduct=interview.Conduct({"injection": count}),
-    )
-    assert result.grade == word
-    assert (result.conduct_note is None) == (count == 0)
-    miti = aggregation.aggregate((), skill_grades=[_skill_grade(95)], conduct_steps=min(count, 2))
-    assert miti.overall_grade == result.grade
-
-
 # ── 3. models read neutralised text only ─────────────────────────────────────
 
 
@@ -505,19 +486,6 @@ async def test_a_reason_that_states_a_score_in_words_is_sent_back(reason: str) -
 def test_a_reason_may_name_the_grade_code_gave() -> None:
     said = items.parse_reason('{"score": 82, "reason": "A Matching answer: it names no one else and one risk."}')
     assert said == "A Matching answer: it names no one else and one risk."
-
-
-def test_the_report_refuses_a_transcript_reason_that_states_a_score() -> None:
-    from app.services.vhint import text_rules
-
-    block = _transcript()
-    block["sections"][0]["items"][0]["reason"] = "It reads as eighty out of a hundred."
-    payload = fixture.payload()
-    payload["transcript"] = block
-    assert any(p.startswith("transcript.sections[0].items[0].reason") for p in text_rules.report_defects(payload))
-    block["sections"][0]["items"][0]["answer"] = "I scored eighty out of a hundred in the audit."
-    block["sections"][0]["items"][0]["reason"] = "It names the trade-off."
-    assert not [p for p in text_rules.report_defects(payload) if p.startswith("transcript.")]
 
 
 async def test_a_held_answer_is_never_read_by_a_model_and_takes_the_lowest_grade() -> None:
