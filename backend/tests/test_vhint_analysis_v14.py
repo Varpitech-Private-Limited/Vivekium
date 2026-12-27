@@ -346,3 +346,44 @@ def test_coverage_gate_three_agrees_with_the_report_rows():
     assert coverage.coverage_complete_for_report(ledger, rows) == []
     rows[f"skill:{must.id}"] = {"grade": "High", "proof_level": "Shown", "source": "Q1", "remark": REMARK}
     assert coverage.coverage_complete_for_report(ledger, rows)  # never asked can never be graded
+
+
+def test_every_follow_up_of_a_question_is_read_in_order():
+    """Coverage allows two follow-ups: both reach Questions and answers, and
+    Agent D reads each neutralised from the stored answer, never a held one."""
+    import uuid
+    from types import SimpleNamespace
+
+    from app.services.vhint import generation, sections
+
+    question = SimpleNamespace(id=uuid.uuid4(), ordinal=1, prompt="How did you choose dealers?")
+    key = str(question.id)
+
+    def said(speaker, content):
+        return SimpleNamespace(question_key=key, speaker=speaker, content=content)
+
+    messages = [
+        said("agent", "How did you choose dealers?"), said("candidate", "I met every shopkeeper."),
+        said("agent", "What result did you see?"), said("candidate", "Nine dealers in a year."),
+        said("agent", "What did you do yourself?"), said("candidate", "I appointed each one."),
+    ]
+    record = SimpleNamespace(answer_json={
+        "main": "I met every shopkeeper.", "extra": "Nine dealers in a year.\n\nI appointed each one.",
+        "extra_turns": 2, "input": "typed",
+    }, ai_evaluation_json={"grade_word": "Matching", "reason": "Clear."})
+    transcript = sections.interview_transcript([question], {key: record}, messages)
+    (item,) = transcript["sections"][0]["items"]
+    assert [f["question"] for f in item["follow_ups"]] == ["What result did you see?", "What did you do yourself?"]
+    main, extra = generation.interview.answer_text(record)
+    asked = generation.asked_from([item], {}, {}, {1: (main, extra, False)})
+    assert [(q.ref, q.kind, q.parent) for q in asked] == [
+        ("Q1", "Question", None), ("Q2", "Follow-up", "Q1"), ("Q3", "Follow-up", "Q1"),
+    ]
+    assert [q.answer for q in asked] == ["I met every shopkeeper.", "Nine dealers in a year.", "I appointed each one."]
+    assert [generation._for_model(q) for q in asked][1:] == ["Nine dealers in a year.", "I appointed each one."]
+    assert [a["ref"] for a in sections.answers(asked)] == ["Q1", "Q2", "Q3"]
+    # Held: the words are shown in the transcript only, and never sent.
+    held = generation.asked_from([item], {}, {}, {1: ("[content removed]", "[content removed]", True)})
+    assert {generation._for_model(q) for q in held} == {generation.HELD_ANSWER}
+    # An answer with its own blank line cannot be split one per follow-up: none is lost.
+    assert generation.split_extras("a\n\nb\n\nc", 2) == ["a\n\nb\n\nc"] * 2
