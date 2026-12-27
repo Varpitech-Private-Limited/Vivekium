@@ -9,6 +9,7 @@ import json
 
 import pytest
 
+from app.models.enums import Role
 from app.services import llm_router
 from app.services.vhint import job_settings
 from app.workers import tasks
@@ -25,8 +26,12 @@ SAVED_SKILLS = [
 
 @pytest.fixture
 async def world():
-    w = await fx.seed(skills=SAVED_SKILLS, saved=True, lifecycle_state="FINALIZED")
+    w = await fx.seed(
+        skills=SAVED_SKILLS, saved=True, lifecycle_state="FINALIZED",
+        extra_users=[("hm", "hiring_manager")],
+    )
     await http.demo(w)
+    await http.assign(w, "hm", "hiring_manager")
     yield w
     await http.drop(w)
 
@@ -55,14 +60,19 @@ async def test_publish_waits_for_five_confirmed_results_and_drops_the_pasted_tex
         )
         short = await api.http.put(_settings(w), json={"results_confirmed": True})
         six = await api.http.put(_settings(w), json={"outcomes": OUTCOMES + OUTCOMES[:1]})
+        stored = (await _row(w))["inputs_json"]["pasted_results"]
         confirmed = await api.http.put(
             _settings(w), json={"outcomes": OUTCOMES, "results_confirmed": True}
         )
         setup = (await api.http.get(http.SETUP.format(job=w.job))).json()
         published = await api.http.post(f"{http.JOBS}/{w.job}/publish")
+        late = await api.http.put(_settings(w), json={"pasted_results": sheet})
     assert refused.status_code == 409
     assert "confirm the five agreed results" in refused.json()["detail"]
     assert saved.status_code == 200 and saved.json()["pasted_results_attached"] is True
+    # Stored already cleaned: the person's name and rating never reach the table.
+    assert "Collections closed on time" in stored and "Ravi" not in stored
+    assert late.status_code == 422, late.text
     assert short.status_code == 422 and "exactly 5 agreed results" in short.json()["detail"]
     assert six.status_code == 422, six.text
     assert confirmed.json()["results_confirmed"] is True, confirmed.text
@@ -102,6 +112,32 @@ async def test_the_suggestion_reads_the_sheet_without_names_and_keeps_behaviours
     assert all("target" not in o for o in view["outcomes"])
     assert view["suggested_capabilities"] == ["Teamwork"]
     assert view["results_confirmed"] is False
+    # Read once: the pasted text is not kept after the suggestion.
+    assert view["pasted_results_attached"] is False
+
+
+async def test_leaders_words_reach_only_people_who_may_read_leadership_input(world) -> None:
+    w = world
+    ceo = await lx.add_leader(w, "ceo")
+    await lx.save(w, ceo, goals=lx.CEO_LINE, requirements=lx.MD_LINE)
+    async with http.api(w) as api:
+        api.acting_as("hm", Role.hiring_manager)
+        await api.http.put(_settings(w), json={"job_grade": "Junior"})
+        hm_view = (await api.http.get(_settings(w))).json()
+        hm_raise = await api.http.put(_settings(w), json={"leaders_disagree": True})
+        api.acting_as("client", Role.client)
+        raised = await api.http.put(_settings(w), json={"leaders_disagree": True})
+        api.acting_as("hm", Role.hiring_manager)
+        hm_after = (await api.http.get(_settings(w))).json()
+    assert hm_view["can_edit"] is True and hm_view["leaders"] == []
+    assert hm_view["can_read_leaders"] is False
+    assert hm_raise.status_code == 403, hm_raise.text
+    assert raised.json()["leaders_disagreement"]["statements"], raised.text
+    # The Hiring Manager learns only that it is not settled, never the words.
+    assert hm_after["leaders_disagreement"] == {
+        "statements": [], "settled": None, "is_settled": False,
+    }
+    assert lx.CEO_LINE not in json.dumps(hm_after)
 
 
 async def test_the_lock_waits_for_the_grades_and_for_leaders_to_settle(world) -> None:

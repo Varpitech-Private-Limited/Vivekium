@@ -56,6 +56,7 @@ from app.services import (
     job_assessment_retention,
     job_team,
     rating,
+    rbac,
     report_access,
 )
 from app.services.vhint import job_settings, legacy, reading, spec
@@ -123,10 +124,24 @@ async def _settings_out(session: AsyncSession, user: CurrentUser, job: Job) -> d
         view["pay_min_inr"] = view["pay_max_inr"] = None
         # The buy-out limit is money, shown only to people who may see pay.
         view["join_stay"] = view["join_stay"] | {"notice_buyout_limit_inr": None}
-        view["leaders_disagreement"] = None
-    # The leaders' statements side by side, for the people who set the evaluation.
-    view["leaders"] = await job_settings.leader_statements(session, job) if can_edit else []
-    return view | {"job_title": job.title, "can_edit": can_edit}
+    # The leaders' own words go only to people who may read leadership input,
+    # as on the leadership pages; everybody else learns whether it is settled.
+    may_read_leaders = await _may_read_leaders(session, user)
+    disagreement = view["leaders_disagreement"]
+    if disagreement is not None and not may_read_leaders:
+        view["leaders_disagreement"] = {
+            "statements": [], "settled": None, "is_settled": bool(disagreement.get("settled")),
+        }
+    elif disagreement is not None:
+        view["leaders_disagreement"] = disagreement | {"is_settled": bool(disagreement.get("settled"))}
+    view["leaders"] = await job_settings.leader_statements(session, job) if may_read_leaders else []
+    return view | {"job_title": job.title, "can_edit": can_edit, "can_read_leaders": may_read_leaders}
+
+
+async def _may_read_leaders(session: AsyncSession, user: CurrentUser) -> bool:
+    return await rbac.has_capability(
+        session, user.tenant_id, user.role, caps.VIEW_LEADERSHIP_INTELLIGENCE, user.user_id
+    )
 
 
 async def _reanalyse(session: AsyncSession, job_id: uuid.UUID) -> None:
@@ -211,6 +226,13 @@ async def put_settings(
 ) -> dict[str, Any]:
     job = await _editable_job(session, user, job_id)
     sent = body.model_dump(exclude_unset=True)
+    if ("leaders_disagree" in sent or "leaders_settled" in sent) and not await _may_read_leaders(
+        session, user
+    ):
+        # Recording a disagreement copies the leaders' words into the settings.
+        raise HTTPException(
+            status_code=403, detail="Only people who may read leadership input record this."
+        )
     try:
         if sent.get("outcomes", []) is None:
             sent.pop("outcomes")

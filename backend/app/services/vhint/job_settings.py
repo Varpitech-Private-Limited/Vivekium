@@ -37,6 +37,7 @@ BUILD DOCUMENT 2026-12-27, SECTIONS 2, 3 AND 7
 """
 from __future__ import annotations
 
+import csv
 import logging
 import re
 import uuid
@@ -346,33 +347,77 @@ def _personal(cell: str) -> bool:
     return bool(_PERSONAL.search(cell)) or cell.strip().lower() in _PERSONAL_EXACT
 
 
-_CELL_SPLIT = re.compile(r"\t|\s*\|\s*|\s*;\s*|,(?=\S)")
+#: A header row names what is measured: one of these beside a personal label
+#: tells a header from a data row that happens to say "score".
+_MEASURE_HEADER = _words(
+    "kra", "kras", "kpi", "kpis", "okr", "okrs", "objective", "objectives", "goal", "goals",
+    "measure", "measures", "metric", "metrics", "target", "targets", "weight", "weightage",
+    "importance", "key result", "key results", "result area", "description", "timeline",
+)
+_DELIMITERS = ("\t", "|", ";", ",")
+_QUOTED = re.compile(r'"[^"]*"')
+
+
+def _delimiter(line: str) -> str | None:
+    """The line's own delimiter: the one it uses most outside quoted cells."""
+    bare = _QUOTED.sub("", line)
+    counts = {d: bare.count(d) for d in _DELIMITERS}
+    best = max(_DELIMITERS, key=lambda d: counts[d])
+    return best if counts[best] else None
+
+
+def _cells(line: str, delimiter: str) -> list[str]:
+    cells = [c.strip() for c in next(csv.reader([line], delimiter=delimiter, skipinitialspace=True))]
+    if delimiter == "|":  # a Markdown table's edge pipes are not cells
+        cells = cells[1:] if cells and not cells[0] else cells
+        cells = cells[:-1] if cells and not cells[-1] else cells
+    return cells
+
+
+def _is_header(cells: list[str]) -> bool:
+    """A later row that labels a person's column beside a measure."""
+    return any(_personal(c) for c in cells) and any(_MEASURE_HEADER.search(c) for c in cells)
 
 
 def clean_sheet_text(text: str) -> str:
     """Remove people's names, ratings and comments from an appraisal sheet or a
     pasted list, keeping what is measured, the target and its importance.
 
-    A table (tab, pipe, semicolon or comma separated) loses every column whose
-    header names a person, a rating or a comment; a line labelled that way
-    ("Employee name: ...", "Rating: 4") is dropped whole."""
+    A table is a run of lines sharing one delimiter (tab, pipe, semicolon or
+    comma; quoted cells read as one). Its first row, and any later row that
+    names a person, a rating or a comment beside a measure, is a header: every
+    column it labels that way is dropped from the rows under it. A row whose
+    cell count does not match its header is dropped whole, since its columns
+    cannot be trusted. A line labelled that way ("Employee name: ...",
+    "Rating: 4") is dropped whole. Clean each source on its own before joining."""
     kept: list[str] = []
-    dropped_columns: set[int] | None = None
-    for line in (text or "").splitlines():
-        cells = [cell.strip() for cell in _CELL_SPLIT.split(line)]
-        if len(cells) > 1:
-            if dropped_columns is None:
-                dropped_columns = {i for i, cell in enumerate(cells) if _personal(cell)}
-            row = [cell for i, cell in enumerate(cells) if i not in dropped_columns and cell]
-            if row:
-                kept.append(" | ".join(row))
+    delimiter: str | None = None
+    header: list[str] | None = None
+    dropped: set[int] = set()
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line:
+            delimiter = header = None
             continue
-        dropped_columns = None
-        label = line.split(":", 1)[0] if ":" in line else ""
-        if label and _personal(label):
+        own = _delimiter(line)
+        if own is None or (delimiter is not None and delimiter not in _QUOTED.sub("", line)):
+            delimiter = header = None
+        if own is None:
+            label = line.split(":", 1)[0] if ":" in line else ""
+            if not (label and _personal(label)):
+                kept.append(line)
             continue
-        if line.strip():
-            kept.append(line.strip())
+        if delimiter is None:
+            delimiter = own
+        cells = _cells(line, delimiter)
+        if header is None or _is_header(cells):
+            header = cells
+            dropped = {i for i, cell in enumerate(cells) if _personal(cell)}
+        elif len(cells) != len(header):
+            continue
+        row = [cell for i, cell in enumerate(cells) if i not in dropped and cell]
+        if row:
+            kept.append(" | ".join(row))
     return "\n".join(kept)
 
 
@@ -526,9 +571,12 @@ async def _save_inputs(
     if change.pasted_results is not _UNSET:
         if locked:
             raise SettingsRefused("The settings are already locked.")
-        pasted = str(change.pasted_results or "").strip()
-        if len(pasted) > PASTED_MAX_CHARS:
+        if job.ratified_at is not None:
+            raise SettingsRefused("The job is published. Its agreed results are already confirmed.")
+        if len(str(change.pasted_results or "")) > PASTED_MAX_CHARS:
             raise SettingsRefused("The pasted text is too long. Paste the measures only.")
+        # Names, ratings and comments are removed before anything is kept.
+        pasted = clean_sheet_text(str(change.pasted_results or "")).strip()
         if pasted:
             inputs["pasted_results"] = pasted
         else:
@@ -640,6 +688,15 @@ async def discard_result_sources(row: JobVHintSettings | None) -> None:
     if "pasted_results" in (row.inputs_json or {}):
         row.inputs_json = {k: v for k, v in row.inputs_json.items() if k != "pasted_results"}
     await discard_kpi_file(row)
+
+
+async def clear_pasted_results(session: AsyncSession, job_id: uuid.UUID) -> None:
+    """Drop pasted results text: at the suggestion that read it, at closure,
+    at archive and at the closure purge, beside the KPI file's deletion."""
+    row = await get(session, job_id)
+    if row is not None and "pasted_results" in (row.inputs_json or {}):
+        row.inputs_json = {k: v for k, v in row.inputs_json.items() if k != "pasted_results"}
+        await session.flush()
 
 
 async def discard_kpi_file(row: JobVHintSettings) -> None:

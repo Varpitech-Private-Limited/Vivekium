@@ -1308,6 +1308,7 @@ async def archive_job(
     if job.archived_at is None:
         job.archived_at = datetime.now(timezone.utc)
         await session.flush()
+        await vhint_job_settings.clear_pasted_results(session, job.id)
         await intelligence_events.on_job_stopped(
             session, job.id, intelligence_requisitions.SLOT_JOB_ARCHIVED, actor_user_id=user.user_id
         )

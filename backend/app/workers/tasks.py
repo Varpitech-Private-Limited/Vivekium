@@ -1386,20 +1386,24 @@ def suggest_vhint_outcomes(job_id: str):
             if row is None or row.job_grade is None or row.locked_at is not None:
                 logger.info("vhint.suggest_not_due job_id=%s", job_id)
                 return
-            kpi_text = str((row.inputs_json or {}).get("pasted_results") or "")
+            # Each source is cleaned on its own (names, ratings, comments), then joined.
+            pasted = job_settings.clean_sheet_text(
+                str((row.inputs_json or {}).get("pasted_results") or "")
+            )
+            from_file = ""
             if row.kpi_file_key is not None:
                 try:
-                    kpi_text = "\n".join(filter(None, (kpi_text, reading.read_document(
+                    from_file = job_settings.clean_sheet_text(reading.read_document(
                         object_storage.get_bytes(row.kpi_file_key), None
-                    )["text"])))
+                    )["text"])
                 except reading.DocumentRefused as exc:
                     if exc.temporary:
                         raise  # the task is tried again
                     logger.warning("vhint.kpi_refused job_id=%s", job_id)
-                if not kpi_text:
+                if not from_file:
                     # Recorded: the results then carry "ai", not "kpi".
                     logger.warning("vhint.kpi_unreadable job_id=%s", job_id)
-            kpi_text = job_settings.clean_sheet_text(kpi_text)
+            kpi_text = "\n".join(filter(None, (pasted, from_file)))
             # REL-D12: no transaction is held across the model call.
             async with commit_before_model_calls(session):
                 suggested = await generation.suggest_outcomes(
@@ -1416,9 +1420,10 @@ def suggest_vhint_outcomes(job_id: str):
                     outcomes=[result | {"source": source} for result in suggested.results]
                 ),
             )
-            row.inputs_json = dict(row.inputs_json or {}) | {
-                "suggested_capabilities": suggested.capabilities
-            }
+            # Read once: the pasted text is not kept after the suggestion.
+            row.inputs_json = {
+                k: v for k, v in (row.inputs_json or {}).items() if k != "pasted_results"
+            } | {"suggested_capabilities": suggested.capabilities}
             await session.commit()
     _run(_task())
 

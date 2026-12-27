@@ -131,6 +131,40 @@ def test_names_ratings_and_comments_leave_the_appraisal_sheet() -> None:
         assert kept in cleaned, kept
 
 
+def test_a_later_header_row_with_names_is_read_as_a_header() -> None:
+    sheet = "\n".join([
+        "KRA\tTarget",
+        "Collections closed on time\tWithin 30 days",
+        "Employee Name\tKRA\tTarget\tFinal Rating",
+        "Ravi Kumar\tAudit points closed\tAll by March\t4",
+    ])
+    cleaned = job_settings.clean_sheet_text(sheet)
+    assert "Ravi" not in cleaned and "\t4" not in cleaned and "| 4" not in cleaned
+    assert "Audit points closed | All by March" in cleaned
+
+
+def test_quoted_cells_with_commas_stay_one_cell() -> None:
+    sheet = 'Employee Name,KRA,Target,Comments\n"Kumar, Ravi","Audits, all closed",By March,"Good, keep it up"'
+    cleaned = job_settings.clean_sheet_text(sheet)
+    assert cleaned.splitlines()[-1] == "Audits, all closed | By March"
+    assert "Kumar" not in cleaned and "keep it up" not in cleaned
+
+
+def test_mixed_delimiters_start_a_new_table_and_ragged_rows_are_dropped() -> None:
+    sheet = "\n".join([
+        "KPI;Target",
+        "Invoices on time;Each month",
+        "| Name | KPI | Remarks |",
+        "| Meena Iyer | Vendor payments accurate | Superb |",
+        "| Meena Iyer | Shifted | columns | here |",
+    ])
+    cleaned = job_settings.clean_sheet_text(sheet)
+    assert "Invoices on time | Each month" in cleaned
+    assert "Vendor payments accurate" in cleaned
+    for gone in ("Meena", "Superb", "Shifted"):
+        assert gone not in cleaned, gone
+
+
 async def test_suggested_results_are_results_not_duties_and_carry_no_target(monkeypatch) -> None:
     """Item 15: a duty is sent back, and a target the model writes anyway is dropped."""
     replies = iter([
