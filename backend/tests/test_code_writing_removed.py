@@ -22,8 +22,10 @@ GONE = re.compile(
 )
 EXEMPT = (
     BACKEND / "tests" / "test_code_writing_removed.py",
-    # Its own samples of the paper writer it keeps removed.
+    # Their own samples and lists of what they keep removed.
     BACKEND / "tests" / "test_assessment_paper_writer_removed.py",
+    BACKEND / "tests" / "test_paper_delivery_removed.py",
+    BACKEND / "tests" / "test_llm_task_routing.py",
     # The paper's grading reads reviews completed papers already hold; its
     # docstring names where they came from.
     BACKEND / "app" / "services" / "miti" / "paper.py",
