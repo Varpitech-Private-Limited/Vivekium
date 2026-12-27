@@ -20,7 +20,7 @@ import { DemoRefusal, file, refuse, reply, route } from "../router";
 import { sharingOf } from "./candidate-assessment";
 import { photoOf } from "./candidate-profile";
 import { videoState, WRITING_FAILED } from "./candidate-misc";
-import { integrityHold, jobsFor, now, onJob, permissionsOn } from "./jobs-shared";
+import { integrityHold, invitationRefusal, jobsFor, now, onJob, permissionsOn } from "./jobs-shared";
 import { change, fields, me } from "./workspace-shared";
 
 // The product's twelve stages over the demo's five ---------------------------------
@@ -167,7 +167,11 @@ async function changeStatus(linkId: string, target: string, remarks: string | nu
     const open = allowedFrom(current).map((item) => PIPELINE_LABELS[item]).join(", ");
     throw refuse(409, `This application is at ${PIPELINE_LABELS[current]}. From here it can move to ${open || "nothing else"}.`);
   }
-  if (to === "assessment_invited" && !isMatched(s, app)) throw refuse(409, NOT_MATCHED);
+  if (to === "assessment_invited") {
+    const refused = invitationRefusal(setupOf(s, app.jobId));
+    if (refused) throw refuse(409, refused);
+    if (!isMatched(s, app)) throw refuse(409, NOT_MATCHED);
+  }
   let emailed = false;
   await change((draft) => {
     emailed = moveTo(draft, linkId, to, remarks?.trim() || null, member.name);
@@ -387,6 +391,8 @@ route("PUT", "/pipeline/applications/:link/assessment/extra-time", async ({ para
 /** Send Assessment Invitations: everyone chosen who is at Application received. */
 route("POST", "/pipeline/jobs/:id/select-candidates", async ({ params, body }) => {
   const { s, member } = await onJob(params.id, "send_outreach", "Your role on this job does not invite candidates to the assessment.");
+  const refused = invitationRefusal(setupOf(s, params.id));
+  if (refused) throw refuse(409, refused);
   const ready: string[] = [];
   const skipped: { link_id: string; name?: string; reason: string }[] = [];
   for (const id of new Set(fields<{ link_ids: string[] }>(body).link_ids ?? [])) {
@@ -684,7 +690,7 @@ route("POST", "/dashboard/jobs/:id/candidates/:link/integrity-disposition", asyn
 
 const EMAIL_TEXT: Record<string, (role: string) => { subject: string; body: string }> = {
   application_confirmation: (role) => ({ subject: `We have your application for ${role}`, body: `Thank you for applying for ${role}. The hiring team is reading every application, and you will hear from us as soon as there is news.` }),
-  assessment_reminder: (role) => ({ subject: `A reminder: your assessment for ${role}`, body: `Your assessment for ${role} is ready. It is an AI interview of up to an hour, and you can take it when it suits you this week.` }),
+  assessment_reminder: (role) => ({ subject: `A reminder: your assessment for ${role}`, body: `Your assessment for ${role} is ready. It is an AI interview of up to ninety minutes, and you can take it when it suits you this week.` }),
   shortlist: (role) => ({ subject: `You are shortlisted for ${role}`, body: `The team would like to meet you for the next round for ${role}. We will write with times shortly.` }),
   rejected: (role) => ({ subject: `About your application for ${role}`, body: `Thank you for your time on ${role}. We have decided not to take your application further, and we wish you well with your search.` }),
   hold: (role) => ({ subject: `Your application for ${role} is on hold`, body: `The hiring for ${role} is paused for now. Your application stays with us, and we will write as soon as it moves.` }),

@@ -11,7 +11,7 @@
  * through the navigation once more by clicking, and signs out.
  *
  * Two whole AI interviews are taken as well (`INTERVIEWS`), an Entry Level one
- * of 25 main questions and a CXO one of 15: the hiring team sends the
+ * and a CXO one, each asking every need of the job once: the hiring team sends the
  * invitation, the candidate opens the email, scrolls the terms to the end and
  * ticks them, answers Join and Stay, passes the system check and goes
  * fullscreen, answers every question in the chat (the first one too short, so
@@ -35,8 +35,8 @@
  *   - a control that is shown and cannot be pressed;
  *   - a word about the provider side of the product or the staff host;
  *   - a number shown as a candidate's score or percentage;
- *   - an interview that is not exactly 25 or 15 main questions, a short answer
- *     with no follow-up, or a microphone shown in the demo;
+ *   - an interview that does not ask every need once and end when all are
+ *     covered, a short answer with no follow-up, or a microphone shown in the demo;
  *   - a page that scrolls sideways at 1440 or 360 px.
  *
  * Usage: start `next dev -p <port>`, then
@@ -69,13 +69,13 @@ const REACH = { "p-owner": 8, "p-hr": 8, "p-admin": 8, "p-chro": 8 };
 const partsOf = (person) => (person.portal !== "company" ? 1 : Number(process.env.PARTS ?? (SHARDS > 1 ? (REACH[person.id] ?? 2) : 1)));
 
 /**
- * The interviews taken from the invitation to the PDF: Entry Level (25 main
- * questions) and CXO (15). Each candidate applies first, the job's level is
+ * The interviews taken from the invitation to the PDF: Entry Level and CXO, each
+ * asking every need of the job once. Each candidate applies first, the job's level is
  * set, and the job is matched.
  */
 const INTERVIEWS = [
-  { id: "interview-entry", job: "job-accounts-assistant", level: "Entry Level", total: 25, title: "Accounts Assistant", candidate: "cand-isha", team: "p-owner" },
-  { id: "interview-cxo", job: "job-backend", level: "CXO", total: 15, title: "Senior Backend Engineer", candidate: "cand-devika", team: "p-owner" },
+  { id: "interview-entry", job: "job-accounts-assistant", level: "Entry Level", title: "Accounts Assistant", candidate: "cand-isha", team: "p-owner" },
+  { id: "interview-cxo", job: "job-backend", level: "CXO", title: "Senior Backend Engineer", candidate: "cand-devika", team: "p-owner" },
 ];
 /** Vivekium AI's fixed follow-up (`lib/demo-sim/interview.ts` SAYS.follow_up). */
 const FOLLOW_UP = "Could you explain that in more detail, with an example from your own work?";
@@ -434,10 +434,12 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
     fault("project", `the assessment did not say ${words.source} but "${(await page.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 200)}"`);
   };
   /** Sit the interview that is open: the screens before it, then every question in the
-   *  chat. `total` is what the job's level asks for, or null to take the count the page shows. */
-  const converse = async (total) => {
+   *  chat. There is no fixed number: the page counts the needs covered, and the interview
+   *  ends when every need has had its answer. */
+  let needsAsked = 0;
+  const converse = async () => {
     const main = () => page.locator("main").innerText({ timeout: 2000 }).catch(() => "");
-    let expected = total;
+    let expected = null;
     let steps = 0;
     let sent = 0;
     let reached = 0;
@@ -446,19 +448,21 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
     const end = Date.now() + 20 * 60_000;
     while (Date.now() < end && idle < 200) {
       const text = await main();
-      const at = /Question (\d+) of (\d+)/.exec(text);
+      const at = /Must-have needs: (\d+) of (\d+) covered(?:\. Other needs: (\d+) of (\d+) covered)?/.exec(text);
       if (at) {
-        expected ??= Number(at[2]);
-        reached = Math.max(reached, Number(at[1]));
-        if (Number(at[2]) !== expected || ![25, 15].includes(expected)) fault("interview not whole", `"${at[0]}" in an interview of ${expected} questions`);
+        const needs = Number(at[2]) + Number(at[4] ?? 0);
+        expected ??= needs;
+        reached = Math.max(reached, Number(at[1]) + Number(at[3] ?? 0) + 1);
+        if (needs !== expected) fault("interview not whole", `"${at[0]}" in an interview of ${expected} needs`);
       }
       if (/your interview is complete/i.test(text)) {
         await shot(`${interview ? "" : where}_done`);
-        if (reached !== expected) fault("interview not whole", `reached question ${reached} of ${expected}`);
-        // Every main question once, and the first one twice: its follow-up.
-        if (sent !== expected + 1) fault("interview not whole", `${sent} answers sent for ${expected} questions and one follow-up`);
+        if (reached !== expected) fault("interview not whole", `reached need ${reached} of ${expected}`);
+        // Every need once, and the first one twice: its follow-up. Full answers leave nothing to ask again.
+        if (sent !== expected + 1) fault("interview not whole", `${sent} answers sent for ${expected} needs and one follow-up`);
         if (!followed) fault("interview not whole", "the short first answer earned no follow-up");
         if (process.env.VERBOSE) console.log(`  ${person.id} ${where}: ${sent} answers, ${steps} presses`);
+        needsAsked = expected ?? 0;
         return steps;
       }
       if (/A project needs your attention/.test(text)) {
@@ -610,7 +614,7 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
 
   /** One interview from the invitation to the PDF, on one set of sample data. */
   if (interview) {
-    const { job, title, id, level, total } = interview;
+    const { job, title, id, level } = interview;
     where = `${id}: applying and matching`;
     last = OPENING;
     await open("/portal");
@@ -649,16 +653,16 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
     await page.waitForURL(`**/portal/assessments/${link}`, { timeout: 30_000 }).catch(() => fault("navigation", `the invitation opened ${page.url()}`));
     await quiet(page);
     where = `${id}: sitting`;
-    presses += await converse(total);
+    presses += await converse();
 
     where = `${id}: reading the report`;
     await become(team);
     await load(`/org/jobs/${job}/vhint/${link}`);
     await collect();
-    // One grade word for each main question, and the follow-up beside the first.
-    const words = await page.locator("#vhint-transcript h4").count();
-    if (words !== total) fault("interview not whole", `the report shows ${words} questions for ${total}`);
-    if (!(await page.locator("#vhint-transcript").getByText(FOLLOW_UP).count())) fault("interview not whole", "the report does not show the follow-up");
+    // One numbered line for each need asked, and the follow-up as a line of its own.
+    const lines = await page.locator("#vhint-conversation li").count();
+    if (lines !== needsAsked + 1) fault("interview not whole", `the report shows ${lines} lines for ${needsAsked} needs and one follow-up`);
+    if (!(await page.locator("#vhint-conversation").getByText(FOLLOW_UP).count())) fault("interview not whole", "the report does not show the follow-up");
     await shot("_report");
     last = "Download V-HINT Report (PDF)";
     const file = page.waitForEvent("download", { timeout: 60_000 }).catch(() => null);
@@ -866,7 +870,7 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
     if (path.startsWith("/portal/assessments/")) {
       where = `${path} (sitting)`;
       await open(path);
-      presses += await converse(null);
+      presses += await converse();
     }
   }
 
