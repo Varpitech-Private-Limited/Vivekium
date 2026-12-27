@@ -2,8 +2,8 @@
 
 Before a freshly written rubric is used, a weak and a strong sample answer
 written with it are graded by the real grader; fewer than two bands apart and
-the rubric is refused (a live position then takes a reserve, the existing
-degraded-write path). No database."""
+the rubric is refused (the set is then not stored, or a live position takes a
+prepared question that fits, the existing degraded-write path). No database."""
 from __future__ import annotations
 
 import json
@@ -15,7 +15,7 @@ import pytest
 from app.core.config import get_settings
 from app.services import llm_router
 from app.services.assessment_contract import ContractSkill
-from app.services.assessment_conversation import inputs, slots, writer
+from app.services.assessment_conversation import inputs, writer
 from harness.doubles import interview_model
 from tests.test_ctc_never_in_prompt import JD_WITH_PAY, RESUME_WITH_PAY, _leaked
 
@@ -75,8 +75,18 @@ async def _write(monkeypatch, router: Router, job=None):
     job = job or _job()
     personal = inputs.personal_context(parsed={}, resume_text="I ran the close.", passages=(), project_evidence="",
                                        degraded=(), answers=[])
-    return await writer.write(None, slots.plan_for(job.contract.skills, "Junior")[0], job, personal,
-                              avoid=[], related=[], attempts=1)
+    return await _write_only(job, personal)
+
+
+async def _write_only(job, personal):
+    """One question for the first sub-parameter, then its rubric."""
+    from app.services.assessment_conversation import coverage
+
+    ledger = coverage.new_ledger(job.contract.skills, [])
+    written = await writer.write_set(None, job, personal, ledger, avoid=[], attempts=1,
+                                     write_for=[coverage.conversation_items(ledger)[0]["id"]])
+    return await writer.rubric_for(None, job, writer.rubric_slot(job, written.questions[0], 1), attempts=1,
+                                   deadline=60.0)
 
 
 @pytest.fixture
@@ -120,8 +130,7 @@ async def test_a_sample_writer_failure_fails_closed(monkeypatch, check_on) -> No
     job = _job()
     personal = inputs.personal_context(parsed={}, resume_text="", passages=(), project_evidence="",
                                        degraded=(), answers=[])
-    result = await writer.write(None, slots.plan_for(job.contract.skills, "Junior")[0], job, personal,
-                                avoid=[], related=[], attempts=1)
+    result = await _write_only(job, personal)
     assert result.degraded
 
 
@@ -131,8 +140,7 @@ async def test_the_sample_writer_reads_no_candidate_text_and_no_pay(monkeypatch,
     monkeypatch.setattr(llm_router, "invoke_llm", router)
     personal = inputs.personal_context(parsed={}, resume_text=RESUME_WITH_PAY, passages=(RESUME_WITH_PAY,),
                                        project_evidence="", degraded=(), answers=[])
-    await writer.write(None, slots.plan_for(job.contract.skills, "Junior")[0], job, personal,
-                       avoid=[], related=[], attempts=1)
+    await _write_only(job, personal)
     samples = [r for t, r in router.sent if "rubric" in r and "answer" not in r]
     assert samples and not _leaked(json.dumps(samples, ensure_ascii=False))
     assert "query plans" not in json.dumps(samples), "nothing from the resume reaches the sample writer"
@@ -155,6 +163,5 @@ async def test_a_sample_reply_that_is_not_an_object_degrades(monkeypatch, check_
     job = _job()
     personal = inputs.personal_context(parsed={}, resume_text="", passages=(), project_evidence="",
                                        degraded=(), answers=[])
-    result = await writer.write(None, slots.plan_for(job.contract.skills, "Junior")[0], job, personal,
-                                avoid=[], related=[], attempts=1)
+    result = await _write_only(job, personal)
     assert result.degraded and result.reasons == (writer.FLAT_RUBRIC,)

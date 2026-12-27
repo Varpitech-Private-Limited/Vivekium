@@ -43,7 +43,6 @@ from dataclasses import dataclass, field
 from app.services import functional_assessment as fa
 from app.services import vhint_view
 from app.services.siddhi import remarks as siddhi_remarks
-from app.services.assessment_conversation import slots as interview_slots
 from app.services import matching, ppi
 from app.services.vhint.spec import JOB_GRADES
 from app.services.yukti import ranking
@@ -405,20 +404,23 @@ def _measure_culture_is_refused() -> Result:
     return result
 
 
-def _measure_question_counts_by_level() -> Result:
-    """What an interview asks (W-106, design section 1): exactly 25 or 15 main
-    questions per level. A count that drifts changes what a real candidate is asked."""
+def _measure_coverage_by_level() -> Result:
+    """What a conversation must cover (Final Build Document section 4): every
+    sub-parameter is on the ledger at every level, with the fourteen Join and
+    Stay checks, and nothing fixes a number of questions."""
     from app.services.assessment_contract import ContractSkill  # noqa: PLC0415
+    from app.services.assessment_conversation import coverage  # noqa: PLC0415
 
-    result = Result("question_counts_by_level")
+    result = Result("coverage_by_level")
     skills = tuple(
         ContractSkill(uuid.uuid4(), f"{bucket} {n}", bucket, n, "")
         for bucket in ("must_have", "nice_to_have", "behavioural") for n in range(1, 6)
     )
     for level in JOB_GRADES:
-        expected = 25 if level in interview_slots.EARLY_LEVELS else 15
-        actual = len(interview_slots.plan_for(skills, level))
-        result.record(actual == expected, f"{level}: {actual}, expected {expected}")
+        ledger = coverage.new_ledger(skills, [f"Result {n}" for n in range(1, 6)])
+        expected = 14 + 15 + 1 + 4 + 4 + 5 + 1
+        actual = len(coverage.items(ledger))
+        result.record(actual == expected, f"{level}: {actual} sub-parameters, expected {expected}")
     return result
 
 
@@ -484,7 +486,7 @@ async def run() -> list[Result]:
         _measure_no_numbers_reach_a_client(),
         _measure_radar_carries_no_numbers(),
         _measure_culture_is_refused(),
-        _measure_question_counts_by_level(),
+        _measure_coverage_by_level(),
         _measure_unanswered_grades_not_matching(),
         _measure_probe_selection(),
         _measure_report_reuse_is_retired(),

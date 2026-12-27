@@ -54,8 +54,34 @@ SCHEMAS: dict[str, tuple[dict[str, Any], bool]] = {
         "injection": {"type": "boolean"},
         "spans": {"type": "array", "items": _obj({"start": {"type": "integer"}, "end": {"type": "integer"}})},
     }), True),
-    # services/assessment_conversation/writer.py, interview_question_writing.
-    "interview_question": (_obj({"question": _STR}), True),
+    # services/assessment_conversation/writer.py, interview_question_writing:
+    # the questions for one candidate, each with the sub-parameters it covers.
+    "interview_question_set": (_obj({"questions": {"type": "array", "items": _obj({
+        "question": _STR,
+        "covers": _STRINGS,
+        "kind": {"type": "string", "enum": ["past_experience", "work_situation", "business", "code_reading"]},
+        "project": _STR,
+        "code": _STR,
+    })}}), True),
+    # services/assessment_conversation/agent.study: the resume study, once.
+    "interview_resume_study": (_obj({"needs": {"type": "array", "items": _obj({
+        "id": _STR,
+        "mark": {"type": "string", "enum": ["Shown", "Claimed", "Missing"]},
+        "example": _STR,
+    })}}), True),
+    # services/assessment_conversation/agent.assess, interview_coverage: one
+    # answer, read for every sub-parameter it touched.
+    "interview_coverage_turn": (_obj({
+        "items": {"type": "array", "items": _obj({
+            "id": _STR,
+            "mark": {"type": "string", "enum": ["Enough", "Partly"]},
+            "missing": {"type": "array", "items": {"type": "string", "enum": [
+                "example", "own_part", "why", "result", "how_it_helps"]}},
+        })},
+        "follow_up": _STR,
+        "follow_up_for": _STR,
+        "signal": {"type": "string", "enum": ["none", "asked_about_grades", "unwell_or_upset"]},
+    }), True),
     "interview_rubric": (_obj({"rubric": _obj({
         "what_good_looks_like": _STR,
         "Highly Matching": _STR,
@@ -80,7 +106,7 @@ SCHEMAS: dict[str, tuple[dict[str, Any], bool]] = {
     "rubric_band_position": (_obj({
         "band": _STR, "position": {"type": "string", "enum": ["low", "mid", "high"]}, "reason": _STR,
     }), True),
-    # items.py (criteria) and assessment_conversation/probe.py: one mark per
+    # items.py (criteria): one mark per
     # criterion id; ids the rubric does not use are null.
     "rubric_criteria_marks": (_obj({
         "criteria": _obj({key: {"anyOf": [_obj({
@@ -104,15 +130,6 @@ SCHEMAS: dict[str, tuple[dict[str, Any], bool]] = {
     }), True),
     # services/miti/items.py, answer_evaluation.
     "rubric_band_score": (_obj({"score": {"type": "integer"}, "band": _STR, "reason": _STR}), True),
-    # services/assessment_paper/coding_review.py.
-    "coding_review": (_obj({
-        "band": {"type": "string", "enum": ["strong", "workable", "weak"]},
-        "syntax_ok": {"type": "boolean"},
-        "reasoning": _STR,
-        "strengths": _STRINGS,
-        "gaps": _STRINGS,
-        "citations": _STRINGS,
-    }), True),
     # services/miti/pipeline.py. `per_competency` is keyed by competency name.
     "dimension_evaluation": ({
         "type": "object",
@@ -301,14 +318,15 @@ SCHEMAS: dict[str, tuple[dict[str, Any], bool]] = {
 #: several JSON shapes names the other ones at the call.
 DEFAULT_SCHEMA_FOR_TASK: dict[str, str] = {
     "conversation_turn": "answer_classification",
-    # The writer's rubric call names "interview_rubric".
-    "interview_question_writing": "interview_question",
+    # The writer's rubric call names "interview_rubric"; the resume study
+    # names "interview_resume_study".
+    "interview_question_writing": "interview_question_set",
+    "interview_coverage": "interview_coverage_turn",
     # services/assessment_formats/evaluation.py names "evidence_answer_evaluation".
     "answer_evaluation": "rubric_band_score",
     # Both run only with CRITERION_RUBRICS on and name their schema at the call.
     "rubric_writing": "interview_rubric_criteria",
     "answer_adjudication": "rubric_band_position",
-    "coding_quality_review": "coding_review",
     "dimension_evaluation": "dimension_evaluation",
     "bgv_reply_extraction": "bgv_reply_fields",
     "company_profile_research": "company_profile_draft",

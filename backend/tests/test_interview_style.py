@@ -54,7 +54,38 @@ BAD = (
     ("em dash", "Why did you choose Kafka" + chr(8212) + "and not a queue" + chr(8212) + "for the events you owned?"),
     ("whole question", "Why Kafka?"),
     ("too long", "Why did you choose " + "that particular and quite specific approach " * 12 + "?"),
+    ("over 35 words", "When you rebuilt the settlement service for the bank and moved the nightly batch to a stream "
+                      "with the new team and the old vendor, what was the hardest choice you made and why did you make it?"),
+    ("age", "How old were you when you first led the regional sales team in that company?"),
+    ("religion", "Does your religion affect which days you can work on the plant floor?"),
+    ("caste", "Which caste does your family belong to, and does it matter at work?"),
+    ("health", "Does your health let you handle the night shifts this plant runs?"),
+    ("marriage", "Are you married, and would that affect how often you can travel?"),
+    ("children", "Do you have children who would make the evening calls hard for you?"),
+    ("pregnancy", "Are you planning a pregnancy in the next two years of this role?"),
+    ("politics", "Which political party do you support in your state election?"),
+    ("home town", "What is your home town, and would you move back there one day?"),
+    ("confidential", "Can you share the confidential margins your current employer earns on that client?"),
 )
+
+#: Never-ask words used about the work, not the person: these pass.
+WORK_NOT_PERSON = (
+    "How did you improve patient health outcomes on the ward you ran?",
+    "How did you track the health of the payment service when traffic doubled?",
+    "How do you keep private customer data safe when you use an AI tool at work?",
+)
+
+
+@pytest.mark.parametrize("question", WORK_NOT_PERSON)
+def test_never_ask_words_about_the_work_pass(question) -> None:
+    assert style.defects(question) == []
+
+
+def test_every_never_ask_topic_has_a_rule() -> None:
+    reasons = " ".join(reason for reason, _ in style.NEVER_ASK)
+    for topic in ("age", "religion", "caste", "health", "marriage", "children", "pregnancy", "politics",
+                  "home town", "confidential"):
+        assert topic in reasons, topic
 
 
 @pytest.mark.parametrize("question", GOOD)
@@ -74,7 +105,7 @@ def test_a_repeat_of_an_earlier_question_fails_and_a_new_one_passes() -> None:
 
 
 def test_every_reason_reads_as_an_instruction() -> None:
-    for reason, _ in style.BANNED:
+    for reason, _ in (*style.BANNED, *style.NEVER_ASK):
         assert reason.split()[0] in {"do", "never"}, reason
         assert style.EM_DASH not in reason
 
@@ -87,9 +118,10 @@ def test_the_prompts_own_examples_are_judged_as_they_say() -> None:
         writer.PROMPT, authority_text_is_data="", candidate_text_is_data="", one_question="", no_evaluation="",
         no_numbers="",
     )
-    good, bad = (json.loads(line) for line in text.splitlines() if re.match(r'^\{"question":"(?!\.\.\.)', line))
-    assert writer.question_defects(writer._question_of(good), []) == []
-    assert writer.question_defects(writer._question_of(bad), [])
+    good, bad = (json.loads(line)["questions"][0] for line in text.splitlines()
+                 if re.match(r'^\{"questions":\[\{"question":"(?!\.\.\.)', line))
+    assert writer.question_defects(good["question"], []) == [] and good["covers"]
+    assert writer.question_defects(bad["question"], []) and not bad["covers"]
     rubric = registry.render(writer.RUBRIC_PROMPT, authority_text_is_data="")
     [example] = [json.loads(line) for line in rubric.splitlines() if re.match(r'^\{"rubric":\{"what_good_looks_like":"(?!\.\.\.)', line)]
     assert writer.rubric_defects(writer._rubric_of(example)) == []

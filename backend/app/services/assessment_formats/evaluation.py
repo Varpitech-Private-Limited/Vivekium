@@ -7,9 +7,9 @@ refuses an output that lacks any of them. The score folds into the skill
 through Miti's item stage (`miti.items`) and is projected to a word at the
 boundary; the reasoning is what the recruiter's Q&A view shows.
 
-CODING IS NOT EVALUATED HERE. A paper's coding answer is reviewed by
-`assessment_paper.coding_review`, and `evaluate` REFUSES one, so a caller that
-routes it here fails loudly.
+CODING IS NOT EVALUATED HERE. No one is asked to write code (Final Build
+Document section 5), and `evaluate` REFUSES a coding answer, so a caller that
+routes one here fails loudly.
 
 CITATIONS ARE VERBATIM OR THEY ARE REJECTED. A citation is a phrase copied
 from the answer; the check is a normalised substring test, so a model that
@@ -179,13 +179,10 @@ async def evaluate(
     the score, the per-criterion scores, the reasoning, the verbatim
     citations and the rubric used.
 
-    RAISES `ValueError` for a coding answer: `assessment_paper.coding_review`
-    reviews those.
+    RAISES `ValueError` for a coding answer: code writing is never assessed.
     """
     if question_type == types.CODING:
-        raise ValueError(
-            "a coding answer is reviewed by assessment_paper.coding_review, never here"
-        )
+        raise ValueError("code writing is never assessed, so a coding answer is never evaluated")
     # Before the prompt and the check of its quotes, so both read the same text.
     answer_text = fragments.visible(compensation_guard.redact_answer(prompt, answer_text))
     criteria = rubric_for(question_type)
