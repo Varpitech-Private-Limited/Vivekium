@@ -108,7 +108,7 @@ The consent is the one tick that starts the assessment; its wording is in [ASSES
 - **Removal (V-21).** Everything for a job closes and is removed 30 days after the job closes.
 - **Permissions still apply.** Downloading needs `download_reports`. A reader without `view_detailed_analysis` gets the grades and summaries without evidence, probing questions or transcript. A reader without `view_bgv_findings` gets the background section withheld. Each says so in the report.
 
-**Routes**, under `/api/v2/vhint`: `GET /links/{id}` (the report), `/links/{id}/state` (below), `/links/{id}/pdf`, `POST /links/{id}/manager-decision`. Consent and requests are under `/api/v2/report-access`, a stored video under `/api/v1/videos`. The one button is Download V-HINT Report (PDF); the file is `Vivekium_VHINT_<Candidate>_<JobRef>_<YYYYMMDD>.pdf`, and every page repeats the candidate, the position and the company.
+**Routes**, under `/api/v2/vhint`: `GET /links/{id}` (the report), `/links/{id}/state` (below), `/links/{id}/pdf`, `POST /links/{id}/manager-decision`. Consent and requests are under `/api/v2/report-access`. The one button is Download V-HINT Report (PDF); the file is `Vivekium_VHINT_<Candidate>_<JobRef>_<YYYYMMDD>.pdf`, and every page repeats the candidate, the position and the company.
 
 **Where a report stands** (`vhint/reading.py`; the candidates table and the dashboard ask the same rule, `standing`, so a row offers a report exactly when the route opens it):
 
@@ -205,7 +205,7 @@ An analysis of version 3.0, and an assessment graded before the V-HINT Analysis 
 - Nothing is graded again. A recorded Very High, High, Medium or Low reads as the phrase at the same position.
 - What was never collected reads Not assessed and says so.
 - The transcript shows the conversation without right or wrong.
-- A report 4.0 written from the 30 question paper keeps its transcript of choices with right and wrong, and its stored video stays watchable under section 11.
+- A report 4.0 written from the 30 question paper keeps its transcript of choices with right and wrong. Its stored video is not shown and is deleted (owner, 2026-12-28).
 
 ## 17. Open
 

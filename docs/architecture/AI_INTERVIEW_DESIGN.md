@@ -181,4 +181,4 @@ Both providers share the per-interview caps of 7.3. A client's `{"provider": "tr
 
 ## 9. What is removed
 
-Paper delivery, generation, bank, coding review, syntax, scoring, paper UI and its demo; camera use; session recording and its upload; batch voice transcription (`services/video/voice.py`, `transcribe.py`, `voice_answers` writes, `tasks_voice`); the device pause; the candidate "Withdraw download consent" control and route. Playback, download and job closure deletion of stored videos stay. Each removal ships with a sweep test (`tests/removal_sweep.py`).
+Paper delivery, generation, bank, coding review, syntax, scoring, paper UI and its demo; camera use; session recording and its upload; batch voice transcription (`services/video/voice.py`, `transcribe.py`, `voice_answers` writes, `tasks_voice`); the device pause; the candidate "Withdraw download consent" control and route. Playback and download of stored videos went on 2026-12-28 (owner: no video); the media purge deletes every stored video. Each removal ships with a sweep test (`tests/removal_sweep.py`).
