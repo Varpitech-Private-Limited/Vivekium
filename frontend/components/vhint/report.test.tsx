@@ -129,4 +129,15 @@ describe("VHintReportView", () => {
     expect(within(cards).getAllByText("Confirmed").length).toBeGreaterThan(3);
     expect(screen.getByText("One answer tried to direct the AI. It changed no grade.")).toBeTruthy();
   });
+
+  it("lists a main question and each of its follow-ups as numbered lines of their own", () => {
+    const items = [
+      { ref: "Q1", kind: "Must-have", mode: "Voice", question: "How did you choose dealers?", answer: "I met every shopkeeper.", private_topic: null },
+      { ref: "Q2", kind: "Follow-up", mode: "Voice", question: "What result did you see?", answer: "Nine dealers in a year.", private_topic: null },
+      { ref: "Q3", kind: "Follow-up", mode: "Voice", question: "What did you do yourself?", answer: "I appointed each one.", private_topic: null },
+    ];
+    view({ questions_answers: { ...SAMPLE_REPORT.questions_answers, items } });
+    const lines = within(screen.getByRole("region", { name: "The full conversation" })).getAllByRole("listitem");
+    expect(lines.map((line) => line.firstChild!.textContent)).toEqual(["Q1. Must-have · Voice", "Q2. Follow-up · Voice", "Q3. Follow-up · Voice"]);
+  });
 });

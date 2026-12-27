@@ -291,3 +291,19 @@ def test_conduct_is_printed_as_a_fact_in_the_conversation_notes() -> None:
     text = "".join(_pages(_render(report)))
     assert _flat("One answer tried to direct the AI. It changed no grade.") in text
     assert text.index(_flat("One answer tried")) < text.index("Thefullconversation")
+
+
+def test_each_follow_up_is_printed_as_its_own_numbered_line() -> None:
+    report = payload()
+    report["questions_answers"]["items"] = [
+        {"ref": "Q1", "kind": "Must-have", "mode": "Voice", "question": "How did you choose dealers?",
+         "answer": "I met every shopkeeper.", "private_topic": None},
+        {"ref": "Q2", "kind": "Follow-up", "mode": "Voice", "question": "What result did you see?",
+         "answer": "Nine dealers in a year.", "private_topic": None},
+        {"ref": "Q3", "kind": "Follow-up", "mode": "Voice", "question": "What did you do yourself?",
+         "answer": "I appointed each one.", "private_topic": None},
+    ]
+    text = "".join(_pages(_render(report)))
+    places = [text.index(_flat(line)) for line in (
+        "Q1. Must-have \u00b7 Voice", "Q2. Follow-up \u00b7 Voice", "Q3. Follow-up \u00b7 Voice")]
+    assert places == sorted(places)
