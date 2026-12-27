@@ -2,59 +2,10 @@
 // together, so none of them carries it alone. No number anywhere.
 import * as React from "react";
 
-import { bandClassName } from "@/components/rating-label";
 import { cn } from "@/lib/utils";
-import { GRADE_WORDS, gradeReach, type Grade, type Proof } from "@/lib/vhint-v14";
-import { MATCH_WORDS, reach, type Match } from "@/lib/vhint-report";
+import type { Grade, Proof } from "@/lib/vhint-report-v14";
 
-/** A circle filled by quarters: full, three, two, one; a broken ring when not assessed. */
-export function GradeMark({ grade, className }: { grade: Match; className?: string }) {
-  const filled = reach(grade);
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true" className={cn("h-3.5 w-3.5 shrink-0", className)}>
-      <circle
-        cx="8"
-        cy="8"
-        r="6.75"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeDasharray={filled ? undefined : "2.6 2.6"}
-      />
-      {filled === 4 ? <circle cx="8" cy="8" r="4.75" fill="currentColor" /> : null}
-      {filled > 0 && filled < 4 ? (
-        <path
-          fill="currentColor"
-          d={
-            {
-              1: "M8 8V3.25A4.75 4.75 0 0 1 12.75 8Z",
-              2: "M8 3.25a4.75 4.75 0 0 1 0 9.5Z",
-              3: "M8 8V3.25A4.75 4.75 0 1 1 3.25 8Z",
-            }[filled]
-          }
-        />
-      ) : null}
-    </svg>
-  );
-}
-
-export function GradeChip({ grade, className }: { grade: Match; className?: string }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-body-sm font-semibold",
-        grade === "Not assessed" ? "border-dashed border-ink/50 bg-transparent text-ink" : bandClassName(grade),
-        className
-      )}
-    >
-      <GradeMark grade={grade} />
-      {grade}
-    </span>
-  );
-}
-
-type Axis = { label: string; grade: Match };
-type Measured = { label: string; grade: string };
+type Axis = { label: string; grade: Grade };
 
 /** The most that fits beside the chart. */
 const LINE = 15;
@@ -76,22 +27,11 @@ const HEIGHT = 340;
 const RADIUS = 92;
 
 /**
- * The radar. Rings are the four words, the outer one Highly Matching. An axis
- * that was not assessed has a hollow point at the centre. The same words are
- * its text alternative, and `GradeBars` beside it lists them in view.
+ * The radar. Rings are the four words, the outer one Very High. An axis
+ * with Not enough information has a hollow point at the centre. The same words are
+ * its text alternative, and the grade rows beside it list them in view.
  */
-export function RadarChart({
-  axes,
-  name,
-  measure = (grade) => reach(grade as Match),
-  className,
-}: {
-  axes: Measured[];
-  name: string;
-  /** How far an axis reaches for its grade, out of four. */
-  measure?: (grade: string) => number;
-  className?: string;
-}) {
+export function RadarChart({ axes, name, className }: { axes: Axis[]; name: string; className?: string }) {
   if (axes.length < 3) return null;
   const point = (index: number, fraction: number): [number, number] => {
     const angle = (index / axes.length) * 2 * Math.PI - Math.PI / 2;
@@ -105,7 +45,7 @@ export function RadarChart({
       aria-label={`${name}. ${axes.map((axis) => `${axis.label}: ${axis.grade}`).join(". ")}.`}
       className={cn("mx-auto block h-auto w-full max-w-[28rem]", className)}
     >
-      {MATCH_WORDS.map((word, ring) => (
+      {GRADE_WORDS.map((word, ring) => (
         <polygon
           key={word}
           points={path(axes.map(() => (4 - ring) / 4))}
@@ -119,13 +59,13 @@ export function RadarChart({
         return <line key={axis.label} x1={WIDTH / 2} y1={HEIGHT / 2} x2={x} y2={y} className="stroke-border" strokeWidth="1" />;
       })}
       <polygon
-        points={path(axes.map((axis) => measure(axis.grade) / 4))}
+        points={path(axes.map((axis) => gradeReach(axis.grade) / 4))}
         className="fill-violet-600/20 stroke-violet-600"
         strokeWidth="2"
         strokeLinejoin="round"
       />
       {axes.map((axis, index) => {
-        const [x, y] = point(index, measure(axis.grade) / 4);
+        const [x, y] = point(index, gradeReach(axis.grade) / 4);
         const [lx, ly] = point(index, 1.16);
         const lines = wrap(axis.label);
         const side = Math.abs(lx - WIDTH / 2) < 12 ? "middle" : lx > WIDTH / 2 ? "start" : "end";
@@ -138,7 +78,7 @@ export function RadarChart({
               cx={x}
               cy={y}
               r="4.5"
-              className={measure(axis.grade) ? "fill-violet-600 stroke-surface" : "fill-surface stroke-ink"}
+              className={gradeReach(axis.grade) ? "fill-violet-600 stroke-surface" : "fill-surface stroke-ink"}
               strokeWidth="2"
             />
             <text textAnchor={side} fontSize="13" className="fill-ink">
@@ -155,31 +95,13 @@ export function RadarChart({
   );
 }
 
-/** One row for each axis: the label, a bar of four blocks and the word. */
-export function GradeBars({ rows, label }: { rows: Axis[]; label: string }) {
-  return (
-    <ul aria-label={label} className="divide-y divide-border">
-      {rows.map((row) => (
-        <li key={row.label} className="grid gap-x-4 gap-y-1.5 py-2.5 roomy:grid-cols-[minmax(0,1fr)_9.5rem] roomy:items-center">
-          <span className="text-body font-medium">{row.label}</span>
-          <span className="flex items-center gap-3 roomy:block">
-            <span aria-hidden="true" className="flex w-24 shrink-0 gap-0.5 roomy:w-full">
-              {MATCH_WORDS.map((word, index) => (
-                <span
-                  key={word}
-                  className={cn(
-                    "h-1.5 flex-1 rounded-sm",
-                    index < reach(row.grade) ? "bg-violet-600" : "bg-ink/15"
-                  )}
-                />
-              ))}
-            </span>
-            <span className="block text-body-sm font-semibold roomy:mt-1">{row.grade}</span>
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
+/** The four graded words, best first. Not enough information has no place on the scale. */
+export const GRADE_WORDS = ["Very High", "High", "Medium", "Low"] as const;
+
+/** How far a bar or a chart reaches for a grade, out of four. Geometry only, never shown. */
+export function gradeReach(grade: string): number {
+  const index = (GRADE_WORDS as readonly string[]).indexOf(grade);
+  return index < 0 ? 0 : GRADE_WORDS.length - index;
 }
 
 const GRADE_TONE: Record<Grade, string> = {

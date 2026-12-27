@@ -8,7 +8,7 @@ import { InlineError } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import type { VHintReportResponse } from "@/lib/vhint-report";
+import type { VHintReportOut } from "@/lib/vhint-report-v14";
 
 export const DECISIONS = ["Proceed to next round", "Hold", "Do not proceed", "Refer to the functional head"];
 
@@ -16,7 +16,7 @@ export function DecisionPanel({
   report,
   onDecide,
 }: {
-  report: VHintReportResponse;
+  report: VHintReportOut;
   onDecide: (decision: string, reason: string) => Promise<void>;
 }) {
   const [reason, setReason] = React.useState("");
