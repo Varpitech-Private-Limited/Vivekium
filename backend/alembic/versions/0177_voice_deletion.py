@@ -1,7 +1,7 @@
 """Voice deletion records, the permitted break and the abandoned conversation.
 
 Revision ID: 0177_voice_deletion
-Revises: 0176_coverage_ledger
+Revises: 0179_vhint_v14
 
 Final Build Document section 5 (owner, 2026-12-28). Additive only.
 
@@ -24,7 +24,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0177_voice_deletion"
-down_revision = "0176_coverage_ledger"
+down_revision = "0179_vhint_v14"
 branch_labels = None
 depends_on = None
 
