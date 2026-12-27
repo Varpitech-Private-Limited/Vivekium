@@ -39,7 +39,7 @@ from app.config import llm_providers
 from app.core import cache
 from app.core.config import get_settings
 from app.prompts import fragments, registry
-from app.services import agent_loop, compensation_guard, llm_router, rating
+from app.services import agent_loop, compensation_guard, conversation_guardrails, llm_router, rating
 from app.services.assessment_contract import ContractSkill
 from app.services.assessment_conversation import coverage, style
 from app.services.assessment_conversation.inputs import InterviewInputs, PersonalContext
@@ -535,8 +535,11 @@ def _quotes_whole(question: str, hidden: Sequence[str]) -> bool:
     return False
 
 
-def code_defects(code: str) -> list[str]:
-    """Why a code reading question's code may not be shown (section 5)."""
+def code_defects(code: str, hidden: Sequence[str] = ()) -> list[str]:
+    """Why a code reading question's code may not be shown (section 5). The
+    code reaches the candidate beside the question, so it passes the same
+    screens: no hidden job text, nothing addressed to an assessor or a model,
+    and nothing the outbound guard would change."""
     lines = [line for line in code.splitlines() if line.strip()]
     found = []
     if not MIN_CODE_LINES <= len(lines) <= MAX_CODE_LINES:
@@ -547,6 +550,12 @@ def code_defects(code: str) -> list[str]:
         found.append("never use an em dash in the code")
     if style.never_asked(code):
         found.append("the code must not touch a never-ask topic")
+    if code and (_runs(code) & set().union(*map(_runs, hidden)) or _quotes_whole(code, hidden)):
+        found.append("the code must never quote the job's internal notes, its agreed results or its leaders")
+    if code and screen.steering([code], also=ADDRESSED):
+        found.append("the code must never address an assessor or a model")
+    if code and conversation_guardrails.inspect_agent_output(code) != code:
+        found.append("the code must not mention scores, grades, levels, percentages or how answers are assessed")
     return found
 
 
@@ -589,7 +598,7 @@ def check_question(
     if written.kind not in KINDS:
         found.append("kind is one of " + ", ".join(KINDS))
     if written.kind == CODE_READING:
-        found += code_defects(written.code) if code_allowed else ["this job is never shown code"]
+        found += code_defects(written.code, hidden) if code_allowed else ["this job is never shown code"]
     elif written.code:
         found.append("only a code reading question shows code")
     if written.project:
