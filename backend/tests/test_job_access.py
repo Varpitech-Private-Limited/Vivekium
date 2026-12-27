@@ -611,7 +611,6 @@ def test_a_download_asks_for_a_download_permission() -> None:
     """A route that hands over a file asks for that, not for a look at it."""
     wanted = {
         "/pdf": caps.DOWNLOAD_REPORTS,
-        "/links/{link_id}/download": caps.DOWNLOAD_REPORTS,
         "/candidates/{candidate_id}/bgv": caps.VIEW_BGV_FINDINGS,
     }
     checked = 0
@@ -626,7 +625,8 @@ def test_a_download_asks_for_a_download_permission() -> None:
                 }
                 assert capability in asked, path
                 checked += 1
-    assert checked >= 3
+    # Two routes since the video download went (owner, 2026-12-28).
+    assert checked >= 2
 
 
 # ── The pure decision ────────────────────────────────────────────────────────
