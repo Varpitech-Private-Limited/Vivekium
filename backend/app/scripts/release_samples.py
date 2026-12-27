@@ -9,7 +9,6 @@ is read or written.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import re
 from collections.abc import Callable, Coroutine
@@ -20,7 +19,8 @@ from app.scripts import sample_interviews
 from app.services.assessment_paper import coding_review
 from app.services.projects import ai_reasoning, evidence, limits, parsers
 from app.services.vhint import evidence as vhint_evidence
-from app.services.vhint import grading, prose, spec
+from app.services.vhint import analysis, generation, prose, spec
+from app.services.vhint.analysis import Asked
 
 logger = logging.getLogger(__name__)
 
@@ -118,42 +118,36 @@ async def _project_summary() -> Written:
 
 
 async def _report_narrative() -> Written:
-    skills = [
-        grading.Skill("SQL", spec.MUST_HAVE, 1, 85.0),
-        grading.Skill("Data modelling", spec.MUST_HAVE, 2, 45.0),
-    ]
-    units = [
-        vhint_evidence.Unit("e1", "SQL", spec.MUST_HAVE, vhint_evidence.SOURCE_ASSESSMENT, 100.0, 1.0,
-                            "right", "Find why a nightly query doubles its rows.",
-                            "Chose to check the join before removing the duplicates."),
-        vhint_evidence.Unit("e2", "Data modelling", spec.MUST_HAVE, vhint_evidence.SOURCE_ASSESSMENT, 0.0, 1.0,
-                            "wrong", "Choose how to keep the history of a customer's address.",
-                            "Chose to overwrite the address, which loses its history."),
-    ]
-    block = grading.requirements(skills, units, must_have_failed=False)
-    written = await prose.overall(
-        None,
-        context=prose.Context(brief=prose.Brief(
+    """Agent D grades the Job requirements of an invented candidate."""
+    asked = (
+        Asked("Q1", "SQL", "A nightly query doubles its rows. What do you check first?",
+              "I check the join before removing any duplicates, because a repeated key upstream "
+              "is the usual cause.", "Typed", "Must-have"),
+        Asked("Q2", "SQL", "What did you find the last time?",
+              "The customer key repeated after a migration, so I fixed the source table.",
+              "Typed", "Follow-up", parent="Q1"),
+        Asked("Q3", "Data modelling", "How do you keep the history of a customer's address?",
+              "I would overwrite the address with the new one.", "Typed", "Must-have"),
+    )
+    specs = analysis.checklist(
+        [analysis.Skill("SQL", spec.MUST_HAVE), analysis.Skill("Data modelling", spec.MUST_HAVE)], [], asked,
+    )[analysis.JOB_REQUIREMENTS]
+    base = {
+        "job": prose.Brief(
             "Data Engineer", "Junior", role_summary="Runs the daily pipelines behind a lender's risk reports.",
             leaders_need=("Engineers who find the cause, not the symptom.",),
-        )),
-        result=grading.overall("Junior", [block], skills, must_have_failed=False),
-        blocks=[{
-            "label": "Job-based Requirements", "grade": block.grade, "confidence": block.confidence,
-            "coverage": "Both must-have skills were assessed.",
-            "remarks": "The candidate looks for the cause of a wrong result, and has yet to show how history is kept.",
-            "contradictions": [],
-            vhint_evidence.ALIGNED: ["Checks the join first, so a wrong total is corrected at its source."],
-            vhint_evidence.PARTIAL: [],
-            vhint_evidence.GAPS: ["Overwrites a changed address, so an earlier report cannot be explained."],
-        }],
-        said={},
-    )
+        ).payload(),
+        "agreed_results": [],
+        "resume_study": {"history": [], "resume": vhint_evidence.FromCandidate("Data engineer, four years, SQL.")},
+        "questions": [{"ref": q.ref, "kind": q.kind, "follows": q.parent, "mode": q.mode,
+                       "question": q.question, "answer": vhint_evidence.FromCandidate(q.answer)} for q in asked],
+    }
+    kept = await generation.write_part(None, base, analysis.JOB_REQUIREMENTS, specs, {q.ref: q for q in asked})  # type: ignore[arg-type]
     return {
-        "narrative_written": bool(written["narrative"]),
-        "strength_and_gap_named": bool(written["strengths"] and written["gaps"]),
-        "no_figure": not re.search(r"\d|%|\bper\s?cent", json.dumps(written["narrative"]), re.IGNORECASE),
-    }, written
+        "every_item_graded": set(kept.items) == {s.key for s in specs},
+        "remark_written": bool(kept.fields.get("remark")),
+        "questions_written": bool(kept.fields.get("questions")),
+    }, {"items": kept.items, **kept.fields}
 
 
 #: One message each, so that each has the function's whole time.

@@ -9,7 +9,7 @@ import type { ReportAccess } from "@/components/report-access-panel";
 import type { JoinStayInputs, VHintListRow, VHintSettings } from "@/components/vhint/types";
 import { findCandidate, findJob } from "@/lib/demo-sim/actions";
 import { managersOf } from "@/lib/demo-sim/evaluation";
-import { draftOutcomes, NEXT_STEP, setupOf, visibleJobs } from "@/lib/demo-sim/hiring";
+import { draftOutcomes, setupOf, visibleJobs } from "@/lib/demo-sim/hiring";
 import { buildReport, PHRASE } from "@/lib/demo-sim/hiring-report";
 import type { AnalysisSettings, EmploymentCheck } from "@/lib/demo-sim/seed-hiring";
 import { getState, newId, update } from "@/lib/demo-sim/store";
@@ -30,16 +30,9 @@ const NOT_READY = "The V-HINT Analysis is not ready yet.";
 const NO_PERMISSION = "You do not have permission to do this.";
 const JOB_GRADES = ["Entry Level", "Junior", "Managerial", "Leadership", "CXO"];
 const WORK_MODES = ["Work from office", "Work from home", "Hybrid"];
-const DECISIONS = ["Proceed to next round", "Hold", "Do not proceed", "Refer to the functional head"];
+const DECISIONS = ["Shortlist", "Hold", "Not shortlisted"];
 const VERDICTS = ["Accurate", "Partly accurate", "Not accurate"];
 const SECTIONS = ["overall", "A", "B", "C", "D", "join_stay"];
-/** The decision each recommendation agrees with (spec section 10). */
-const AGREES: Record<string, string> = {
-  Proceed: "Proceed to next round",
-  "Proceed with focus areas": "Proceed to next round",
-  Hold: "Hold",
-  "Do not proceed": "Do not proceed",
-};
 const EMPHASIS: Record<string, Record<string, string>> = {
   "Entry Level": { A: "Highest", B: "Moderate", C: "Lower", D: "Moderate" },
   Junior: { A: "Highest", B: "Highest", C: "Lower", D: "Moderate" },
@@ -441,10 +434,10 @@ route("GET", `${V}/links/:id`, ({ params }) => {
 export const WRITING_MILESTONES: [kind: string, text: string][] = [
   ["TASK_STARTED", "Opening this candidate's graded assessment to write the V-HINT Analysis."],
   ["DOCUMENT_PARSED", "Reading the answers this candidate gave during the assessment."],
-  ["REQUIREMENTS_IDENTIFIED", "Listing what the saved criteria for this job ask a candidate to show."],
-  ["SKILLS_COMPARED", "Matching each answer to the part of the role it bears on."],
-  ["GAPS_IDENTIFIED", "Writing what the answers showed, and did not show, for each part of the role."],
-  ["RECOMMENDATIONS_GENERATED", "Reading the sections as one report so that none repeats another."],
+  ["REQUIREMENTS_IDENTIFIED", "Listing every requirement, area and agreed result this job is graded on."],
+  ["SKILLS_COMPARED", "Grading each requirement from the candidate's own answers, with its proof."],
+  ["GAPS_IDENTIFIED", "Combining the grades by this job's rules and writing the summary page."],
+  ["RECOMMENDATIONS_GENERATED", "Checking that every requirement has a grade and its reason before the report is released."],
   ["RESULTS_RECORDED", "Filing the V-HINT Analysis against this application."],
 ];
 export const MILESTONE_MS = 6000;
@@ -506,9 +499,9 @@ route("POST", `${V}/links/:id/manager-decision`, ({ params, body }) => {
     const member = staff(draft);
     need(draft, member, "submit_hiring_recommendation", params.id);
     const application = analysed(draft, member, params.id);
-    if (!decision || !DECISIONS.includes(decision)) throw refuse(422, "Choose one of the listed decisions.");
+    if (!decision || !DECISIONS.includes(decision)) throw refuse(422, "Choose Shortlist, Hold or Not shortlisted.");
     const given = (reason ?? "").trim();
-    if (!given && AGREES[NEXT_STEP[application.assessment.report!.overall].words] !== decision) throw refuse(422, "This differs from the V-HINT recommendation. Give a short reason.");
+    if (!given && decision === "Not shortlisted") throw refuse(422, "Give a short reason for Not shortlisted.");
     if (given && (words(given) > 25 || given.includes("\u2014"))) throw refuse(422, "Keep the reason to 25 words, without a long dash.");
     draft.hiring.decisions[application.id] = { choice: decision, reason: given, by: member.name, at: now() };
     out = responseFor(draft, member, application);

@@ -13,9 +13,9 @@ call (`invoke_llm(..., schema=...)`).
 
 STRICT WHERE IT CAN BE. OpenAI strict mode needs every object closed
 (`additionalProperties: false`) with every property required (an optional field
-is a nullable type). Three shapes are maps keyed by ids that change per call
-(Miti's per-competency bands, V-HINT tagging and writing) and one has keys
-that depend on which readings were assessed (V-HINT join and stay). Those are
+is a nullable type). One shape is a map keyed by ids that change per call
+(Miti's per-competency bands), one has keys that depend on which readings were
+assessed (V-HINT join and stay) and one answers two shapes (V-HINT Agent D). Those are
 sent as `strict: false` JSON schemas: still a schema, never `json_object`, and
 the trace records `schema_mode` "json_schema" rather than "strict".
 """
@@ -41,7 +41,6 @@ _VERDICT: dict[str, Any] = {"type": "string", "enum": ["strong", "some", "none"]
 _BANDS = ["strong", "solid", "partial", "weak", "absent", "contradicted"]
 _SKILL_BUCKETS = ["must_have", "nice_to_have", "behavioural"]
 _ROLE_OFFER_KEYS = ("growth", "scope", "pay_path", "manager_style", "learning", "location_flexibility")
-_FROM_TEXT = _obj({"from": _STRINGS, "text": _STR})
 _READING = _obj({"statement": _STR, "rationale": _STR, "probes": _STRINGS})
 
 #: {schema name: (schema, strict)}.
@@ -213,36 +212,9 @@ SCHEMAS: dict[str, tuple[dict[str, Any], bool]] = {
         })},
     }), True),
     # services/vhint/prose.py, report_synthesis; the schema name is the prompt's.
-    # Tagging and writing are keyed by per-call ids.
-    "vhint_tagging": ({
-        "type": "object",
-        "properties": {
-            key: {"type": "object", "additionalProperties": _STR}
-            for key in ("functional_alignment", "business_match", "performance_outcomes", "outcomes")
-        },
-    }, False),
-    "vhint_writing": ({
-        "type": "object",
-        "properties": {
-            "lines": {"type": "object", "additionalProperties": {
-                "type": "object",
-                "properties": {"finding": _STR, "points": {"type": "object", "additionalProperties": _STR}},
-            }},
-            "groups": {"type": "object", "additionalProperties": _STR},
-            "remarks": _STR,
-            "contradictions": {"type": "array", "items": {
-                "type": "object", "properties": {"line": _STR, "text": _STR},
-            }},
-            "assumptions": _STRINGS,
-            "probes": _STRINGS,
-        },
-    }, False),
-    "vhint_overall": (_obj({
-        "narrative": _STR,
-        "strengths": {"type": "array", "items": _FROM_TEXT},
-        "gaps": {"type": "array", "items": _FROM_TEXT},
-        "focus": _STRINGS,
-    }), True),
+    # Agent D answers two shapes (a part, the summary page), so its schema is
+    # an open object; `vhint.analysis` checks every field.
+    "vhint_analysis": ({"type": "object"}, False),
     # Only the assessed readings may be written, so neither key is required.
     "vhint_join_stay": ({
         "type": "object",

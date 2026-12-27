@@ -1,17 +1,16 @@
-"""A scripted model for the V-HINT prompts (`services/vhint/prose` and the two
-set-up suggestions). It answers from what it was sent, inside every rule, and
-keeps each request so a test can read what a model was told.
+"""A scripted model for the V-HINT prompts (`services/vhint/prose`, Agent D,
+and the two set-up suggestions). It answers from what it was sent, inside every
+rule, and keeps each request so a test can read what a model was told.
 
 `spoil(kind, attempt, reply)` may change a draft: that is how a test makes one
-break a rule. `areas` maps a skill to its working areas; a skill it does not
-name bears on nothing.
+break a rule. Agent D's kinds are the part keys and "summary".
 """
 from __future__ import annotations
 
 import itertools
 import json
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import Any
 
 from app.services.vhint import join_stay, spec
@@ -32,11 +31,10 @@ _WHO = ("lenders", "support", "newcomers", "finance", "operators", "customers", 
 
 class Model:
     def __init__(
-        self, *, areas: Mapping[str, Mapping[str, str]] | None = None, outcome: str | None = None,
-        spoil: Callable[[str, int, dict], Any] | None = None,
+        self, *, grade: str = "High", spoil: Callable[[str, int, dict], Any] | None = None,
     ) -> None:
-        self.areas = areas
-        self.outcome = outcome
+        #: The grade word every sub-parameter is given.
+        self.grade = grade
         self.spoil = spoil
         self.calls: Counter[str] = Counter()
         self.requests: list[tuple[str, dict]] = []
@@ -58,10 +56,6 @@ class Model:
         return [f"When a {how.lower()} {what} last {did} {who}, what did you change?"
                 for who, did, what, how in asked]
 
-    def _points(self, payload: dict, *standings: str) -> list[dict]:
-        ids = [p["id"] for block in payload["parameters"] for s in standings for p in block[s]]
-        return [{"from": ids[:2], "text": self._sentence()}] if ids else []
-
     def told(self, kind: str) -> list[dict]:
         return [payload for name, payload in self.requests if name == kind]
 
@@ -78,17 +72,10 @@ class Model:
         return json.dumps(reply)
 
     def _answer(self, payload: dict, system: str) -> tuple[str, dict]:
-        if "questions" in payload:
-            return "tag", self._tags(payload)
-        if "parameter" in payload:
-            return payload["parameter"]["label"], self._parameter(payload)
-        if "overall" in payload:
-            return "overall", {
-                "narrative": self._prose(spec.REMARKS_MIN_WORDS + 5),
-                "strengths": self._points(payload, "aligned"),
-                "gaps": self._points(payload, "partial", "gaps"),
-                "focus": [self._sentence()],
-            }
+        if payload.get("task") == "part":
+            return payload["part"]["key"], self._part(payload)
+        if payload.get("task") == "summary":
+            return "summary", self._summary()
         if "joining" in payload or "stay" in payload:
             return "join_stay", {
                 key: {"statement": self._sentence(),
@@ -103,36 +90,43 @@ class Model:
             }}
         return "outcomes", {"outcomes": [o["text"] for o in OUTCOMES]}
 
-    def _tags(self, payload: dict) -> dict:
-        def area(parameter: dict, question: dict) -> str:
-            if self.areas is None:
-                return next(iter(parameter["areas"]))
-            return self.areas.get(question["skill"], {}).get(parameter["key"], "none")
+    def _source(self, payload: dict, item: dict) -> str:
+        """The questions prepared for the item, else the first answered one."""
+        if item["linked"]:
+            return ", ".join(item["linked"])
+        answered = [q["ref"] for q in payload["questions"] if q["answer"] != "No answer was given."]
+        return answered[0] if answered else ""
 
-        chosen = {
-            p["key"]: {q["id"]: area(p, q) for q in payload["questions"]}
-            for p in payload["parameters"]
-        }
-        outcome = self.outcome or (payload["outcomes"] or [{"id": "none"}])[0]["id"]
-        return chosen | {"outcomes": {q["id"]: outcome for q in payload["questions"]}}
-
-    def _parameter(self, payload: dict) -> dict:
-        lines = [line for group in payload["groups"] for line in group["lines"]]
+    def _part(self, payload: dict) -> dict:
+        key = payload["part"]["key"]
+        results = key == "performance_outcomes"
         return {
-            "lines": {
-                line["id"]: {"finding": self._sentence(), "points": {
-                    place: self._sentence()
-                    for place in dict.fromkeys(e["counts_as"] for e in line["assessment"])
-                    if place != "not reviewed"
-                }}
-                for line in lines
-            },
-            "groups": {g["key"]: self._prose(spec.GROUP_MIN_WORDS) for g in payload["groups"]},
-            "remarks": self._prose(spec.REMARKS_MIN_WORDS + 5),
-            "contradictions": [
-                {"line": line["id"], "text": "Two readings differ: " + self._sentence()}
-                for line in lines if line["may_contradict"]
+            "items": [
+                {"key": item["key"], "grade": self.grade, "proof": "Shown",
+                 "source": f"Resume, {self._source(payload, item)}".rstrip(", "),
+                 "remark": self._prose(spec.REMARKS_MIN_WORDS + 5), "reason": None,
+                 "reached": "Reached" if results else None, "area": "delivery" if results else None}
+                for item in payload["part"]["items"]
             ],
-            "assumptions": [],
-            "probes": self._probes(),
+            "remark": self._prose(spec.REMARKS_MIN_WORDS + 5),
+            "quote": None,
+            "questions": self._probes(),
+            "resume_claims": [{"claim": self._sentence(), "answers": self._sentence(), "result": "Supported"}]
+            if key == "job_requirements" else [],
+            "after_joining": {"grade": self.grade, "proof": "Only stated", "source": "Q1",
+                              "remark": self._prose(spec.REMARKS_MIN_WORDS + 5), "reason": None}
+            if results else None,
+        }
+
+    def _summary(self) -> dict:
+        return {
+            "remark": self._prose(spec.REMARKS_MIN_WORDS + 5),
+            "strengths": [self._sentence() for _ in range(3)],
+            "confirm": self._probes()[:2],
+            "first_90_days": [
+                {"period": period, "support": self._sentence(), "agree": self._sentence()}
+                for period in ("First 30 days", "Days 31 to 60", "Days 61 to 90", "By day 90")
+            ],
+            "conversation_remark": self._prose(spec.REMARKS_MIN_WORDS + 5),
+            "clarity": {"grade": "High", "remark": self._prose(spec.REMARKS_MIN_WORDS + 5)},
         }

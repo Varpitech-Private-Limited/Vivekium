@@ -287,11 +287,11 @@ export function draftOutcomes(job: Job): string[] {
 }
 
 /** The suggested next step for each overall grade, in the product's words. */
-export const NEXT_STEP: Record<Grade, { words: string; choice: string; why: string }> = {
-  "Very High": { words: "Proceed", choice: "Proceed to next round", why: "Arrange the next conversation while the candidate is still available." },
-  High: { words: "Proceed with focus areas", choice: "Proceed to next round", why: "Arrange the next conversation and spend it on the focus areas." },
-  Medium: { words: "Hold", choice: "Hold", why: "Ask the suggested questions before deciding, because parts of the picture are still open." },
-  Low: { words: "Do not proceed", choice: "Do not proceed", why: "The answers do not support this role. Speak to the candidate if you know something the assessment did not hear." },
+export const NEXT_STEP: Record<Grade, { words: string; why: string }> = {
+  "Very High": { words: "Proceed", why: "Arrange the next conversation while the candidate is still available." },
+  High: { words: "Proceed with focus areas", why: "Arrange the next conversation and spend it on the focus areas." },
+  Medium: { words: "Hold", why: "Ask the suggested questions before deciding, because parts of the picture are still open." },
+  Low: { words: "Do not proceed", why: "The answers do not support this role. Speak to the candidate if you know something the assessment did not hear." },
 };
 
 // Background verification -----------------------------------------------------

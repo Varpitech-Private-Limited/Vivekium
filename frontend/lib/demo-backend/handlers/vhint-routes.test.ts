@@ -56,7 +56,7 @@ describe("V-HINT demo routes", () => {
     const order = ["Highly Matching", "Matching", "Partly Matching", "Not Matching"];
     expect(phrases.every((phrase: string) => order.includes(phrase))).toBe(true);
     expect(phrases).toEqual([...phrases].sort((a: string, b: string) => order.indexOf(a) - order.indexOf(b)));
-    expect(backend.body.at(-1)).toMatchObject({ grades: { A: "Low", B: "Medium", C: "Low", D: "Low" }, decision: "Do not proceed" });
+    expect(backend.body.at(-1)).toMatchObject({ grades: { A: "Low", B: "Medium", C: "Low", D: "Low" }, decision: "Not shortlisted" });
   });
 
   it("serves the 5.0 report with its decision, and no number beside a grade", async () => {
@@ -82,12 +82,14 @@ describe("V-HINT demo routes", () => {
     expect((await call("GET", "/api/v2/vhint/links/nobody/state")).status).toBe(404);
   });
 
-  it("needs a reason for a decision that differs from the recommendation", async () => {
+  it("needs a reason for Not shortlisted, and none for Shortlist or Hold", async () => {
     const url = "/api/v2/vhint/links/app-meena-data/manager-decision";
-    expect((await call("POST", url, { decision: "Hold", reason: null })).status).toBe(422);
-    const agreed = await call("POST", url, { decision: "Proceed to next round", reason: null });
-    expect(agreed.body.decision).toMatchObject({ choice: "Proceed to next round" });
-    expect((await call("GET", "/api/v2/vhint/jobs/job-data/analyses")).body[0].decision).toBe("Proceed to next round");
+    expect((await call("POST", url, { decision: "Do not proceed", reason: "No." })).status).toBe(422);
+    expect((await call("POST", url, { decision: "Not shortlisted", reason: null })).status).toBe(422);
+    expect((await call("POST", url, { decision: "Hold", reason: null })).status).toBe(200);
+    const agreed = await call("POST", url, { decision: "Shortlist", reason: null });
+    expect(agreed.body.decision).toMatchObject({ choice: "Shortlist" });
+    expect((await call("GET", "/api/v2/vhint/jobs/job-data/analyses")).body[0].decision).toBe("Shortlist");
   });
 
   it("locks once, and asks a reason for a change after the lock", async () => {
