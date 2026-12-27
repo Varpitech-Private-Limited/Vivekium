@@ -287,8 +287,10 @@ def _prediction_sql() -> str:
                va.overall_phrase, va.recommendation, va.report_version, va.settings_version,
                va.model_id, va.prompt_version,
                COALESCE(va.content_json #>> '{{joining,likelihood}}',
+                        va.content_json #>> '{{joining,grade}}',
                         va.content_json #>> '{{join_stay,join,grade}}') AS join_word,
                COALESCE(va.content_json #>> '{{stay,likelihood}}',
+                        va.content_json #>> '{{stay,grade}}',
                         va.content_json #>> '{{join_stay,stay,grade}}') AS stay_word,
                e.id AS evaluation_id, e.confidence
         FROM job_candidate_links l

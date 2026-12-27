@@ -5,7 +5,7 @@
 // the candidate, the position and the company repeated on every page. A row, a
 // card or a question moves to the next page whole; only one longer than a page
 // is cut. Nothing is reworded here.
-import { correctLabel, evidenceLead, isInterviewItem, optionsIn, reach, type Code, type Group, type InterviewItem, type Match, type Prediction, type ReportParameter, type TranscriptItem, type VHintReport } from "@/lib/vhint-report";
+import { correctLabel, evidenceLead, isInterviewItem, optionsIn, reach, type Code, type Group, type InterviewItem, type Match, type Likely, type ReportParameter, type TranscriptItem, type VHintReport } from "@/lib/vhint-report";
 import { measure, Page, printable, writePdf, type Font, type Rgb } from "./writer";
 
 const hex = (value: string): Rgb => [1, 3, 5].map((at) => parseInt(value.slice(at, at + 2), 16)) as unknown as Rgb;
@@ -479,30 +479,30 @@ function probes(flow: Flow, about: string, items: string[]): void {
 const facts = (flow: Flow, head: [string, string], rows: [string, string][]) =>
   flow.table(head, rows.map(([label, reading]) => [text(label, S.tdBold, 51 * MM), text(reading, S.td, WIDTH - 59 * MM)]), [55 * MM, WIDTH - 55 * MM]);
 
-function prediction(flow: Flow, title: string, purpose: string, block: Prediction): void {
+function likelyOut(flow: Flow, purpose: string, block: Likely): void {
   const widths = [WIDTH * 0.3, WIDTH * 0.7];
   const [first, second] = widths.map((width) => width - 6 * MM);
-  const head = heading(title, purpose, block.grade);
+  const head = heading(block.title, purpose);
   const said = columns(
     [
-      [...text("Likelihood", S.label, first, "centre"), gap(2 * MM), ...text(block.likelihood, S.big, first, "centre"), gap(2.5 * MM), steps(LIKELIHOODS.indexOf(block.likelihood) + 1, first), gap(2 * MM)],
-      [...text(block.statement, S.h3, second), gap(1.5 * MM), ...text(block.limits, S.muted, second)],
+      [...text("Grade", S.label, first, "centre"), gap(2 * MM), ...text(block.grade, S.big, first, "centre"), gap(2.5 * MM), steps(LIKELIHOODS.indexOf(block.grade) + 1, first), gap(2 * MM)],
+      [...text("Remarks.", S.h3, second), gap(1.5 * MM), ...text(block.limits, S.muted, second)],
     ],
     widths,
     true,
   );
   flow.need(head.h + said.h + 30 * MM);
-  flow.put([head, said, gap(3 * MM), ...paras(block.rationale, S.body, WIDTH), gap(3 * MM)]);
-  if (block.signals.length) {
-    facts(flow, ["Signal", "What was recorded"], block.signals.map((signal) => [signal.label, signal.reading]));
+  flow.put([head, said, gap(3 * MM), ...paras(block.remark, S.body, WIDTH), gap(3 * MM)]);
+  if (block.checks.length) {
+    flow.table(
+      ["Check", "Grade", "Reason"],
+      block.checks.map((check) => [text(check.label, S.tdBold, 51 * MM), text(check.grade, S.td, 31 * MM), text(check.reason, S.td, WIDTH - 94 * MM)]),
+      [55 * MM, 35 * MM, WIDTH - 90 * MM],
+    );
     flow.space(3 * MM);
   }
-  const open = bullets("Not known", block.unknowns, INNER);
-  if (open.length) {
-    flow.card(open);
-    flow.space(3 * MM);
-  }
-  probes(flow, title, block.probes);
+  flow.put([...text(block.survey, S.muted, WIDTH), gap(3 * MM)]);
+  probes(flow, block.title, block.questions);
   flow.space(7 * MM);
 }
 
@@ -593,7 +593,7 @@ function itemOut(item: TranscriptItem, situation: boolean): Box[] {
     return options ? listed(options, kind, INNER) : paras(words, kind, INNER);
   };
   return [
-    columns([text(`Question ${item.number}. ${item.kind}`, S.label, INNER - right), item.result ? [chip(item.result, right, "right")] : []], [INNER - right, right]),
+    columns([text(`${item.reference ?? `Question ${item.number}`}. ${item.kind}`, S.label, INNER - right), item.result ? [chip(item.result, right, "right")] : []], [INNER - right, right]),
     gap(MM),
     ...(situation && item.situation ? [...text(item.case_title ?? "The situation", S.h3, INNER), ...paras(item.situation, S.small, INNER), gap(2 * MM)] : []),
     ...paras(item.question, S.value, INNER),
@@ -689,8 +689,8 @@ export function vhintPdf(report: VHintReport): Uint8Array {
   opening(flow, report);
   overall(flow, report);
   for (const block of report.parameters) parameterOut(flow, block);
-  prediction(flow, "Joining Prediction", "How likely the candidate is to accept and join. It is separate from the four parameters.", report.joining);
-  prediction(flow, "Stay Prediction", "How likely the candidate is to stay and contribute. It is separate from the joining prediction.", report.stay);
+  likelyOut(flow, "Join and Stay. Based on what the candidate told us. It is separate from the four parameters.", report.joining);
+  likelyOut(flow, "Join and Stay. Based on what the candidate told us, for the years the employer chose.", report.stay);
   proctoring(flow, report);
   background(flow, report);
   transcript(flow, report);

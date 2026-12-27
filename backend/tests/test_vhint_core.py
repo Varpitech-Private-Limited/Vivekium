@@ -5,6 +5,7 @@ Phase 4 plan steps 1 to 3 (docs/history/rebuild/phase-4-v-hint.md).
 from __future__ import annotations
 
 import asyncio
+import io
 import importlib.util
 import json
 import pathlib
@@ -12,13 +13,15 @@ import uuid
 from datetime import datetime, timezone
 
 import pytest
+from pypdf import PdfReader
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from app.core.db import superadmin_scope
 from app.models.enums import Role
+from app.schemas.vhint_report import VHintReport
 from app.services import erasure, llm_router, rating
-from app.services.vhint import facts, generation, join_stay, spec, text_rules
+from app.services.vhint import facts, generation, join_stay, pdf, spec, text_rules
 from app.workers import dispatch, tasks
 from app.workers.runtime import TaskContext
 from harness.doubles.vhint_model import OUTCOMES, Model
@@ -46,21 +49,21 @@ ROLE_OFFER = {
 } | {"pay_path": {"level": "Partly", "example": "Reviewed once a year"}}
 PAY = {"pay_min_inr": 1_000_000, "pay_max_inr": 1_400_000}
 
-#: The owner's sample shape (spec section 18.6): two jobs of about two years
-#: left by choice, growth and manager style offered, pay path partly.
+#: Words a candidate typed into private answers: no employer account may ever
+#: read them (build document section 6, step 5).
+PRIVATE = "Kavitha in payroll said the night shifts are brutal"
 ANSWERS = {
-    "notice": {"notice_days": 90, "negotiable": "Yes"},
-    "other_offers": {"status": "None", "decision_date": None},
-    "counter_offer": {"stance": "Would consider"},
-    "interest_in_role": {"text": "The team lead path."},
-    "keep_words": {"text": "A manager who teaches and a clear path."},
-    "top_drivers": {"drivers": ["growth", "manager_style", "pay_path"]},
-    "past_jobs": {"jobs": [
-        {"employer": "Acme Labs", "from": "2019-01", "to": "2021-01",
-         "reason": "Wanted to grow.", "ended_by": "My choice"},
-        {"employer": "Beta Works", "from": "2021-02", "to": "2023-02",
-         "reason": "No growth path left.", "ended_by": "My choice"},
-    ]},
+    "urgency": {"choices": ["I am waiting for the right role"], "explanation": "Stable job now."},
+    "top_three": {"choices": ["Career growth", "Role", "Pay"], "explanation": PRIVATE},
+    "leave_reason": {"choices": ["Growth"], "explanation": PRIVATE},
+    "counter_fix": {"choices": ["I might stay"], "explanation": PRIVATE},
+    "other_offers": {"choices": ["No"], "explanation": None},
+    "two_offers": {"choices": ["Role"], "explanation": PRIVATE},
+    "heard": {"choices": ["Work hours and load"], "explanation": PRIVATE},
+    "growth": {"choices": ["Leading a team"], "explanation": None},
+    "manager": {"choices": ["Close guidance"], "explanation": None},
+    "must_be_true": {"choices": ["A clear path to grow", "A supportive manager"],
+                     "explanation": "A manager who teaches."},
 }
 
 
@@ -238,11 +241,31 @@ async def test_lock_then_generate(world, monkeypatch) -> None:
                 {"l": link},
             ),
         )
-        # The pay ask is open and the notice needs its buy-out; two of three
-        # drivers are met in full.
-        assert (content["joining"]["likelihood"], content["stay"]["likelihood"]) == (
-            "Medium", "Medium"
-        )
+        # Seven checks a part, each a grade word and one line of reason; the
+        # questions and answers end with Join and Stay; no private words anywhere.
+        for part in ("joining", "stay"):
+            assert len(content[part]["checks"]) == 7
+            assert content[part]["grade"] in (*join_stay.GRADES, join_stay.NOT_ENOUGH)
+        assert content["stay"]["title"] == "Likely to stay for 3 years"
+        last = content["transcript"]["sections"][-1]
+        assert last["key"] == "join_stay" and last["items"][0]["reference"] == "J1"
+        heard = next(i for i in last["items"] if i["question"].startswith("What have you heard"))
+        assert heard["answer"] == "Private answer. Topic for discussion: work hours and load."
+        assert PRIVATE not in json.dumps(content) and "Kavitha" not in json.dumps(content)
+        # Step 5: no employer account reads the words, on any route that shows
+        # answers: the report and the transcript, and the PDF made from that
+        # report (its route asks for a download consent this world lacks).
+        for path in (f"/api/v2/vhint/links/{link}", f"/api/v2/assessments/transcripts/links/{link}"):
+            read = await api.http.get(path)
+            assert read.status_code == 200, (path, read.text[:300])
+            assert "Kavitha" not in read.text and "brutal" not in read.text, path
+            assert "work hours and load" in read.text, path
+        shown = (await api.http.get(f"/api/v2/vhint/links/{link}")).json()
+        drawn = pdf.render(VHintReport.model_validate(
+            {key: shown[key] for key in VHintReport.model_fields}
+        ))
+        printed = " ".join(page.extract_text() for page in PdfReader(io.BytesIO(drawn)).pages)
+        assert "Kavitha" not in printed and "brutal" not in printed
         assert len(content["parameters"][3]["groups"][-1]["lines"]) == spec.OUTCOME_COUNT
 
         # With a reason the locked grade changes, as a new version.
@@ -324,24 +347,30 @@ async def test_the_candidate_answers_join_and_stay_without_seeing_the_employer_i
             assert body["due"] and not body["finished"] and body["answers"] == {}
             assert body["intro"] == join_stay.INTRO
             assert [q["key"] for q in body["questions"]] == list(join_stay.QUESTION_KEYS)
-            assert {q["section"] for q in body["questions"]} == {"About joining", "About staying"}
-            counter = next(q for q in body["questions"] if q["key"] == "counter_offer")
-            assert counter["options"] == ["Would stay", "Would consider", "Would leave"]
-            # Never the horizon, the needed-by date or the role offer (V-55).
+            assert {q["part"] for q in body["questions"]} == {"join", "stay"}
+            counter = next(q for q in body["questions"] if q["key"] == "counter_fix")
+            assert counter["options"] == ["Yes, I would stay", "I might stay", "No, I would still leave"]
+            heard = next(q for q in body["questions"] if q["key"] == "heard")
+            assert heard["private"] and heard["notice"] == join_stay.PRIVATE_NOTICE
+            # Only the expected years cross; never the date, the offer or money.
+            assert any("stay for 3 years" in q["text"] for q in body["questions"])
             for secret in ("2031-07-19", "stay_horizon", "needed_by", "role_offer",
                            "Reviewed once a year", "150000"):
                 assert secret not in got.text, secret
 
-            saved = client.put(url, json={"key": "notice", "answer": {"notice_days": 60, "negotiable": "Yes"}})
+            saved = client.put(url, json={"key": "urgency", "answer": {"choices": ["I am only exploring"]}})
             assert saved.status_code == 200, saved.text
-            assert client.put(url, json={"key": "notice", "answer": {"notice_days": 900}}).status_code == 422
+            assert client.put(url, json={"key": "urgency", "answer": {"choices": ["Soon"]}}).status_code == 422
             assert client.put(url, json={"key": "salary", "answer": None}).status_code == 422
             skipped = client.put(url, json={"key": "other_offers", "answer": None})
             assert skipped.json()["answers"]["other_offers"] == {"skipped": True}
-            scrubbed = client.put(
-                url, json={"key": "keep_words", "answer": {"text": "I got married last year. Growth keeps me."}}
-            )
-            assert scrubbed.json()["answers"]["keep_words"] == {"text": "Growth keeps me."}
+            scrubbed = client.put(url, json={"key": "heard", "answer": {
+                "choices": ["Leadership"],
+                "explanation": "I got married last year. Mr. Verma said the boss shouts.",
+            }})
+            assert scrubbed.json()["answers"]["heard"] == {
+                "choices": ["Leadership"], "explanation": "[name removed] said the boss shouts.",
+            }
             assert "2031-07-19" not in scrubbed.text
 
             # Once the assessment has begun the step is no longer due.
@@ -351,7 +380,7 @@ async def test_the_candidate_answers_join_and_stay_without_seeing_the_employer_i
             assert done.status_code == 200 and done.json()["finished"] is True
 
             await cw.set_conversation(factory, world, completed_at=datetime.now(timezone.utc))
-            late = client.put(url, json={"key": "counter_offer", "answer": {"stance": "Would leave"}})
+            late = client.put(url, json={"key": "counter_fix", "answer": {"choices": ["I might stay"]}})
             assert late.status_code == 409, late.text
         rows = await cw.committed(
             factory,
@@ -359,6 +388,6 @@ async def test_the_candidate_answers_join_and_stay_without_seeing_the_employer_i
             l=str(world.link),
         )
         assert rows[0].finished_at is not None
-        assert set(rows[0].answers_json) == {"notice", "other_offers", "keep_words"}
+        assert set(rows[0].answers_json) == {"urgency", "other_offers", "heard"}
     finally:
         await cw.cleanup(factory, world)

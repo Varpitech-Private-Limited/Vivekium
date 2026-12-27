@@ -33,8 +33,8 @@ SQL = """
 SELECT cr.tenant_id::text AS tenant_id,
        coalesce(nullif(trim(j.department), ''), 'unspecified') AS job_family,
        cr.predicted_grade AS grade_word,
-       va.content_json->'joining'->>'likelihood' AS join_word,
-       va.content_json->'stay'->>'likelihood' AS stay_word,
+       coalesce(va.content_json->'joining'->>'likelihood', va.content_json->'joining'->>'grade') AS join_word,
+       coalesce(va.content_json->'stay'->>'likelihood', va.content_json->'stay'->>'grade') AS stay_word,
        cr.outcome
 FROM calibration_records cr
 JOIN jobs j ON j.id = cr.job_id
