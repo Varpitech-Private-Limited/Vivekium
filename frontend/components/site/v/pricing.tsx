@@ -71,7 +71,7 @@ export function PricingPage() {
                   <th>Entry Level or Junior reports</th>
                   <th>Managerial reports</th>
                   <th>Leadership or CXO reports</th>
-                  <th><span className="sr-only">Buy</span></th>
+                  <th className="relative"><span className="sr-only">Buy</span></th>
                 </tr>
               </thead>
               <tbody>
