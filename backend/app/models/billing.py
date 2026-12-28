@@ -234,7 +234,7 @@ class BillingPlan(Base):
 
     id: Mapped[str] = mapped_column(String(20), primary_key=True)
     name: Mapped[str] = mapped_column(String(40), nullable=False)
-    #: Credits the plan grants (migration 0173 renamed the column from reports).
+    #: Credits the plan grants (migration 0173; `reports` is the old column, dropped later).
     credits: Mapped[int] = mapped_column(Integer, nullable=False)
     price_inr: Mapped[int] = mapped_column(Integer, nullable=False)
     #: A one-time plan (the Trial, shown as First Time Purchase) can be bought

@@ -1,10 +1,13 @@
 """Credits by job level, charged when a V-HINT report is ready (final build
 document 2026-12-27, sections 1 item 2, 11 and 15).
 
-1. `billing_plans.reports` becomes `credits`, and `validity_days` becomes
-   `validity_months`: the Trial lasts one calendar month (1), the paid plans
-   three (NULL, the rule). The figures are unchanged: one
-   report was one credit, so every balance converts one to one, in place.
+1. `billing_plans.credits` and `validity_months` are added beside `reports`
+   and `validity_days` (expand, then contract: the previous release still
+   reads the old columns while this one migrates, database.md). `credits`
+   copies `reports`: one report was one credit, so every balance converts one
+   to one. The Trial lasts one calendar month (1), the paid plans three
+   (NULL, the rule). The old columns are dropped in a later release (register,
+   owed change 34).
 2. The ledger learns two events: `report_ready` (the one charge, 1, 2 or 4
    credits by the job's level) and `report_refund` (a credit returned for a
    report that failed or never became ready).
@@ -177,10 +180,21 @@ def _backfill_purchase_identity() -> None:
 def upgrade() -> None:
     op.execute("SELECT set_config('app.bypass_rls', 'on', true)")
 
-    op.execute("ALTER TABLE billing_plans RENAME COLUMN reports TO credits")
+    # Added beside the old columns, never renamed: the release still serving
+    # reads `reports` and `validity_days` until `live` moves.
+    op.execute("ALTER TABLE billing_plans ADD COLUMN credits integer NOT NULL DEFAULT 1")
+    op.execute("UPDATE billing_plans SET credits = reports")
+    op.execute("ALTER TABLE billing_plans ALTER COLUMN credits DROP DEFAULT")
+    op.execute(
+        "ALTER TABLE billing_plans ADD CONSTRAINT ck_billing_plans_credits CHECK (credits > 0)"
+    )
     # The Trial lasts one calendar month from purchase (build document: "one
     # month"), not 30 days; the paid plans keep the three-month rule (NULL).
-    op.execute("ALTER TABLE billing_plans RENAME COLUMN validity_days TO validity_months")
+    op.execute("ALTER TABLE billing_plans ADD COLUMN validity_months integer")
+    op.execute(
+        "ALTER TABLE billing_plans ADD CONSTRAINT ck_billing_plans_validity_months "
+        "CHECK (validity_months IS NULL OR validity_months > 0)"
+    )
     op.execute("UPDATE billing_plans SET validity_months = CASE WHEN one_time THEN 1 END")
 
     op.execute("ALTER TABLE credit_ledger DROP CONSTRAINT ck_credit_ledger_event_type")
@@ -322,6 +336,7 @@ def downgrade() -> None:
         "ALTER TABLE credit_ledger ADD CONSTRAINT ck_credit_ledger_event_type "
         f"CHECK ({_event_check(_EVENTS_BEFORE)})"
     )
-    op.execute("ALTER TABLE billing_plans RENAME COLUMN credits TO reports")
-    op.execute("UPDATE billing_plans SET validity_months = CASE WHEN one_time THEN 30 END")
-    op.execute("ALTER TABLE billing_plans RENAME COLUMN validity_months TO validity_days")
+    op.execute("ALTER TABLE billing_plans DROP CONSTRAINT ck_billing_plans_validity_months")
+    op.execute("ALTER TABLE billing_plans DROP CONSTRAINT ck_billing_plans_credits")
+    op.drop_column("billing_plans", "validity_months")
+    op.drop_column("billing_plans", "credits")
