@@ -1,6 +1,6 @@
 # Final Build release, 2026-12-28
 
-**Status:** measurement. **Register:** W-115 to W-125. **Pull request:** 229 (`feat/final-build`).
+**Status:** measurement. **Register:** W-115 to W-126. **Pull requests:** 229 (`feat/final-build`), 230 (the report in a new tab).
 
 This records what was released, what was checked on production and how, and what was not checked. Every claim below names its evidence.
 
@@ -34,11 +34,24 @@ This records what was released, what was checked on production and how, and what
 | Candidates list | `https://demo.vivekium.com/org/candidates?job=job-backend` as the Company Owner, 1366 by 768 | Seven columns (Name, AI Match, V-HINT, Join, Compensation, Resume, Action); ten rows a page ("Showing 1 to 10 of 13"); grades in words; no digit or percent in any row; decisions Shortlist, Hold, Not shortlisted; no horizontal scroll |
 | Credit corner | Same page | "52 credits, 5 days left, Buy plans" in the workspace bar |
 
+## Follow-up release: the report in a new tab (W-126)
+
+| Item | Value |
+|---|---|
+| Release run | [52232233954](https://github.com/Varpitech-Private-Limited/Vivekium/actions/runs/52232233954), every job green |
+| Commit | `f79bd07d` (PR 230, squashed) |
+| Python image | `sha256:0110c81dd30b7f20ebe9cc03214a26e0ba18d2b20986e4d63a9061c1b1414b06`, equal to `image_digest` from `GET https://app.vivekium.com/api/health` |
+
+| Check | How | Result |
+|---|---|---|
+| The report opens in a new tab | `https://demo.vivekium.com/org/candidates?job=job-backend` as the Company Owner: View, then the Open full report link read in the browser | `href="/org/jobs/job-backend/vhint/app-anita-backend"`, `target="_blank"`, `rel="noopener"` |
+| Download at the top right | That report page, element positions read in the browser | Download V-HINT Report (PDF) at the top of the page, right edge within 40 px of the content's right edge, beside Back to the candidate list on the left (which leads to `/org/candidates?job=job-backend`) |
+| Join column | The same Candidates page | High, High, Medium, High, Medium, Low beside the finished analyses; before this release every row showed a dash |
+
 ## Not checked
 
 - No real candidate sat an interview on production after this release. Interview coverage, voice deletion and the lost-connection rule are proven by the suite, the golden journey and the harness only.
 - No V-HINT report was generated live with the Version 14 format, and no live PDF was downloaded.
 - `python -m app.scripts.backfill_publish_locks` was not run on production. Publication already locks the edits; the first candidate start writes a job's snapshot through `lock_contract`. The backfill only writes the snapshot earlier, and running it is the owner's call.
-- The Join column on the demo showed a dash for every candidate: the demo returned no join grade. This is fixed in PR 230 (W-126), not in this release.
 - The violet share was not measured by tool on production pages. It was judged by eye from the screenshots above and enforced in code by the design gate.
 - The owner questions O-F1 to O-F5 stay open. O-F5: a lawyer approves the start screen, the private answers and the Terms before real candidates see the new text.
