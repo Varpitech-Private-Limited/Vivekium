@@ -504,7 +504,13 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
         assert profile["overall_grade"] in rating.GRADES, profile["overall_grade"]
         items = profile["must_have"] + profile["nice_to_have"] + profile["behavioural"]
         assert profile["must_have"] and profile["behavioural"], "a V-HINT section is empty"
-        assert all(item["grade"] in rating.GRADES for item in items), [i["grade"] for i in items]
+        grades_shown = [item["grade"] for item in items]
+        if by_candidate:
+            assert all(grade in rating.GRADES for grade in grades_shown), grades_shown
+        else:
+            # The clock left some skills unasked: they say so, never a grade.
+            assert set(grades_shown) <= {*rating.GRADES, "Not assessed"}, grades_shown
+            assert set(grades_shown) & set(rating.GRADES), grades_shown
         assert all(item["remark"].strip() for item in items)
         proctoring = profile["proctoring"]
         assert proctoring, "the executive profile carries no proctoring section"

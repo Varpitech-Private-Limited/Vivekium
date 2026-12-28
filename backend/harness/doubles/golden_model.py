@@ -386,6 +386,25 @@ def _report_synthesis(model: "GoldenModel", messages: Sequence[Mapping[str, Any]
     raise UnscriptedTask("Siddhi was asked for something other than a report, a remark or probes")
 
 
+_PROBE_COUNT = re.compile(r"Return (\d+) probe")
+
+
+def _gap_probes(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:
+    """Siddhi's interview probes for one gap (`gap_analysis`): the asked count,
+    each 25 to 30 words in the locked "You mentioned X, ..." shape."""
+    system = next((str(m.get("content") or "") for m in messages if m.get("role") == "system"), "")
+    found = _PROBE_COUNT.search(system)
+    if found is None:
+        raise UnscriptedTask("gap probes were asked for with no count")
+    angles = ("what you checked before you changed it", "who you had to agree it with first",
+              "what you would do differently on the next run")
+    return {"probes": [
+        "You mentioned reconciling the settlement files against the ledger and fixing the matching "
+        f"rule yourself, so walk me through {angles[n % len(angles)]} and why."
+        for n in range(int(found.group(1)))
+    ]}
+
+
 def _context_prefix(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:
     """The situating sentence the retrieval index stores beside a chunk."""
     text = _all_text(messages)
@@ -413,7 +432,7 @@ SCRIPT: dict[str, Answer] = {
     # Siddhi's remarks and gap probes, on their own task types since
     # 2026-12-25, answered exactly as they were under `report_synthesis`.
     "remark_writing": _report_synthesis,
-    "gap_probe_writing": _report_synthesis,
+    "gap_probe_writing": _gap_probes,
     "context_prefix": _context_prefix,
 }
 
