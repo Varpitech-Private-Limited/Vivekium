@@ -1333,9 +1333,13 @@ def _prepare_an_interview(ctx: ScenarioContext, *, writer_works: bool) -> None:
         request = json.loads(messages[-1]["content"])
         sent.append(messages[-1]["content"])
         said = interview_model.ANSWERS[interview_model.WRITE_TASK](request)
-        if not writer_works and "question" in said:
-            # Two questions in one turn, naming a file: the style check refuses it.
-            said = {"question": "What is in settle.py? And which test failed?"}
+        if not writer_works and "questions" in said:
+            # Two questions in one turn, naming a file: the style check refuses
+            # every one. Covers and kind stay, so only the wording is at fault.
+            said = {"questions": [
+                {**question, "question": "What is in settle.py? And which test failed?"}
+                for question in said["questions"]
+            ]}
         return said
 
     model = GoldenModel(script={interview_model.WRITE_TASK: _answer, interview_model.RUBRIC_TASK: _answer})
