@@ -377,10 +377,10 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
             "JOIN candidate_questions q ON q.id = a.question_id WHERE a.conversation_id = :c",
             c=str(state.conversation),
         )
-        # One row per answer the candidate gave: each main answer, and the
-        # short first answer each followed-up question received.
+        # One row per question answered; a follow-up is kept on its question's
+        # row as the extra turn.
         followed = [n for n in journey.FOLLOWED_UP if n in state.answered]
-        assert len(rows) == len(state.answered) + len(followed), rows
+        assert len(rows) == len(state.answered), rows
         extra = [row for row in rows if row.answer_json.get("extra_kind") == "follow_up"]
         assert len(extra) == len(followed), rows
     elif name == "completed":

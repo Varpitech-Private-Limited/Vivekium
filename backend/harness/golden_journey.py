@@ -492,15 +492,15 @@ def _answer_for(number: int) -> str:
     )
 
 
-def _open_items(view: dict[str, Any]) -> int:
-    """What the coverage still needs, from the progress lines on screen."""
-    return sum(line["total"] - line["covered"] for line in view.get("coverage_progress") or [])
+#: On the clock's ending, the candidate answers this many questions and leaves
+#: the rest to the clock (past the follow-ups, short of closing the coverage).
+ANSWERED_BEFORE_THE_CLOCK = max(FOLLOWED_UP) + 1
 
 
 def _interview(client: Client, state: JourneyState, view: dict[str, Any], *, finish: bool) -> None:
     """Answer the interview in order until the coverage closes it (there is no
-    fixed number of questions). `finish=False` leaves the question that would
-    close it unanswered, so the clock ends it."""
+    fixed number of questions). `finish=False` answers
+    `ANSWERED_BEFORE_THE_CLOCK` and leaves the rest, so the clock ends it."""
     url = f"{ASSESS}/conversations/{view['conversation_id']}/respond"
     number = 0
     while view["status"] == "active":
@@ -513,7 +513,7 @@ def _interview(client: Client, state: JourneyState, view: dict[str, Any], *, fin
             )
             _expect("poll", status, view, 200)
             continue
-        if not finish and number and _open_items(view) <= 1:
+        if not finish and number == ANSWERED_BEFORE_THE_CLOCK:
             return
         number += 1
         if view["question_number"] != number or view["turn_kind"] != "main":
@@ -533,7 +533,7 @@ def _interview(client: Client, state: JourneyState, view: dict[str, Any], *, fin
         state.answered[number] = (answer, None)
     if finish and view["status"] != "completed":
         raise JourneyError(f"the interview did not end when the coverage closed: {view['status']}")
-    if len(state.answered) <= max(FOLLOWED_UP):
+    if finish and len(state.answered) <= max(FOLLOWED_UP):
         raise JourneyError(f"the interview ended after {len(state.answered)} questions")
 
 
@@ -544,8 +544,7 @@ def drive(
     """The journey, from an empty funded tenant to the recruiter reading words.
 
     `expire` moves the interview past its deadline: given, the candidate
-    leaves the question that would close the coverage unanswered and the
-    clock ends it."""
+    answers a few questions, leaves the rest, and the clock ends it."""
     # ── Leadership Intelligence: the CEO and the department's head save ───
     client.as_leader("ceo")
     status, body = client.call(
