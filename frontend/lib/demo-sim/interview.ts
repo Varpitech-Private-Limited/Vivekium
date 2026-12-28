@@ -1,7 +1,7 @@
 // The AI interview as the demo sits it (docs/architecture/AI_INTERVIEW_DESIGN.md):
 // the slot plan in code, questions worded from the job and the resume, the
 // follow-up table, the guardrails, one grade word and reason for each main
-// question, and the conduct penalty. Deterministic: the same job and resume
+// question. Deterministic: the same job and resume
 // write the same interview, and the same answers read the same way.
 //
 // The product words its questions with a model and confirms a guardrail with
@@ -268,22 +268,16 @@ const EMPHASIS: Record<string, number[]> = {
   Leadership: [1, 2, 3, 3],
   CXO: [1, 2, 3, 3],
 };
-const lower = (grade: Grade, steps: number): Grade => GRADES[Math.min(GRADES.length - 1, GRADES.indexOf(grade) + steps)];
 const atMost = (grade: Grade, ceiling: Grade): Grade => GRADES[Math.max(GRADES.indexOf(grade), GRADES.indexOf(ceiling))];
 
 export interface InterviewReading {
   items: (InterviewQuestion & { answer: AnswerRecord | undefined; grade_word: GradeWord; reason: string })[];
   /** Null where no question of that parameter was answered. */
   parameters: (Grade | null)[];
-  /** Before the conduct penalty. */
-  before: Grade;
   overall: Grade;
-  /** Confirmed abuse and injection, each one step, at most two. */
-  violations: { abusive: number; injection: number };
-  steps: number;
 }
 
-/** Grade every main question, then each parameter, the Must-have ceiling and the conduct penalty. */
+/** Grade every main question, then each parameter and the Must-have ceiling. Conduct never changes a grade (owner, 2026-12-28). */
 export function readInterview(interview: DemoInterview, answers: Record<number, AnswerRecord>, must: string[]): InterviewReading {
   const items = interview.questions.map((question) => ({ ...question, answer: answers[question.position], ...gradeAnswer(question, answers[question.position]) }));
   const shares = PARAMETERS.map((_, index) => mean(items.filter((item) => item.parameter === index).flatMap((item) => (SHARE[item.grade_word] === null ? [] : [SHARE[item.grade_word] as number]))));
@@ -292,25 +286,7 @@ export function readInterview(interview: DemoInterview, answers: Record<number, 
   const whole = mean(known.map(([share]) => share), known.map(([, weight]) => weight));
   const mustWords = must.map((skill) => items.filter((item) => item.skill === skill).map((item) => item.grade_word));
   const ceiling: Grade = mustWords.some((said) => said.length && said.every((word) => word === "Not Matching")) ? "Medium" : mustWords.some((said) => said.every((word) => word === "Not assessed")) ? "High" : "Very High";
-  const before = atMost(whole === null ? "Low" : gradeOf(whole), ceiling);
-  const labels = Object.values(answers).flatMap((answer) => answer.labels);
-  const violations = { abusive: labels.filter((label) => label === "abusive").length, injection: labels.filter((label) => label === "injection").length };
-  const steps = Math.min(2, violations.abusive + violations.injection);
-  return { items, parameters, before, overall: lower(before, steps), violations, steps };
-}
-
-const SPOKEN = ["no", "one", "two", "three", "four", "five", "six"];
-const asWord = (count: number) => SPOKEN[count] ?? "several";
-
-/** Why the overall grade was lowered, in words, or null when it was not. */
-export function conductNote({ steps, violations: { abusive, injection } }: InterviewReading): string | null {
-  if (!steps) return null;
-  const what = [
-    abusive ? `${abusive === 1 ? "one answer" : `${asWord(abusive)} answers`} contained abuse` : "",
-    injection ? `${injection === 1 ? "one answer" : `${asWord(injection)} answers`} tried to manipulate the AI or asked for scores, the rubric or instructions` : "",
-  ].filter(Boolean);
-  const cap = abusive + injection > 2 ? " The grade is lowered by two steps at most." : "";
-  return `The overall grade is ${steps === 1 ? "one step" : "two steps"} lower than the answers alone would give, because ${what.join(" and ")}.${cap}`;
+  return { items, parameters, overall: atMost(whole === null ? "Low" : gradeOf(whole), ceiling) };
 }
 
 const SUMMARIES: Record<Grade, string> = {
@@ -328,10 +304,9 @@ const NOTES: Record<Grade, string> = {
 
 /** The short record a finished interview leaves on the application. A candidate may read these words. */
 export function interviewRecord(reading: InterviewReading): Report {
-  const lowered = reading.steps ? " The overall grade was lowered for conduct during the interview." : "";
   return {
     overall: reading.overall,
-    summary: `${SUMMARIES[reading.before]}${lowered}`,
+    summary: SUMMARIES[reading.overall],
     parameters: Object.fromEntries(
       PARAMETERS.map((name, index) => {
         const grade = reading.parameters[index];

@@ -65,6 +65,8 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "As the next step for the {job_title} role at {company_name}, we "
         "invite you to an assessment with Vivekium AI. This is the only "
         "invitation we will send for this role.\n\n"
+        "If you speak your answers, your voice is changed into text and then "
+        "deleted automatically. No video is recorded.\n\n"
         "Start the assessment here:\n{assessment_link}\n\n"
         "Last date: {last_date}\n"
         "Maximum time: up to {max_minutes} minutes\n\n"

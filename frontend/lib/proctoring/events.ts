@@ -2,14 +2,9 @@
  * The batched event queue between the detectors and the ingestion route.
  *
  * Detectors call `enqueue`; the queue posts batches of at most
- * `event_batch_max` every `FLUSH_INTERVAL_MS`, and posts AT ONCE when a Path A
- * event arrives, because the session is ending and the candidate should learn
- * that from a screen rather than from a request that fails a minute later.
- *
- * The response decides everything. A `warning` on the response is shown; a
- * `termination` ends the session. The client never counts warnings and never
- * decides a consequence, which is what "the
- * server is authoritative" has to mean in the client.
+ * `event_batch_max` every `FLUSH_INTERVAL_MS`. Every event is a note for the
+ * Conversation notes and nothing comes back to the candidate's screen: a note
+ * never warns and never ends the conversation (owner, 2026-12-28).
  *
  * FAILURES ARE RETRIED, NOT DROPPED, with one exception. A transport failure,
  * a 5xx, a 503 from an unreachable Redis and a 429 all put the batch back and
@@ -23,21 +18,13 @@
  */
 import type { ApiError } from "@/lib/api";
 
-import { type ClientEventType, isImmediate } from "./catalog";
-import {
-  type EventIn,
-  type IngestOut,
-  type TerminationOut,
-  type WarningOut,
-  isClientFault,
-  isSessionEnded,
-} from "./api";
+import { type ClientEventType } from "./catalog";
+import { type EventIn, type IngestOut, isClientFault, isSessionEnded } from "./api";
 
 /**
- * Transport pacing, not a behavioural threshold: how long a Path B or C event
- * waits for company before it is posted. Short enough that a live warning
- * follows the thing that caused it; long enough that a burst of focus changes
- * is one request rather than ten.
+ * Transport pacing, not a behavioural threshold: how long an event waits for
+ * company before it is posted, so a burst of focus changes is one request
+ * rather than ten.
  */
 export const FLUSH_INTERVAL_MS = 3000;
 
@@ -55,11 +42,8 @@ export interface EventQueueOptions {
   /** The ceiling on retry backoff. */
   maxBackoffMs: number;
   post: (events: EventIn[]) => Promise<IngestOut>;
-  onWarning: (warning: WarningOut, warningsUsed: number) => void;
-  onTermination: (termination: TerminationOut) => void;
   /** The server answered 409: the session is over. Plain-language message. */
   onSessionEnded: (message: string) => void;
-  /** The third attempt held the exam (P-33). */
   flushIntervalMs?: number;
   now?: () => number;
 }
@@ -95,11 +79,6 @@ export class EventQueue {
       question_id: draft.question_id ?? null,
       metadata: draft.metadata ?? {},
     });
-    if (isImmediate(draft.event_type)) {
-      this.clearTimer();
-      void this.flush();
-      return;
-    }
     if (this.timer === null && !this.inFlight) {
       this.timer = setTimeout(() => {
         this.timer = null;
@@ -114,7 +93,8 @@ export class EventQueue {
     this.inFlight = true;
     const batch = this.pending.splice(0, this.options.batchMax);
     try {
-      if (this.answered(await this.options.post(batch))) return;
+      await this.options.post(batch);
+      this.backoffMs = 0;
     } catch (error) {
       if (this.endedBy(error)) return;
       if (!isClientFault(error)) {
@@ -126,30 +106,13 @@ export class EventQueue {
     } finally {
       this.inFlight = false;
     }
-    if (this.pending.length > 0) {
-      // More than one batch was waiting, or an event arrived mid-flight. A
-      // Path A event in the remainder deserves the same immediacy it had when
-      // it was queued.
-      const urgent = this.pending.some((event) => isImmediate(event.event_type));
-      this.schedule(urgent ? 0 : this.flushIntervalMs);
-    }
+    // More than one batch was waiting, or an event arrived mid-flight.
+    if (this.pending.length > 0) this.schedule(this.flushIntervalMs);
   }
 
   stop(): void {
     this.stopped = true;
     this.clearTimer();
-  }
-
-  /** Apply a response. True when it ended the session. */
-  private answered(result: IngestOut): boolean {
-    this.backoffMs = 0;
-    if (result.warning) this.options.onWarning(result.warning, result.warnings_used);
-    if (result.termination) {
-      this.stop();
-      this.options.onTermination(result.termination);
-      return true;
-    }
-    return false;
   }
 
   /** A 409: the session is over. True when that was the error. */
@@ -173,7 +136,7 @@ export class EventQueue {
   private refused(event: EventIn, error: unknown): void {
     this.rejected += 1;
     console.warn(
-      `proctoring event refused by the server: ${event.event_type} (${error instanceof Error ? error.message : "unknown"})`
+      `note refused by the server: ${event.event_type} (${error instanceof Error ? error.message : "unknown"})`
     );
   }
 
@@ -187,7 +150,8 @@ export class EventQueue {
     for (let index = 0; index < batch.length; index += 1) {
       const event = batch[index];
       try {
-        if (this.answered(await this.options.post([event]))) return true;
+        await this.options.post([event]);
+        this.backoffMs = 0;
       } catch (error) {
         if (this.endedBy(error)) return true;
         if (isClientFault(error)) {

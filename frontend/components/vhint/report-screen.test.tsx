@@ -16,7 +16,6 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 vi.mock("@/lib/download", () => ({ downloadFile }));
-vi.mock("@/components/assessment-video-section", () => ({ AssessmentVideoSection: () => <p>Session video</p> }));
 vi.mock("./feedback", () => ({ VHintFeedback: () => <p>Feedback form</p> }));
 
 import { ApiError } from "@/lib/api";
@@ -57,7 +56,9 @@ describe("VHintReportScreen", () => {
     expect(await screen.findByRole("button", { name: "Preparing the PDF" })).toBeTruthy();
     await waitFor(() => expect(screen.getByRole("button", { name: DOWNLOAD })).toBeTruthy());
     expect(downloadFile).toHaveBeenCalledWith("/api/v2/vhint/links/l1/pdf");
-    for (const text of ["Hiring manager's decision", "Session video", "Feedback form"]) expect(screen.getByText(text)).toBeTruthy();
+    for (const text of ["Hiring manager's decision", "Feedback form"]) expect(screen.getByText(text)).toBeTruthy();
+    // Video playback is removed (owner, 2026-12-28).
+    expect(screen.queryByText("Session video")).toBeNull();
   });
 
   it("says in plain words why a download failed, and offers it again", async () => {
@@ -214,8 +215,6 @@ describe("VHintReportScreen", () => {
     open();
     expect(await screen.findByText("Something went wrong on our side.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-    // The recording answers separately, so it stays.
-    expect(screen.getByText("Session video")).toBeTruthy();
   });
 
   it("records a decision and shows the server's refusal", async () => {

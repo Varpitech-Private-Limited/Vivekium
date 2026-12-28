@@ -282,8 +282,6 @@ PERMITTED_TRANSPORT_USERS = {
     "services/document_storage.py",
     "services/resume_storage.py",
     "services/assessment_media_retention.py",
-    "services/assessment_video_access.py",
-    "api/videos.py",
 }
 
 
@@ -341,37 +339,6 @@ def test_every_media_put_is_server_side_encrypted() -> None:
     signed = (APP / "services/object_storage.py").read_text(encoding="utf-8")
     presign = signed[signed.index("def presigned_put("):]
     assert '"ServerSideEncryption": sse["ServerSideEncryption"]' in presign
-
-
-def test_no_response_schema_carries_a_bucket_name_or_an_object_key() -> None:
-    """The delivery rule, swept over the schema package rather than checked at
-    a route. A presigned URL is the one sanctioned way an object location
-    leaves this backend: time limited, single purpose and useless once it
-    expires. A raw key in a payload is none of those things."""
-    import app.schemas.videos as videos_schemas
-
-    from pydantic import BaseModel
-
-    offenders: list[str] = []
-    for name in dir(videos_schemas):
-        model = getattr(videos_schemas, name)
-        if not (isinstance(model, type) and issubclass(model, BaseModel)):
-            continue
-        for field in model.model_fields:
-            lowered = field.lower()
-            if "bucket" in lowered or lowered.endswith("_key") or lowered == "key":
-                offenders.append(f"{name}.{field}")
-    assert not offenders, (
-        "a video response schema exposes an object location: " + ", ".join(offenders)
-    )
-
-
-def test_the_key_detector_would_catch_one() -> None:
-    """A guard on the guard above: the field names it is looking for are the
-    names the real columns carry."""
-    for field in ("s3_bucket", "s3_compressed_key", "s3_raw_key", "key"):
-        lowered = field.lower()
-        assert "bucket" in lowered or lowered.endswith("_key") or lowered == "key"
 
 
 def test_the_media_package_is_not_reachable_from_a_scorer() -> None:

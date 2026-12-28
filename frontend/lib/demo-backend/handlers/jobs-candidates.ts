@@ -19,7 +19,7 @@ import { UNREADABLE, profileFrom, readUpload, type TakenResume } from "../resume
 import { DemoRefusal, file, refuse, reply, route } from "../router";
 import { sharingOf } from "./candidate-assessment";
 import { photoOf } from "./candidate-profile";
-import { videoState, WRITING_FAILED } from "./candidate-misc";
+import { WRITING_FAILED } from "./candidate-misc";
 import { integrityHold, invitationRefusal, jobsFor, now, onJob, permissionsOn } from "./jobs-shared";
 import { change, fields, me } from "./workspace-shared";
 

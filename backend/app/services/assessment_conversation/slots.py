@@ -25,15 +25,8 @@ PAST_EXPERIENCE, WORK_SITUATION, BUSINESS, CODE_READING = "past_experience", "wo
 KINDS = (PAST_EXPERIENCE, WORK_SITUATION, BUSINESS, CODE_READING)
 FOLLOW_UP = "follow_up"
 
-#: Seconds to think, to speak and to type, per kind (section 5). A code
-#: reading question is a work situation.
-TIMING: dict[str, dict[str, int]] = {
-    PAST_EXPERIENCE: {"think": 30, "speak": 120, "type": 180},
-    WORK_SITUATION: {"think": 60, "speak": 180, "type": 270},
-    CODE_READING: {"think": 60, "speak": 180, "type": 270},
-    BUSINESS: {"think": 90, "speak": 240, "type": 360},
-    FOLLOW_UP: {"think": 15, "speak": 90, "type": 135},
-}
+#: The seconds for each kind are the setting `interview_turn_seconds`
+#: (`answer_window.timing`); a code reading question is a work situation.
 
 # ── The rubric's slot ────────────────────────────────────────────────────────
 

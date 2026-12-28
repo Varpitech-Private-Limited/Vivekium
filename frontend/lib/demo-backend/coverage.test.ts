@@ -10,7 +10,6 @@ type Call = { method: string; path: string; file: string };
 
 /** Addresses the server sends in full, which no source file can name. */
 const FROM_THE_SERVER = [
-  "components/assessment-video-section.tsx: delivery.url",
   "components/company-mark.tsx: `${API_BASE}${logoUrl}`",
   // The Sarvam relay's events and audio URLs; the demo never grants Sarvam.
   "lib/assessment/sarvam-relay.ts: url",

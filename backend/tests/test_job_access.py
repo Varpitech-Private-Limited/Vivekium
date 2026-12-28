@@ -109,8 +109,6 @@ def test_view_without_download(world: World) -> None:
     assert (unwritten.status_code, unwritten.json()["detail"]) == (
         404, "There is no V-HINT Analysis yet. The candidate has not started the assessment.",
     )
-    video = f"{API}/videos/links/{world.link}/download"
-    assert world.status("recruiter", "POST", video) == 403
 
 
 def test_a_download_is_audited_and_a_refused_one_is_not(world: World) -> None:
@@ -458,7 +456,6 @@ def test_the_analysis_without_detail_carries_no_answer_and_no_evidence(world: Wo
         f"{API}/dashboard/jobs/{world.job}/candidates/{world.link}/profile",
     ):
         assert world.status("recruiter", "GET", path) == 403, path
-    assert world.status("recruiter", "POST", f"{API}/videos/links/{world.link}/download") == 403
 
 
 def test_a_recommendation_does_not_answer_with_the_report(world: World) -> None:
@@ -621,7 +618,6 @@ def test_a_download_asks_for_a_download_permission() -> None:
     """A route that hands over a file asks for that, not for a look at it."""
     wanted = {
         "/pdf": caps.DOWNLOAD_REPORTS,
-        "/links/{link_id}/download": caps.DOWNLOAD_REPORTS,
         "/candidates/{candidate_id}/bgv": caps.VIEW_BGV_FINDINGS,
     }
     checked = 0
@@ -636,7 +632,8 @@ def test_a_download_asks_for_a_download_permission() -> None:
                 }
                 assert capability in asked, path
                 checked += 1
-    assert checked >= 3
+    # Two routes since the video download went (owner, 2026-12-28).
+    assert checked >= 2
 
 
 # ── The pure decision ────────────────────────────────────────────────────────

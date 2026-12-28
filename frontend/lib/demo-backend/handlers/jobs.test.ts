@@ -186,20 +186,16 @@ describe("company hiring routes", () => {
     expect(decided).toMatchObject({ disposition: "cleared", under_integrity_review: false, stage: { can_move: true, disabled_reason: null } });
   });
 
-  it("closes the report, its file, the transcript and the video once the consent to share is withdrawn", async () => {
+  it("closes the report, its file and the transcript once the consent to share is withdrawn", async () => {
     as("p-owner");
     const NO_REPORT = "This V-HINT Analysis is not available, because there is no current consent to share it with the hiring team for this job.";
-    const NO_VIDEO = "This session video is not available, because there is no current consent to share it with the hiring team for this job.";
     const id = "app-harsh-backend";
     for (const path of [`/api/v2/vhint/links/${id}`, `/api/v2/vhint/links/${id}/state`, `/api/v2/vhint/links/${id}/pdf`, `/api/v2/assessments/transcripts/links/${id}`, `/dashboard/jobs/job-backend/candidates/${id}/profile`]) {
       expect(await call("GET", path), path).toMatchObject({ status: 403, body: { detail: NO_REPORT } });
     }
     expect((await call("GET", `/api/v2/report-access/links/${id}`)).body).toMatchObject({ consent: { status: "Withdrawn" }, access: { viewable: false, download_open: false, message: NO_REPORT } });
-    expect((await call("GET", `/videos/links/${id}`)).body).toMatchObject({ video_status: "Not shared", video_status_detail: NO_VIDEO, preview_available: false });
-    expect(await call("POST", `/videos/links/${id}/preview`)).toMatchObject({ status: 403, body: { detail: NO_VIDEO } });
-    // Kiran refused under the earlier wording: read on screen, no file and no video.
+    // Kiran refused under the earlier wording: read on screen, no file.
     expect((await call("GET", "/api/v2/vhint/links/app-kiran-backend")).status).toBe(200);
-    expect((await call("GET", "/videos/links/app-kiran-backend")).body.video_status).toBe("Not shared");
   });
 
   it("answers a request for approval with the approvals it made", async () => {

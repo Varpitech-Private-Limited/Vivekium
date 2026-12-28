@@ -144,7 +144,7 @@ def _proctoring_section() -> dict:
     import uuid as _uuid
     from datetime import timedelta
 
-    from app.models.proctoring import OUTCOME_COMPLETED, QUALITY_GOOD
+    from app.models.proctoring import OUTCOME_COMPLETED
     from app.services.proctoring import catalog as proctoring_catalog
     from app.services.proctoring import report as proctoring_report
 
@@ -156,19 +156,16 @@ def _proctoring_section() -> dict:
         started_at = start
         ended_at = start + timedelta(minutes=38)
         outcome = OUTCOME_COMPLETED
-        warnings_used = 2
-        termination_reason = None
-        session_quality = QUALITY_GOOD
 
-    def _view(event_type: str, minute: int, duration_ms=None, warning_number=None):
+    def _view(event_type: str, minute: int, duration_ms=None, **metadata):
         return proctoring_report.EventView(
             event_type=event_type,
             occurred_at=start + timedelta(minutes=minute),
             duration_ms=duration_ms,
-            path=proctoring_catalog.spec_for(event_type).path,
-            warning_issued=warning_number is not None,
-            warning_number=warning_number,
-            metadata={},
+            path=proctoring_catalog.PATH_NOTED,
+            warning_issued=False,
+            warning_number=None,
+            metadata=metadata,
         )
 
     content = proctoring_report.compose(
@@ -176,11 +173,10 @@ def _proctoring_section() -> dict:
         assessment_name="Tatva Assessment for Platform Engineer",
         ps=_Session(),
         events=[
-            _view("WINDOW_FOCUS_LOST", 3, 9_000, warning_number=1),
-            _view("DEVICE_DETECTED_PHONE", 11, 30_000, warning_number=2),
-            _view("FACE_ABSENT_BRIEF", 19, 7_000),
-            _view("BLOCKED_ACTION_ATTEMPTED", 22),
-            _view("FAST_TEXT_ENTRY", 26, 40_000),
+            _view("WINDOW_FOCUS_LOST", 3, 9_000),
+            _view("SECOND_VOICE_HEARD", 11),
+            _view("BLOCKED_ACTION_ATTEMPTED", 22, action="paste"),
+            _view("WHOLE_ANSWER_AT_ONCE", 26),
         ],
     )
     return {**content, "generated_at": GENERATED_AT}

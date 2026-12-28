@@ -8,11 +8,12 @@
  * held: the self-check asks only whether the lockdown and focus handlers are
  * still installed, and the header of lockdown.ts says what that is worth.
  *
- * LEAVING IS TOLD, NEVER PUNISHED HERE. Leaving fullscreen, switching tabs and
- * leaving the window are recorded (focus.ts) and handed to the shell
- * (`onFullscreenChange`, `onLeft`), which says "Other tabs or windows are not
- * allowed." and asks for fullscreen back. A refused shortcut is recorded as
- * `KEYBOARD_SHORTCUT_BLOCKED`, Path C.
+ * A NOTE IS ONLY A NOTE (owner, 2026-12-28). Leaving fullscreen, switching
+ * tabs and leaving the window are noted (focus.ts) and handed to the shell
+ * (`onFullscreenChange`, `onLeft`), which asks for fullscreen back. Nothing
+ * here warns the candidate or ends the conversation. A refused shortcut is
+ * blocked and not noted. Another voice is noted through `emit` by the voice
+ * capture (`SECOND_VOICE_HEARD`).
  *
  * ONE BLOCKED ATTEMPT, ONE EVENT, ONE COUNT. Copy, cut, paste and drop can be
  * caught in two places: the lockdown's listeners on the document, and an
@@ -28,16 +29,7 @@
  */
 import type { AnswerBehaviour, ProctoringFieldHooks } from "@/lib/assessment/contracts";
 
-import {
-  acknowledgeWarning,
-  isSessionEnded,
-  postEvents,
-  postHeartbeat,
-  type MonitoringStatus,
-  type SessionOut,
-  type TerminationOut,
-  type WarningOut,
-} from "./api";
+import { postEvents, postHeartbeat, type MonitoringStatus, type SessionOut } from "./api";
 import { BehaviourCapture } from "./capture";
 import { seconds } from "./config";
 import { watchDisplays, type DisplaysHandle } from "./displays";
@@ -59,8 +51,6 @@ export type SessionFieldHooks = ProctoringFieldHooks;
 const FIELD_ACTIONS: ReadonlySet<BlockedAction> = new Set<BlockedAction>(["copy", "cut", "paste", "drop"]);
 
 export interface SessionCallbacks {
-  onWarning: (warning: WarningOut, warningsUsed: number) => void;
-  onTermination: (termination: TerminationOut) => void;
   /** The server said the session was already over (409). */
   onSessionEnded: (message: string) => void;
   /** The page entered or left fullscreen. */
@@ -78,6 +68,8 @@ export class SessionRuntime {
   private heartbeat: HeartbeatHandle | null = null;
   private integrity: IntegrityHandle | null = null;
   private stopped = false;
+  /** This page's id for the heartbeat, drawn once (a second device). */
+  private readonly pageId = crypto.randomUUID();
   /** Field actions the document caught during the event now being
    *  dispatched. See the header. */
   private readonly caughtThisDispatch = new Set<string>();
@@ -99,8 +91,6 @@ export class SessionRuntime {
       // while this client was merely waiting to try again.
       maxBackoffMs: seconds(config.heartbeat_interval_seconds),
       post: (events) => postEvents(session.session_id, events),
-      onWarning: callbacks.onWarning,
-      onTermination: (termination) => this.terminated(termination),
       onSessionEnded: (message) => this.ended(message),
     });
   }
@@ -113,7 +103,6 @@ export class SessionRuntime {
     const { config } = this.session;
     this.lockdown = installLockdown({
       onBlocked: (action, via) => this.documentBlocked(action, via),
-      onShortcutBlocked: (repeats) => this.emit({ event_type: "KEYBOARD_SHORTCUT_BLOCKED", metadata: { repeats } }),
     });
     this.focus = watchFocus({
       ignoreUnderMs: seconds(config.focus_loss_ignore_under_seconds),
@@ -125,18 +114,17 @@ export class SessionRuntime {
 
     this.integrity = startIntegrityCheck({
       intervalMs: seconds(config.heartbeat_interval_seconds),
-      terminationMs: seconds(config.integrity_failure_termination_seconds),
       probe: () => this.probe(),
       onEvent: this.emit,
     });
     this.heartbeat = startHeartbeat({
       intervalMs: seconds(config.heartbeat_interval_seconds),
       post: (body) => postHeartbeat(this.session.session_id, body),
+      pageId: this.pageId,
       monitoring: () => {
         this.integrity?.check();
         return this.probe();
       },
-      onTermination: (termination) => this.terminated(termination),
       onSessionEnded: (message) => this.ended(message),
     });
   }
@@ -148,26 +136,6 @@ export class SessionRuntime {
 
   isFullscreen(): boolean {
     return this.focus?.isFullscreen() ?? false;
-  }
-
-  /**
-   * The candidate acknowledged a warning. The server measures the hold from
-   * the warning to this call. A 409 means the session is already over; any
-   * other failure is logged, because the server caps the hold on its own side
-   * and there is nothing the candidate could do about it.
-   */
-  async acknowledgeWarning(): Promise<void> {
-    try {
-      await acknowledgeWarning(this.session.session_id);
-    } catch (error) {
-      if (isSessionEnded(error)) {
-        this.ended((error as Error).message);
-        return;
-      }
-      console.warn(
-        "warning acknowledgement not recorded: " + (error instanceof Error ? error.message : "unknown")
-      );
-    }
   }
 
   fieldHooksFor(questionKey: string): SessionFieldHooks {
@@ -225,12 +193,6 @@ export class SessionRuntime {
     this.capture.recordBlocked();
     this.caughtThisDispatch.add(action);
     queueMicrotask(() => this.caughtThisDispatch.delete(action));
-  }
-
-  private terminated(termination: TerminationOut): void {
-    if (this.stopped) return;
-    this.stop();
-    this.callbacks.onTermination(termination);
   }
 
   private ended(message: string): void {

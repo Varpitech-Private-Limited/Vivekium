@@ -1,19 +1,19 @@
-// What the monitoring decides in the demo and how it says it: attempts,
-// warnings and the report the hiring team reads. The AI interview uses no
-// camera and never pauses for a device; those events stay in the catalog
-// only for reports of earlier assessments. The product's rules
-// and its own sentences (backend/app/services/proctoring: ingestion.py,
-// phrasing.py, report.py); proctoring.test.ts reads that file, so a sentence
-// changed on one side alone fails.
+// What the Conversation notes record in the demo and how they say it. The
+// product's rules and its own sentences (backend/app/services/proctoring:
+// ingestion.py, behaviour.py, phrasing.py, report.py); proctoring.test.ts reads
+// that file, so a sentence changed on one side alone fails.
+//
+// A NOTE IS ONLY A NOTE (owner, 2026-12-28): time away from the screen, paste
+// attempts, a second device, another voice and a whole answer appearing at
+// once. A note never warns the candidate, never ends the conversation and
+// never changes a grade. Fast typing is fine and is not noted. No camera.
 import type { AnswerBehaviour } from "@/lib/assessment/contracts";
-import type { WarningOut } from "@/lib/proctoring/api";
+import type { ConversationNotesOut } from "@/lib/proctoring/api";
 import type { ClientEventType } from "@/lib/proctoring/catalog";
 import type { VHintReport } from "@/lib/vhint-report";
 
 /** Events only the server records. */
-type ServerEventType = "FAST_TEXT_ENTRY" | "QUICK_ANSWER_AFTER_GAP" | "UNIFORM_TEXT_ENTRY" | "LOW_TYPED_RATIO" | "TYPING_TIMINGS_MISSING" | "MONITORING_INTERRUPTED" | "ABUSIVE_INPUT" | "PROMPT_INJECTION_ATTEMPT" | "KEYBOARD_SHORTCUT_BLOCKED"
-  // Server only, kept so earlier reports still read.
-  | "CAMERA_PERMISSION_LOST" | "CAMERA_STREAM_FAILED" | "CAMERA_STREAM_INTERRUPTED" | "MIC_PERMISSION_LOST" | "MIC_STREAM_FAILED" | "MIC_STREAM_INTERRUPTED" | "DEVICE_RECOVERED";
+type ServerEventType = "SECOND_DEVICE_DETECTED" | "WHOLE_ANSWER_AT_ONCE" | "MONITORING_INTERRUPTED" | "ABUSIVE_INPUT" | "PROMPT_INJECTION_ATTEMPT";
 export type EventType = ClientEventType | ServerEventType;
 
 export interface MonitoringEvent {
@@ -22,338 +22,168 @@ export interface MonitoringEvent {
   durationMs?: number | null;
   /** The blocked action, named by the browser. */
   action?: string;
-  /** Which warning this event earned. */
-  warning?: number;
-  /** An event after the first of the same act. */
+  /** Leaving the screen again inside the merge window: the same act. */
   note?: "repeat";
 }
 
-type Group = "screen" | "conduct" | "answers" | "system";
-type Kind = { group: Group; finding: string; activity: string };
+type Group = "screen" | "audio" | "answers" | "system" | "not_shown";
+type Kind = { group: Group; finding?: string; activity?: string };
 
 export const EVENTS: Record<EventType, Kind> = {
-  FULLSCREEN_EXITED: { group: "screen", finding: "Left the assessment screen {times}, for {duration}.", activity: "Left fullscreen" },
-  WINDOW_FOCUS_LOST: { group: "screen", finding: "Left the assessment screen {times}, for {duration}.", activity: "Left the assessment window" },
-  BLOCKED_ACTION_ATTEMPTED: {
+  WINDOW_FOCUS_LOST: { group: "screen", finding: "Left the conversation screen {times}, for {seconds}{in_total}.", activity: "Left the conversation window" },
+  FULLSCREEN_EXITED: { group: "screen", activity: "Left full screen" },
+  BLOCKED_ACTION_ATTEMPTED: { group: "screen", finding: "Tried to paste text into an answer {times}.", activity: "Tried to paste text" },
+  SECOND_DEVICE_DETECTED: {
     group: "screen",
-    finding: "Copy-paste, right-click, and developer tools are blocked during the assessment. The candidate attempted these {times}.",
-    activity: "A blocked action was attempted",
+    finding: "The conversation was open on a second device or in a second browser window at the same time.",
+    activity: "Open on a second device or window",
   },
-  MULTIPLE_DISPLAYS_DETECTED: { group: "screen", finding: "More than one screen was connected to the candidate's computer.", activity: "More than one screen connected" },
-  // Earlier assessments only: the AI interview uses no camera, and a microphone it loses only hides the mic.
-  CAMERA_PERMISSION_LOST: { group: "system", finding: "Camera access was switched off {times} during the assessment.", activity: "Camera access was switched off" },
-  CAMERA_STREAM_FAILED: { group: "system", finding: "The camera stopped working {times} during the assessment.", activity: "The camera stopped working" },
-  CAMERA_STREAM_INTERRUPTED: { group: "system", finding: "The camera stream was interrupted {times}, for {duration}, and recovered.", activity: "The camera stream was interrupted and recovered" },
-  MIC_PERMISSION_LOST: { group: "system", finding: "Microphone access was switched off {times} during the assessment.", activity: "Microphone access was switched off" },
-  MIC_STREAM_FAILED: { group: "system", finding: "The microphone stopped working {times} during the assessment.", activity: "The microphone stopped working" },
-  MIC_STREAM_INTERRUPTED: { group: "system", finding: "The microphone stream was interrupted {times}, for {duration}, and recovered.", activity: "The microphone stream was interrupted and recovered" },
-  DEVICE_RECOVERED: { group: "system", finding: "The camera and microphone were restored {times} after the assessment had paused.", activity: "The camera and microphone were restored" },
-  KEYBOARD_SHORTCUT_BLOCKED: { group: "screen", finding: "A keyboard shortcut the page blocks was pressed {times}.", activity: "A blocked keyboard shortcut was pressed" },
-  ABUSIVE_INPUT: { group: "conduct", finding: "{answers} abusive. The interviewer warned the candidate and moved to the next question.", activity: "An answer was abusive" },
-  PROMPT_INJECTION_ATTEMPT: {
-    group: "conduct",
-    finding: "{answers} an attempt to change the interviewer's instructions or to get the scoring guide. The interviewer warned the candidate and moved to the next question.",
-    activity: "An answer tried to change the interviewer's instructions",
-  },
-  FAST_TEXT_ENTRY: {
-    group: "answers",
-    finding: "{answers} entered faster than a person can usually type, or far faster than the candidate's own typing elsewhere in the assessment. This can also happen with an assistive input method, or when a candidate has planned their answer in advance.",
-    activity: "An answer was entered much faster than typing usually is",
-  },
-  QUICK_ANSWER_AFTER_GAP: {
-    group: "answers",
-    finding: "{answers} typed in a very short time after a long stretch with no typing. This can also happen when a candidate thinks an answer through before writing it.",
-    activity: "An answer was typed very quickly after a long stretch with no typing",
-  },
-  UNIFORM_TEXT_ENTRY: {
-    group: "answers",
-    finding: "{answers} entered in a single uninterrupted stretch with almost no corrections, which is unusual. This can also happen when a candidate has planned their answer in advance.",
-    activity: "An answer was typed in one uninterrupted stretch",
-  },
-  LOW_TYPED_RATIO: {
-    group: "answers",
-    finding: "{subject} contained more text than the recorded keystrokes would produce. This can happen with dictation software or an assistive input method as well as with text brought in from elsewhere.",
-    activity: "An answer contained more text than was typed",
-  },
-  TYPING_TIMINGS_MISSING: {
-    group: "system",
-    finding: "For at least one coding answer, few or none of the keystrokes were recorded, so how it was entered could not be checked. This can happen when the page is reloaded, when a phone keyboard or an input method is used or when the time runs out, as well as with text brought in from elsewhere.",
-    activity: "A coding answer arrived without a record of its typing",
-  },
-  MONITORING_INTERRUPTED: { group: "system", finding: "Monitoring was interrupted for {duration} during the assessment.", activity: "Monitoring was interrupted" },
-  INTEGRITY_CHECK_FAILED: {
-    group: "system",
-    finding: "The monitoring components stopped responding and did not recover, so the assessment could not continue.",
-    activity: "Monitoring stopped responding and did not recover",
-  },
+  MULTIPLE_DISPLAYS_DETECTED: { group: "screen", finding: "A second screen was connected to the computer.", activity: "A second screen was connected" },
+  SECOND_VOICE_HEARD: { group: "audio", finding: "Another voice was heard {times}.", activity: "Another voice was heard" },
+  WHOLE_ANSWER_AT_ONCE: { group: "answers", finding: "A whole answer appeared at once{repeated}.", activity: "A whole answer appeared at once" },
+  MONITORING_INTERRUPTED: { group: "system", finding: "The page stopped reporting for {seconds}, so that stretch was not checked.", activity: "The page stopped reporting" },
   INTEGRITY_CHECK_WARNING: {
     group: "system",
-    finding: "The monitoring components stopped responding {times}, for {duration}, and recovered.",
-    activity: "Monitoring stopped responding and recovered",
+    finding: "Part of the page's checks stopped responding for a while and recovered, so some of the conversation was not checked.",
+    activity: "The page's checks stopped and recovered",
   },
-  SESSION_QUALITY_DEGRADED: {
-    group: "system",
-    finding: "The candidate's device could not keep up with the usual monitoring rate, so camera monitoring ran at a reduced rate for part of the assessment.",
-    activity: "Monitoring ran at a reduced rate",
-  },
+  ABUSIVE_INPUT: { group: "not_shown" },
+  PROMPT_INJECTION_ATTEMPT: { group: "not_shown" },
 };
 const known = (type: string): type is EventType => type in EVENTS;
 
-const SAVED = " Your answers up to this point have been saved, and the hiring team has been told why the assessment ended.";
-/** What ends a session, and what the candidate reads then. */
-export const ENDINGS = {
-  INTEGRITY_CHECK_FAILED: `Your assessment has ended because monitoring stopped working and could not be restored.${SAVED}`,
-};
-export type Ending = keyof typeof ENDINGS;
-const ends = (type: string): type is Ending => type in ENDINGS;
-
 // ── Words ───────────────────────────────────────────────────────────────────
 
-const ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
-const numberWord = (n: number) => ONES[n] ?? "more than twenty";
+const ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+const TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+
+/** A whole number in words, up to the thousands (`phrasing.number_word`). */
+export function numberWord(n: number): string {
+  n = Math.max(0, Math.floor(n));
+  if (n < 20) return ONES[n];
+  if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? `-${ONES[n % 10]}` : "");
+  if (n < 1000) return `${ONES[Math.floor(n / 100)]} hundred` + (n % 100 ? ` and ${numberWord(n % 100)}` : "");
+  const rest = n % 1000;
+  return `${numberWord(Math.floor(n / 1000))} thousand` + (rest ? `${rest < 100 ? " and " : " "}${numberWord(rest)}` : "");
+}
 const countWord = (n: number) => ["never", "once", "twice"][n] ?? `${numberWord(n)} times`;
-const capital = (word: string) => word[0].toUpperCase() + word.slice(1);
-/** The summary's lead when nothing raised a concern (`phrasing.no_concern`): what was noted is counted, never denied. */
-const noConcern = (notes: number) =>
-  notes === 0 ? "No concern was recorded during this assessment." : `No concern was found. ${notes === 1 ? "One note was" : `${capital(numberWord(notes))} notes were`} recorded.`;
+const unit = (n: number, word: string) => `${numberWord(n)} ${word}${n === 1 ? "" : "s"}`;
 
-/** An approximate duration, never a figure. */
-export function durationPhrase(ms: number | null | undefined): string {
-  if (!ms || ms <= 0) return "a moment";
-  const seconds = ms / 1000;
-  if (seconds < 5) return "a few seconds";
-  if (seconds < 15) return "about ten seconds";
-  if (seconds < 25) return "about twenty seconds";
-  if (seconds < 45) return "about half a minute";
-  if (seconds < 90) return "about a minute";
-  if (seconds < 1200) return `about ${numberWord(Math.round(seconds / 60))} minutes`;
-  return seconds < 2700 ? "about half an hour" : "about an hour";
+/** Seconds in words (`phrasing.seconds_phrase`). */
+export function secondsPhrase(ms: number | null | undefined): string {
+  const seconds = Math.round((ms ?? 0) / 1000);
+  if (seconds < 1) return "less than a second";
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  if (!minutes) return unit(rest, "second");
+  return rest ? `${unit(minutes, "minute")} and ${unit(rest, "second")}` : unit(minutes, "minute");
 }
 
-// ── Attempts and warnings ───────────────────────────────────────────────────
+// ── What is noted ───────────────────────────────────────────────────────────
 
-export const MAX_WARNINGS = 3;
-/** Events this close to the attempt just counted are the same act. */
+/** Leaving the screen again this soon is the same act. */
 export const SAME_ACT_MS = 5_000;
-/** The longest a warning holds the clock when nobody closes it. */
-export const WARNING_HOLD_MS = 30_000;
-const IGNORE_AWAY_UNDER_MS = 2_000;
-const COUNTED_ACTIONS = ["copy", "cut", "paste", "drop"];
-
-export const WARNINGS: Record<string, [what: string, please: string]> = {
-  FULLSCREEN_EXITED: ["The interview left fullscreen. Other tabs or windows are not allowed", "return to fullscreen to continue"],
-  WINDOW_FOCUS_LOST: ["Other tabs or windows are not allowed", "return to this window and to fullscreen to continue"],
-  BLOCKED_ACTION_ATTEMPTED: ["Copying and pasting are blocked in this assessment", "type your answers yourself"],
-  FAST_TEXT_ENTRY: ["Your last answer was entered much faster than typing usually is", "type your answers yourself as you think them through"],
-  QUICK_ANSWER_AFTER_GAP: ["Your last answer was entered very quickly after a long pause", "type your answers yourself as you think them through"],
-};
-
-/** Whether an event counts on the one counter of attempts. */
-export function isAttempt({ type, durationMs, action }: MonitoringEvent): boolean {
-  if (type === "WINDOW_FOCUS_LOST" && durationMs != null && durationMs < IGNORE_AWAY_UNDER_MS) return false;
-  if (type === "BLOCKED_ACTION_ATTEMPTED") return COUNTED_ACTIONS.includes(action ?? "");
-  return type in WARNINGS;
-}
-
-export const warningsUsed = (events: MonitoringEvent[] = []) => events.filter((event) => event.warning).length;
-
-export function warningFor(type: string, number: number): WarningOut {
-  const [what, please] = WARNINGS[type];
-  const final = number >= MAX_WARNINGS;
-  return {
-    number,
-    max_warnings: MAX_WARNINGS,
-    event_type: type,
-    final,
-    message: `${what}. Please ${please}. ${
-      final
-        ? "This is your last warning. You can finish the assessment, and every further attempt is recorded for the hiring team."
-        : `This is your ${["first", "second"][number - 1]} of ${numberWord(MAX_WARNINGS)} warnings. Every attempt is recorded for the hiring team.`
-    }`,
-  };
-}
-
-/** A silence from the page longer than this is in the report. The clock runs on. */
+/** A silence from the page longer than this is noted. The clock runs on. */
 export const SILENCE_MS = 30_000;
+const IGNORE_AWAY_UNDER_MS = 2_000;
+const PASTE_ACTIONS = ["paste", "drop"];
 
-/** How long a typed answer took, when any five seconds of it hold more keys than
- *  a hand can press, twenty-five a second. Null when none do. */
-export function fastAnswer({ keydown_offsets_ms }: AnswerBehaviour): number | null {
-  const keys = [...keydown_offsets_ms].sort((a, b) => a - b);
-  // Counted in the gaps between keys, so a steady twenty-five a second is allowed.
-  return keys.some((at, index) => index >= 126 && at - keys[index - 126] <= 5_000) ? keys[keys.length - 1] - keys[0] : null;
+/** Whether the notes show this event. */
+export function isShown({ type, durationMs, action }: MonitoringEvent): boolean {
+  if (!known(type) || EVENTS[type].group === "not_shown") return false;
+  if (type === "WINDOW_FOCUS_LOST" && durationMs != null && durationMs < IGNORE_AWAY_UNDER_MS) return false;
+  if (type === "BLOCKED_ACTION_ATTEMPTED") return PASTE_ACTIONS.includes(action ?? "");
+  return true;
 }
 
-/** How long a typed answer took, when it came very quickly after a long pause: no key for
- * ninety seconds, then a hundred characters within twenty. Null when it did not.
- * The product also compares typing with the candidate's first two typed answers.
- * The demo does not keep that comparison: a quick answer is judged on its own timings. */
-export function quickAnswer({ keydown_offsets_ms, backspace_offsets_ms }: AnswerBehaviour): number | null {
+/** Whether a whole typed answer appeared at once (`behaviour.evaluate`): an
+ *  answer longer than a hundred and fifty characters whose typed keys cover
+ *  less than eighty-five in a hundred of it, or no key for ninety seconds and
+ *  then a hundred characters within twenty. */
+export function wholeAnswerAtOnce({ keydown_offsets_ms, backspace_offsets_ms }: AnswerBehaviour, length: number): boolean {
   const keys = [...keydown_offsets_ms].sort((a, b) => a - b);
-  if (!keys.length) return null;
+  const typed = keys.length - backspace_offsets_ms.length;
+  if (length > 150 && typed < length * 0.85) return true;
+  if (!keys.length) return false;
   const gaps = keys.map((at, index) => at - (keys[index - 1] ?? 0));
   const start = gaps.indexOf(Math.max(...gaps));
-  const typed = keys.length - start - backspace_offsets_ms.filter((at) => at >= keys[start]).length;
-  const took = keys[keys.length - 1] - keys[start];
-  return gaps[start] >= 90_000 && typed >= 100 && took <= 20_000 ? keys[keys.length - 1] - keys[0] : null;
+  const after = keys.length - start - backspace_offsets_ms.filter((at) => at >= keys[start]).length;
+  return gaps[start] >= 90_000 && after >= 100 && keys[keys.length - 1] - keys[start] <= 20_000;
 }
 
-/** How long a typed answer took, when two hundred keys came with no wait of
- *  more than a second and fewer than five corrections. Null when they did not. */
-export function uniformAnswer({ keydown_offsets_ms, backspace_offsets_ms }: AnswerBehaviour): number | null {
-  const keys = [...keydown_offsets_ms].sort((a, b) => a - b);
-  let best = { from: 0, to: 0 };
-  for (let from = 0, to = 1; to <= keys.length; to += 1) {
-    if (to < keys.length && keys[to] - keys[to - 1] <= 1_000) continue;
-    if (to - from > best.to - best.from) best = { from, to };
-    from = to;
-  }
-  const corrections = backspace_offsets_ms.filter((at) => at >= keys[best.from] && at <= keys[best.to - 1]).length;
-  return best.to - best.from >= 200 && corrections < 5 ? keys[keys.length - 1] - keys[0] : null;
-}
+// ── The notes ───────────────────────────────────────────────────────────────
 
-/** One coding answer's running counts: characters it gained, keys pressed for
- *  them, and those gained since timings last came (behaviour.py). */
-export interface TypingTotals { added: number; keys: number; fresh: number }
-
-// Words and signs. An editor may write whitespace and closing brackets by itself.
-const words = (text: string): string[] => text.match(/[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_)\]}]/gu) ?? [];
-const size = (text: string) => words(text).reduce((sum, word) => sum + word.length, 0);
-
-/** Characters `next` has that `old` did not. Moving code about adds none. */
-export function newCharacters(old: string, next: string): number {
-  let start = 0;
-  while (start < Math.min(old.length, next.length) && old[start] === next[start]) start += 1;
-  let end = 0;
-  while (end < Math.min(old.length, next.length) - start && old[old.length - 1 - end] === next[next.length - 1 - end]) end += 1;
-  const had = words(old.slice(start, old.length - end));
-  return words(next.slice(start, next.length - end)).reduce((sum, word) => {
-    const at = had.indexOf(word);
-    if (at < 0) return sum + word.length;
-    had.splice(at, 1);
-    return sum;
-  }, 0);
-}
-
-export function countNewText(totals: TypingTotals = { added: 0, keys: 0, fresh: 0 }, old: string, next: string): TypingTotals {
-  const brought = newCharacters(old, next);
-  const holds = size(next);
-  return { ...totals, added: Math.min(totals.added + brought, holds), fresh: Math.min(totals.fresh + brought, holds) };
-}
-
-/** Take the timings that came with an answer, null when none came, and judge
- *  the counts once they are long enough or the answer is final. */
-export function judgeTyping(
-  { added, keys, fresh }: TypingTotals,
-  behaviour: AnswerBehaviour | null,
-  final: boolean
-): { totals: TypingTotals; found: EventType | null } {
-  if (behaviour && fresh) {
-    keys = Math.min(keys + Math.max(0, behaviour.keydown_offsets_ms.length - behaviour.backspace_offsets_ms.length), added);
-    fresh = 0;
-  }
-  const long = added > 150;
-  if (!long && !final) return { totals: { added, keys, fresh }, found: null };
-  const found = added < 20 ? null : keys < added * 0.5 ? "TYPING_TIMINGS_MISSING" : long && keys < added * 0.85 ? "LOW_TYPED_RATIO" : null;
-  return { totals: { added: 0, keys: 0, fresh: 0 }, found };
-}
-
-// ── The report ──────────────────────────────────────────────────────────────
-
-const NO_ISSUES = "Nothing was recorded.";
+const NO_ISSUES = "Nothing was noted.";
 export const CLOSING =
-  "This report reflects only what the system detected during the assessment. It does not affect this candidate's score or ranking; how much weight to give it is entirely your decision.";
-
-export const BLOCKED: [actions: string[] | null, sentence: string, activity: string][] = [
-  [["paste"], "Tried to paste into an answer {times}.", "Tried to paste into an answer"],
-  [["copy", "cut"], "Tried to copy or cut text {times}.", "Tried to copy or cut text"],
-  [["drop"], "Tried to drag and drop text or a file into the page {times}.", "Tried to drag and drop into the page"],
-  [null, "Tried another blocked action, such as right-click, printing or developer tools, {times}.", "A blocked action was attempted"],
-];
-const blockedKind = (action = "") => BLOCKED.find(([actions]) => !actions || actions.includes(action))!;
+  "Identity: to be checked by the employer at the first meeting. These notes are facts only. They never change a grade and never end the conversation.";
 
 const fill = (sentence: string, times: number, ms: number) =>
   sentence
     .replace("{times}", countWord(times))
-    .replace("{duration}", durationPhrase(ms))
-    .replace("{answers}", times <= 1 ? "One answer was" : `${capital(numberWord(times))} answers were`)
-    .replace("{subject}", times <= 1 ? "One answer" : `${capital(numberWord(times))} answers`);
+    .replace("{seconds}", secondsPhrase(ms))
+    .replace("{in_total}", times > 1 ? " in total" : "")
+    .replace("{repeated}", times > 1 ? `, ${countWord(times)}` : "");
 
 const clock = (at: string) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }).format(new Date(at));
 
-function systemDid(event: MonitoringEvent): string {
-  if (ends(event.type)) return "Ended the assessment";
-  if (event.warning) return `Issued the ${["first", "second", "third"][event.warning - 1]} warning`;
-  return isAttempt(event) ? "Noted it, no further warning" : "Noted it";
-}
+type Notes = Pick<ConversationNotesOut, "summary" | "findings" | "activity_log" | "closing" | "monitoring_was_incomplete">;
 
-function warnedSentence(warnings: number, ended: boolean): string {
-  if (ended) return warnings ? `The candidate was warned ${countWord(warnings)} before the assessment was ended by the system.` : "The assessment was ended by the system without any prior warning.";
-  return warnings ? `The candidate was warned ${countWord(warnings)} and continued to the end of the assessment.` : "The candidate was not warned at any point.";
-}
-
-/** What the monitoring could not see. */
-function gapsOf(events: MonitoringEvent[]): string[] {
-  return [
-    ...events.filter((event) => event.type === "MONITORING_INTERRUPTED").map((event) => fill(EVENTS.MONITORING_INTERRUPTED.finding, 1, event.durationMs ?? 0)),
-    ...(events.some((event) => event.type === "INTEGRITY_CHECK_WARNING") ? ["Part of the monitoring stopped responding for a time and recovered, so some activity may not have been checked during that period."] : []),
-    ...(events.some((event) => event.type === "TYPING_TIMINGS_MISSING") ? [EVENTS.TYPING_TIMINGS_MISSING.finding] : []),
-  ];
-}
-
-/** The proctoring section of the report, from what the session recorded. */
-export function proctoringSection(recorded: MonitoringEvent[]): VHintReport["proctoring"] {
-  const events = recorded.filter((event) => known(event.type)).sort((a, b) => a.at.localeCompare(b.at));
-  const warnings = warningsUsed(events);
-  const ended = events.find((event) => ends(event.type))?.type;
-  // One finding for each kind of thing, and leaving full screen is leaving the window.
-  const found = new Map<EventType, { times: number; ms: number; rank: number }>();
+/** The notes, as `report.compose` writes them, from what the session recorded. */
+export function conversationNotes(recorded: MonitoringEvent[]): Notes {
+  const events = recorded.filter(isShown).sort((a, b) => a.at.localeCompare(b.at));
+  // One fact for each kind, and leaving full screen is leaving the window.
+  const found = new Map<EventType, { times: number; ms: number }>();
+  const gaps: string[] = [];
   for (const event of events) {
-    const type = event.type === "FULLSCREEN_EXITED" ? "WINDOW_FOCUS_LOST" : (event.type as EventType);
-    const row = found.get(type) ?? { times: 0, ms: 0, rank: 3 };
-    found.set(type, {
-      times: row.times + (event.note === "repeat" ? 0 : 1),
-      ms: row.ms + (event.durationMs ?? 0),
-      rank: Math.min(row.rank, event.warning ? 1 : isAttempt(event) || EVENTS[type]?.group === "conduct" ? 2 : 3),
-    });
+    if (event.type === "MONITORING_INTERRUPTED") {
+      gaps.push(fill(EVENTS.MONITORING_INTERRUPTED.finding!, 1, event.durationMs ?? 0));
+      continue;
+    }
+    const type = (event.type === "FULLSCREEN_EXITED" ? "WINDOW_FOCUS_LOST" : event.type) as EventType;
+    const row = found.get(type) ?? { times: 0, ms: 0 };
+    found.set(type, { times: row.times + (event.note === "repeat" ? 0 : 1), ms: row.ms + (event.durationMs ?? 0) });
   }
-  const said = [...found].sort(([, a], [, b]) => a.rank - b.rank).map(([type, { times, ms }]) => ({ type, group: EVENTS[type].group, text: fill(EVENTS[type].finding, Math.max(times, 1), ms) }));
-  const of = (group: Group) => said.filter((row) => row.group === group && row.type !== "BLOCKED_ACTION_ATTEMPTED").map((row) => row.text);
-  const blocked = events.filter((event) => event.type === "BLOCKED_ACTION_ATTEMPTED");
-  const screen = [
-    ...of("screen"),
-    // One line for each kind, so a paste is never hidden inside a total.
-    ...said.filter((row) => row.type === "BLOCKED_ACTION_ATTEMPTED" && found.get(row.type)!.times > 0).map((row) => row.text),
-    ...BLOCKED.map((kind) => [kind[1], blocked.filter((event) => blockedKind(event.action) === kind).length] as const).filter(([, times]) => times > 0).map(([sentence, times]) => fill(sentence, times, 0)),
+  const said = [...found].map(([type, { times, ms }]) => ({ group: EVENTS[type].group, text: fill(EVENTS[type].finding!, times, ms) }));
+  gaps.push(...said.filter((row) => row.group === "system").map((row) => row.text));
+  const of = (group: Group) => said.filter((row) => row.group === group).map((row) => row.text);
+  const findings = { screen_browser: of("screen"), audio: of("audio"), answer_patterns: of("answers") };
+  const facts = [...findings.screen_browser, ...findings.audio, ...findings.answer_patterns];
+  const summary = [...facts.slice(0, 2), ...gaps.slice(0, 2)];
+  return {
+    summary: summary.length ? summary.join(" ") : "Nothing was noted during this conversation.",
+    findings: {
+      screen_browser: findings.screen_browser.length ? findings.screen_browser : [NO_ISSUES],
+      audio: findings.audio.length ? findings.audio : [NO_ISSUES],
+      answer_patterns: findings.answer_patterns.length ? findings.answer_patterns : [NO_ISSUES],
+    },
+    activity_log: events.map((event) => ({
+      time: clock(event.at),
+      what_happened: EVENTS[event.type as EventType].activity!,
+      how_long: event.durationMs ? secondsPhrase(event.durationMs) : "Momentary",
+      what_the_system_did: "Noted",
+    })),
+    closing: CLOSING,
+    monitoring_was_incomplete: gaps.length > 0,
+  };
+}
+
+/** The Conversation notes section of the report (`vhint/reading.proctoring_words`). */
+export function proctoringSection(recorded: MonitoringEvent[]): VHintReport["proctoring"] {
+  const notes = conversationNotes(recorded);
+  const checks: [string, string[]][] = [
+    ["Screen and browser", notes.findings.screen_browser],
+    ["Sound", notes.findings.audio],
+    ["Answer patterns", notes.findings.answer_patterns],
   ];
-  const checks: [string, string[]][] = [["Screen and browser", screen], ["Conduct", of("conduct")], ["Answer patterns", of("answers")]];
-  const flagged = checks.some(([, sentences]) => sentences.length > 0);
-  // Blocked attempts lead only when nothing else does: they flag the report too.
-  const notable = (said.find((row) => row.group !== "system" && row.type !== "BLOCKED_ACTION_ATTEMPTED") ?? said.find((row) => row.type === "BLOCKED_ACTION_ATTEMPTED"))?.text;
-  const gaps = gapsOf(events);
+  const flagged = checks.some(([, lines]) => lines.some((line) => line !== NO_ISSUES));
   return {
     status: flagged ? "Flagged for review" : "No flags observed",
-    summary: [
-      ended
-        ? "Assessment ended early. Monitoring could not continue, and the assessment was stopped."
-        : warnings
-          ? `Assessment completed. The candidate was warned ${countWord(warnings)} during the session.`
-          : events.length
-            ? "Assessment completed."
-            : "Assessment completed. The candidate's browser reported no issues.",
-      notable ? `The most notable thing detected: ${notable[0].toLowerCase()}${notable.slice(1)}` : noConcern(events.length),
-      warnedSentence(warnings, Boolean(ended)),
-      ...gaps.slice(0, 2),
-    ].join(" "),
+    summary: `Conversation completed. ${notes.summary}`,
     checks: [
-      ...checks.map(([label, sentences]) => ({ label, status: sentences.join(" ") || NO_ISSUES })),
-      { label: "Monitoring", status: gaps.length ? "Incomplete for part of the session." : "Complete for the whole session." },
+      ...checks.map(([label, lines]) => ({ label, status: lines.join(" ") })),
+      { label: "Monitoring", status: notes.monitoring_was_incomplete ? "Incomplete for part of the session." : "Complete for the whole session." },
     ],
-    events: events.map((event) => ({
-      at: clock(event.at),
-      label: event.type === "BLOCKED_ACTION_ATTEMPTED" ? blockedKind(event.action)[2] : EVENTS[event.type as EventType].activity,
-      detail: `${event.durationMs ? durationPhrase(event.durationMs) : "Momentary"}. ${systemDid(event)}`,
-    })),
+    events: notes.activity_log.map((row) => ({ at: row.time, label: row.what_happened, detail: `${row.how_long}. ${row.what_the_system_did}` })),
     review_note: flagged ? CLOSING : null,
   };
 }

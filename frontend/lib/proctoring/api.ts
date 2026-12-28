@@ -1,5 +1,7 @@
 /**
- * The proctoring routes the client calls, and the shapes they exchange.
+ * The Conversation notes routes the client calls, and the shapes they
+ * exchange. A note never warns the candidate and never ends the conversation
+ * (owner, 2026-12-28), so no response carries a warning or an ending.
  *
  * Mirrors `backend/app/schemas/proctoring.py`. The candidate side is EVENTS
  * ONLY: an identifier, a time, a duration, a confidence and a small metadata
@@ -22,7 +24,6 @@ const BASE = "/api/v2/proctoring";
  */
 export interface ClientConfigOut {
   config: ProctoringClientConfig;
-  max_warnings: number;
   candidate_rules: string[];
 }
 
@@ -53,8 +54,6 @@ export interface SessionOut {
   session_id: string;
   conversation_id: string;
   status: string;
-  warnings_used: number;
-  max_warnings: number;
   consented_at: string;
   config: ProctoringClientConfig;
 }
@@ -68,26 +67,10 @@ export interface EventIn {
   metadata?: Record<string, unknown>;
 }
 
-export interface WarningOut {
-  number: number;
-  max_warnings: number;
-  event_type: string;
-  message: string;
-  final: boolean;
-}
-
-export interface TerminationOut {
-  reason_code: string;
-  message: string;
-}
-
 export interface IngestOut {
   accepted: number;
-  warnings_used: number;
-  max_warnings: number;
   status: string;
-  warning: WarningOut | null;
-  termination: TerminationOut | null;
+  refused: string[];
 }
 
 /** The page's own self-check: are the lockdown and focus handlers still
@@ -98,14 +81,15 @@ export interface MonitoringStatus {
 
 export interface HeartbeatIn {
   monitoring: MonitoringStatus;
+  /** A random id this page draws once. Two pages heartbeating together are
+   *  noted by the server as a second device. */
+  page_id: string;
 }
 
 export interface HeartbeatOut {
   status: string;
-  warnings_used: number;
   server_time: string;
   interval_seconds: number;
-  termination: TerminationOut | null;
 }
 
 /**
@@ -124,14 +108,10 @@ export async function fetchClientConfig(linkId: string): Promise<ClientConfigOut
     rules.length === 0 ||
     !rules.every((rule) => typeof rule === "string" && rule.trim().length > 0)
   ) {
-    throw new Error("The assessment rules could not be loaded. Please try again.");
-  }
-  if (typeof raw.max_warnings !== "number") {
-    throw new Error("The monitoring settings could not be loaded. Please try again.");
+    throw new Error("What is noted during the conversation could not be loaded. Please try again.");
   }
   return {
     config: parseClientConfig(raw.config),
-    max_warnings: raw.max_warnings,
     candidate_rules: rules as string[],
   };
 }
@@ -149,13 +129,6 @@ export function postHeartbeat(sessionId: string, body: HeartbeatIn): Promise<Hea
   return apiPost<HeartbeatOut>(`${BASE}/sessions/${sessionId}/heartbeat`, body);
 }
 
-/** The warning the candidate just acknowledged. The server measures the
- *  hold from the moment it issued the warning until this call (capped on its
- *  side); the client reports no length of its own. */
-export async function acknowledgeWarning(sessionId: string): Promise<void> {
-  await apiPost<unknown>(`${BASE}/sessions/${sessionId}/warnings/ack`);
-}
-
 /** A 409 from any session route: the session is over on the server. */
 export function isSessionEnded(error: unknown): error is ApiError {
   return error instanceof ApiError && error.status === 409;
@@ -171,3 +144,26 @@ export function isClientFault(error: unknown): boolean {
     error.status !== 429
   );
 }
+
+/**
+ * The Conversation notes of one application, for the hiring team. Mirrors
+ * `schemas/proctoring.ProctoringReportOut`. Words only: counts and seconds
+ * are spelled out; the only digits are clock times.
+ */
+export interface ConversationNotesOut {
+  candidate: string;
+  assessment: string;
+  date_line: string;
+  outcome: string;
+  summary: string;
+  findings: {
+    screen_browser: string[];
+    audio: string[];
+    answer_patterns: string[];
+  };
+  activity_log: { time: string; what_happened: string; how_long: string; what_the_system_did: string }[];
+  closing: string;
+  monitoring_was_incomplete: boolean;
+  generated_at: string;
+}
+

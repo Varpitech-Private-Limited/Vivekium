@@ -1,19 +1,18 @@
-"""The event pipeline end to end (spec section 11's integration list).
+"""The Conversation notes pipeline end to end (owner, 2026-12-28).
 
-    "Full event pipeline: client emission, ingestion, storage, report
-     generation. Session termination flows for every Path A trigger. Warning
-     policy branching at the third warning. Report appears correctly in the
-     Executive Profile."
+Rewritten on 2026-12-28 with the change it pins: the warning counter, the
+third-warning policy and every termination were removed, so the tests that
+drove them went with them. What is pinned now, against the real database and
+the real short-lived store (DynamoDB Local), because only there are the CHECK
+constraints, the conditional writes and the committed gate row real:
 
-These run against the real database and the real short-lived store (DynamoDB Local), because the three
-things they are about are only true there: the warning counter is an atomic
-update, the rows carry CHECK constraints the ORM cannot see, and the gate the
-assessment API calls reads a committed row. A fake for any of those would
-test the fake.
-
-The Executive Profile of the specification is the V-HINT Analysis, so the last
-group asserts the report reaches `FunctionalReportOut.proctoring` through the
-same loader the route uses.
+  * every event is stored as a note and never warns or ends anything, however
+    many arrive;
+  * the gate refuses only a session that is over for a reason that is not a
+    note;
+  * a heartbeat gap and a second device are noted, never an ending;
+  * the notes are written once the session ends, and reach the V-HINT payload
+    through the loader the route uses.
 """
 from __future__ import annotations
 
@@ -21,6 +20,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import select, text
 
 from app.models.proctoring import (
@@ -31,8 +31,9 @@ from app.models.proctoring import (
     OUTCOME_TERMINATED_INTEGRITY,
     OUTCOME_TERMINATED_WARNINGS,
 )
+from app.schemas.assessments import AnswerBehaviourIn
 from app.schemas.proctoring import EventBatchIn, EventIn
-from app.services.proctoring import catalog, ingestion, state
+from app.services.proctoring import behaviour, catalog, gate, ingestion, state
 from app.services.proctoring import report as proctoring_report
 from app.services.proctoring.config import get_config
 from harness.tenant_cleanup import purge_tenants_sql
@@ -48,7 +49,7 @@ def _no_merge_window(monkeypatch):
     real = state.start_cooldown
 
     async def _start_cooldown(session_id, key, seconds):
-        if key != ingestion._ATTEMPT_WINDOW:
+        if key != ingestion._AWAY_WINDOW:
             await real(session_id, key, seconds)
 
     monkeypatch.setattr(state, "start_cooldown", _start_cooldown)
@@ -78,19 +79,13 @@ class _Fx:
         self.link_id = uuid.uuid4()
         self.conv_id = uuid.uuid4()
         self.ps_id = uuid.uuid4()
-        self.enqueued: list[str] = []
-
-    def enqueue(self, link_id: str) -> None:
-        """Stands in for `workers.dispatch.dispatch`, so the tests can assert the
-        report was ordered without a broker."""
-        self.enqueued.append(link_id)
 
 
 async def _seed(
     factory,
     fx: _Fx,
     *,
-    warnings_used: int = 0,
+    outcome: str = OUTCOME_ACTIVE,
     completed: bool = False,
     heartbeat_at: datetime | None = None,
 ) -> None:
@@ -136,7 +131,7 @@ async def _seed(
                     id=fx.ps_id, tenant_id=fx.tenant_id, conversation_id=fx.conv_id,
                     job_candidate_link_id=fx.link_id, candidate_id=fx.cand_id,
                     job_id=fx.job_id, consented_at=now, started_at=now,
-                    outcome=OUTCOME_ACTIVE, warnings_used=warnings_used,
+                    outcome=outcome,
                     device_context={}, system_check={},
                     last_heartbeat_at=heartbeat_at or now,
                 ))
@@ -157,12 +152,15 @@ async def _cleanup(factory, fx: _Fx) -> None:
                                 {"u": str(fx.user_id)})
 
 
-def _batch(*events: tuple[str, int | None]) -> EventBatchIn:
+def _batch(*events: tuple[str, int | None] | tuple[str, int | None, dict]) -> EventBatchIn:
     now = datetime.now(timezone.utc)
     return EventBatchIn(
         events=[
-            EventIn(event_type=kind, occurred_at=now, duration_ms=duration)
-            for kind, duration in events
+            EventIn(
+                event_type=event[0], occurred_at=now, duration_ms=event[1],
+                metadata=event[2] if len(event) > 2 else {},
+            )
+            for event in events
         ]
     )
 
@@ -188,35 +186,49 @@ async def _events(session, fx: _Fx) -> list:
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# 1. INGESTION AND STORAGE
+# 1. EVERY EVENT IS A NOTE
 # ══════════════════════════════════════════════════════════════════════════
 
 
+async def _in_session(factory, fx: _Fx, work):
+    from app.core.db import superadmin_scope
+
+    async with factory() as s:
+        async with s.begin():
+            async with superadmin_scope(s):
+                return await work(s, await _load(s, fx))
+
+
 @pytest.mark.asyncio
-async def test_a_logged_event_is_stored_and_warns_nobody() -> None:
+async def test_every_event_is_stored_as_a_note_and_warns_nobody() -> None:
     engine, factory = await _factory_or_skip()
     fx = _Fx()
     try:
         await _seed(factory, fx)
-        from app.core.db import superadmin_scope
 
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    result = await ingestion.ingest(
-                        s, ps, _batch(("MULTIPLE_DISPLAYS_DETECTED", 60_000)),
-                        now=datetime.now(timezone.utc), enqueue=fx.enqueue,
-                    )
-                    assert result.accepted == 1
-                    assert result.warning is None
-                    assert result.termination is None
-                    assert result.warnings_used == 0
-                    rows = await _events(s, fx)
-                    assert [r.event_type for r in rows] == ["MULTIPLE_DISPLAYS_DETECTED"]
-                    assert rows[0].path == catalog.PATH_C
-                    assert rows[0].warning_issued is False
-        assert fx.enqueued == []
+        async def work(s, ps):
+            out = await ingestion.ingest(
+                s, ps, _batch(
+                    ("WINDOW_FOCUS_LOST", 9_000),
+                    ("BLOCKED_ACTION_ATTEMPTED", None, {"action": "paste"}),
+                    ("SECOND_VOICE_HEARD", None),
+                    ("MULTIPLE_DISPLAYS_DETECTED", None),
+                ),
+                now=datetime.now(timezone.utc),
+            )
+            assert (out.accepted, out.status, out.refused) == (4, OUTCOME_ACTIVE, [])
+            assert set(type(out).model_fields) == {"accepted", "status", "refused"}
+            rows = await _events(s, fx)
+            assert {r.event_type for r in rows} == {
+                "WINDOW_FOCUS_LOST", "BLOCKED_ACTION_ATTEMPTED", "SECOND_VOICE_HEARD",
+                "MULTIPLE_DISPLAYS_DETECTED",
+            }
+            assert {(r.path, r.warning_issued, r.warning_number) for r in rows} == {
+                (catalog.PATH_NOTED, False, None)
+            }
+            assert ps.warnings_used == 0
+
+        await _in_session(factory, fx, work)
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()
@@ -228,155 +240,71 @@ async def test_one_refused_event_does_not_discard_the_valid_ones_beside_it() -> 
     fx = _Fx()
     try:
         await _seed(factory, fx)
-        from app.core.db import superadmin_scope
 
-        now = datetime.now(timezone.utc).isoformat()
-        batch = EventBatchIn(events=[
-            {"event_type": "KEYBOARD_SHORTCUT_BLOCKED", "occurred_at": now,
-             "metadata": {"keys": "Ctrl+C"}},
-            # Server-only since W-106: a browser may not send it.
-            {"event_type": "CAMERA_STREAM_FAILED", "occurred_at": now},
-            {"event_type": "NOT_AN_EVENT", "occurred_at": now},
-            {"occurred_at": now},
-        ])
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    result = await ingestion.ingest(
-                        s, ps, batch, now=datetime.now(timezone.utc), enqueue=fx.enqueue,
-                    )
-                    assert result.accepted == 1
-                    assert result.refused == ["CAMERA_STREAM_FAILED", "NOT_AN_EVENT", "invalid"]
-                    assert result.warning is None and result.termination is None
-                    rows = await _events(s, fx)
-                    assert [(r.event_type, r.path) for r in rows] == [
-                        ("KEYBOARD_SHORTCUT_BLOCKED", catalog.PATH_C)
-                    ]
+        async def work(s, ps):
+            now = datetime.now(timezone.utc).isoformat()
+            batch = EventBatchIn(events=[
+                {"event_type": "WINDOW_FOCUS_LOST", "occurred_at": now, "duration_ms": 9_000},
+                {"event_type": "SECOND_DEVICE_DETECTED", "occurred_at": now},
+                {"event_type": "FACE_ABSENT_BRIEF", "occurred_at": now},
+                {"nonsense": True},
+            ])
+            out = await ingestion.ingest(s, ps, batch, now=datetime.now(timezone.utc))
+            assert out.accepted == 1
+            assert out.refused == ["SECOND_DEVICE_DETECTED", "FACE_ABSENT_BRIEF", "invalid"]
+
+        await _in_session(factory, fx, work)
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["ABUSIVE_INPUT", "PROMPT_INJECTION_ATTEMPT"])
-async def test_a_conduct_event_is_recorded_and_never_warns_or_ends(kind) -> None:
+async def test_no_number_of_notes_ends_the_conversation() -> None:
+    """Owner, 2026-12-28: these never end the conversation."""
     engine, factory = await _factory_or_skip()
     fx = _Fx()
     try:
         await _seed(factory, fx)
-        from app.core.db import superadmin_scope
+        from app.models.assessment import AssessmentConversation
 
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    for _ in range(4):
-                        result = await ingestion.apply_server_event(
-                            s, ps, kind, now=datetime.now(timezone.utc), enqueue=fx.enqueue,
-                        )
-                        assert result.warning is None and result.termination is None
-                    assert ps.outcome == OUTCOME_ACTIVE and ps.warnings_used == 0
-                    rows = await _events(s, fx)
-                    assert [r.path for r in rows] == [catalog.PATH_C] * 4
-        assert fx.enqueued == []
+        async def work(s, ps):
+            for _ in range(12):
+                await ingestion.ingest(
+                    s, ps, _batch(
+                        ("WINDOW_FOCUS_LOST", 60_000), ("FULLSCREEN_EXITED", 60_000),
+                        ("BLOCKED_ACTION_ATTEMPTED", None, {"action": "paste"}),
+                        ("SECOND_VOICE_HEARD", None), ("INTEGRITY_CHECK_WARNING", 120_000),
+                    ),
+                    now=datetime.now(timezone.utc),
+                )
+            for kind in sorted(catalog.CONDUCT_EVENTS):
+                await ingestion.apply_server_event(s, ps, kind, now=datetime.now(timezone.utc))
+            assert ps.outcome == OUTCOME_ACTIVE and ps.ended_at is None
+            conversation = await s.get(AssessmentConversation, fx.conv_id)
+            assert await gate.require_active(s, conversation) is ps
+            assert len(await _events(s, fx)) == 62
+
+        await _in_session(factory, fx, work)
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()
 
 
 @pytest.mark.asyncio
-async def test_the_first_warning_is_issued_and_mirrored_onto_the_row() -> None:
-    """The counter is authoritative in the store; the row is the mirror a report
-    is generated from. They must agree after every batch."""
+async def test_a_server_event_cannot_be_written_under_a_client_identifier() -> None:
     engine, factory = await _factory_or_skip()
     fx = _Fx()
     try:
         await _seed(factory, fx)
-        from app.core.db import superadmin_scope
 
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    result = await ingestion.ingest(
-                        s, ps, _batch(("WINDOW_FOCUS_LOST", 30_000)),
-                        now=datetime.now(timezone.utc), enqueue=fx.enqueue,
-                    )
-                    assert result.warning is not None
-                    assert result.warning.number == 1
-                    assert result.warning.final is False
-                    assert "first of three warnings" in result.warning.message
-                    assert ps.warnings_used == 1
-                    assert await state.warnings_used(fx.ps_id) == 1
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
+        async def work(s, ps):
+            with pytest.raises(ValueError):
+                await ingestion.apply_server_event(
+                    s, ps, "WINDOW_FOCUS_LOST", now=datetime.now(timezone.utc)
+                )
 
-
-@pytest.mark.asyncio
-async def test_only_one_warning_is_issued_per_batch() -> None:
-    """A batch is a few seconds of one browser's life. Warning three times in
-    one round trip would leave a candidate no chance to act on the first."""
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        from app.core.db import superadmin_scope
-
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    result = await ingestion.ingest(
-                        s, ps, _batch(
-                            ("WINDOW_FOCUS_LOST", 30_000),
-                            ("FULLSCREEN_EXITED", 5_000),
-                            ("WINDOW_FOCUS_LOST", 5_000),
-                        ),
-                        now=datetime.now(timezone.utc), enqueue=fx.enqueue,
-                    )
-                    assert result.warnings_used == 1
-                    assert result.accepted == 3
-                    rows = await _events(s, fx)
-                    assert sum(1 for r in rows if r.warning_issued) == 1
-                    deferred = [
-                        r for r in rows
-                        if r.metadata_json.get(ingestion.NOTE_KEY)
-                        == ingestion.NOTE_BATCH_ALREADY_WARNED
-                    ]
-                    assert len(deferred) == 2
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_the_counter_is_shared_across_different_path_b_types() -> None:
-    """Different malpractices share one counter (P-33)."""
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        from app.core.db import superadmin_scope
-
-        now = datetime.now(timezone.utc)
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    numbers = []
-                    for index, kind in enumerate(
-                        ("WINDOW_FOCUS_LOST", "FULLSCREEN_EXITED", "WINDOW_FOCUS_LOST")
-                    ):
-                        result = await ingestion.ingest(
-                            s, ps, _batch((kind, 30_000)),
-                            now=now + timedelta(minutes=index * 5), enqueue=fx.enqueue,
-                        )
-                        if result.warning is not None:
-                            numbers.append(result.warning.number)
-                    assert numbers == [1, 2, 3]  # the third is the last warning
-                    assert ps.warnings_used == CONFIG.max_warnings
+        await _in_session(factory, fx, work)
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()
@@ -388,409 +316,204 @@ async def test_an_over_limit_batch_is_refused_rather_than_stored() -> None:
     fx = _Fx()
     try:
         await _seed(factory, fx)
-        from app.core.db import superadmin_scope
 
-        now = datetime.now(timezone.utc)
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    await state.count_in_minute(
-                        fx.ps_id, now, catalog.CLIENT_RATE_LIMIT_PER_MINUTE
-                    )
-                    with pytest.raises(ingestion.RateLimited):
-                        await ingestion.ingest(
-                            s, ps,                             _batch(("MULTIPLE_DISPLAYS_DETECTED", 1_000)),
-                            now=now, enqueue=fx.enqueue,
-                        )
-                    assert await _events(s, fx) == []
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
+        async def work(s, ps):
+            await state.count_in_minute(
+                ps.id, datetime.now(timezone.utc), catalog.CLIENT_RATE_LIMIT_PER_MINUTE
+            )
+            with pytest.raises(ingestion.RateLimited):
+                await ingestion.ingest(
+                    s, ps, _batch(("WINDOW_FOCUS_LOST", 9_000)), now=datetime.now(timezone.utc)
+                )
+            assert await _events(s, fx) == []
 
-
-@pytest.mark.asyncio
-async def test_an_event_for_an_ended_session_is_refused() -> None:
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        from app.core.db import superadmin_scope
-
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    ps.outcome = OUTCOME_COMPLETED
-                    await s.flush()
-                    with pytest.raises(ingestion.SessionEnded):
-                        await ingestion.ingest(
-                            s, ps,                             _batch(("MULTIPLE_DISPLAYS_DETECTED", 1_000)),
-                            now=datetime.now(timezone.utc), enqueue=fx.enqueue,
-                        )
+        await _in_session(factory, fx, work)
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# 2. TERMINATION, FOR EVERY PATH A TRIGGER
+# 2. WHAT THE GATE REFUSES
 # ══════════════════════════════════════════════════════════════════════════
 
 
-#: Every client-emittable Path A trigger, with a duration that clears its own
-#: rule so the server does not downgrade it. No camera or microphone event is
-#: a client event since W-106.
-PATH_A_TRIGGERS = [
-    ("INTEGRITY_CHECK_FAILED", CONFIG.integrity_failure_termination_seconds * MS),
-]
-
-
-@pytest.mark.parametrize("trigger,duration", PATH_A_TRIGGERS)
 @pytest.mark.asyncio
-async def test_every_path_a_trigger_ends_the_session_and_the_conversation(
-    trigger: str, duration: int | None
-) -> None:
-    """Section 4.1: end the session immediately, save the answers, tell the
-    candidate plainly, record the reason. The conversation is marked
-    terminated so `gate.require_active` refuses the next turn."""
+@pytest.mark.parametrize(
+    "outcome",
+    [OUTCOME_COMPLETED, OUTCOME_ABANDONED, OUTCOME_TECHNICAL_FAILURE,
+     OUTCOME_TERMINATED_INTEGRITY, OUTCOME_TERMINATED_WARNINGS],
+)
+async def test_an_ended_session_takes_no_further_event_and_the_gate_refuses_it(outcome) -> None:
+    """Nothing writes the two `terminated_*` outcomes now; a session that ended
+    that way before stays ended."""
     engine, factory = await _factory_or_skip()
     fx = _Fx()
     try:
-        await _seed(factory, fx)
-        from app.core.db import superadmin_scope
+        await _seed(factory, fx, outcome=outcome)
         from app.models.assessment import AssessmentConversation
 
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    result = await ingestion.ingest(
-                        s, ps, _batch((trigger, duration)),
-                        now=datetime.now(timezone.utc), enqueue=fx.enqueue,
-                    )
-                    assert result.termination is not None
-                    assert result.termination.reason_code == trigger
-                    assert "Your assessment has ended" in result.termination.message
-                    assert ps.outcome in (
-                        OUTCOME_TERMINATED_INTEGRITY, OUTCOME_TECHNICAL_FAILURE
-                    )
-                    assert ps.ended_at is not None
-                    assert ps.termination_reason == trigger
-                    conversation = await s.get(AssessmentConversation, fx.conv_id)
-                    assert conversation.status == ingestion.CONVERSATION_TERMINATED
-                    assert conversation.completed_at is None
-                    rows = await _events(s, fx)
-                    assert rows[-1].event_type == trigger
-                    assert rows[-1].path == catalog.PATH_A
-        # The V-HINT Analysis is written from the answers saved so far.
-        assert fx.enqueued == [str(fx.link_id)]
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
+        async def work(s, ps):
+            with pytest.raises(ingestion.SessionEnded):
+                await ingestion.ingest(
+                    s, ps, _batch(("WINDOW_FOCUS_LOST", 9_000)), now=datetime.now(timezone.utc)
+                )
+            conversation = await s.get(AssessmentConversation, fx.conv_id)
+            with pytest.raises(HTTPException) as refused:
+                await gate.require_active(s, conversation)
+            assert refused.value.detail == gate.SESSION_ENDED_DETAIL
 
-
-@pytest.mark.asyncio
-async def test_a_terminated_conversation_is_refused_by_the_gate() -> None:
-    """The gate is what the assessment API calls, so this is the property
-    that actually stops the next answer being accepted."""
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        from fastapi import HTTPException
-
-        from app.core.db import superadmin_scope
-        from app.models.assessment import AssessmentConversation
-        from app.services.proctoring import gate
-
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    conversation = await s.get(AssessmentConversation, fx.conv_id)
-                    assert await gate.require_active(s, conversation) is not None
-                    await ingestion.ingest(
-                        s, ps, _batch(("INTEGRITY_CHECK_FAILED", CONFIG.integrity_failure_termination_seconds * MS)),
-                        now=datetime.now(timezone.utc), enqueue=fx.enqueue,
-                    )
-                    with pytest.raises(HTTPException) as caught:
-                        await gate.require_active(s, conversation)
-                    assert caught.value.status_code == 409
-                    assert "has ended" in caught.value.detail
+        await _in_session(factory, fx, work)
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# 3. THE THIRD WARNING, BOTH POLICY BRANCHES
+# 3. HEARTBEAT, GAPS AND A SECOND DEVICE
 # ══════════════════════════════════════════════════════════════════════════
 
 
 @pytest.mark.asyncio
-async def test_the_counter_survives_a_lost_store_record_through_the_row_mirror() -> None:
-    """The row is the mirror, and re-seeding from it is what stops a candidate
-    getting three fresh warnings because a cache blinked."""
+async def test_a_heartbeat_gap_is_noted_and_never_ends_the_session() -> None:
     engine, factory = await _factory_or_skip()
     fx = _Fx()
     try:
-        await _seed(factory, fx, warnings_used=2)
-        await state.clear_session(fx.ps_id)
-        from app.core.db import superadmin_scope
-
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    result = await ingestion.ingest(
-                        s, ps, _batch(("FULLSCREEN_EXITED", 30_000)),
-                        now=datetime.now(timezone.utc), enqueue=fx.enqueue,
-                    )
-                    assert result.warnings_used == CONFIG.max_warnings
-                    assert result.termination is None
-                    assert result.warning is not None and result.warning.final
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-
-
-async def _three_attempts(fx: _Fx, factory):
-    from app.core.db import superadmin_scope
-
-    now = datetime.now(timezone.utc)
-    async with factory() as s:
-        async with s.begin():
-            async with superadmin_scope(s):
-                ps = await _load(s, fx)
-                result = None
-                for index in range(CONFIG.max_warnings):
-                    result = await ingestion.ingest(
-                        s, ps, _batch(("FULLSCREEN_EXITED", 30_000)),
-                        now=now + timedelta(minutes=index * 5), enqueue=fx.enqueue,
-                    )
-                return result
-
-
-@pytest.mark.asyncio
-async def test_no_attempt_pauses_or_ends_the_assessment() -> None:
-    """Owner 2026-12-21 (walkthrough line 104): the third attempt is the last
-    warning and a fourth is recorded with no warning; the session stays
-    active, no clock stops for a decision, and every attempt is stored."""
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        from app.core.db import superadmin_scope
-
-        third = await _three_attempts(fx, factory)
-        assert third.termination is None
-        assert third.warning is not None and third.warning.number == CONFIG.max_warnings
-        assert third.warning.final is True
-        later = datetime.now(timezone.utc) + timedelta(minutes=30)
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    fourth = await ingestion.ingest(
-                        s, ps, _batch(("FULLSCREEN_EXITED", 30_000)), now=later, enqueue=fx.enqueue,
-                    )
-                    assert fourth.warning is None and fourth.termination is None
-                    assert ps.outcome == OUTCOME_ACTIVE
-        async with factory() as s:
-            async with superadmin_scope(s):
-                reasons = (await s.execute(
-                    text("SELECT reason FROM assessment_pauses WHERE conversation_id = :c"),
-                    {"c": str(fx.conv_id)},
-                )).scalars().all()
-                attempts = (await s.execute(
-                    text(
-                        "SELECT count(*) FROM proctoring_events WHERE proctoring_session_id = :p "
-                        "AND event_type = 'FULLSCREEN_EXITED'"
-                    ),
-                    {"p": str(fx.ps_id)},
-                )).scalar_one()
-        assert "recruiter_decision" not in reasons
-        assert attempts == CONFIG.max_warnings + 1
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_one_act_counts_once(monkeypatch) -> None:
-    monkeypatch.undo()  # the real merge window
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        from app.core.db import superadmin_scope
-
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    now = datetime.now(timezone.utc)
-                    for kind in ("WINDOW_FOCUS_LOST", "FULLSCREEN_EXITED"):
-                        result = await ingestion.ingest(
-                            s, ps, _batch((kind, 30_000)), now=now, enqueue=fx.enqueue
-                        )
-                    assert result.warnings_used == 1
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-
-
-# ══════════════════════════════════════════════════════════════════════════
-# 4. HEARTBEAT AND MONITORING GAPS
-# ══════════════════════════════════════════════════════════════════════════
-
-
-# ══════════════════════════════════════════════════════════════════════════
-# 5. REPORT GENERATION AND ITS PLACE IN THE V-HINT ANALYSIS
-# ══════════════════════════════════════════════════════════════════════════
-
-
-@pytest.mark.asyncio
-async def test_a_report_is_generated_once_and_only_after_the_session_ends() -> None:
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        from app.core.db import superadmin_scope
-
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    with pytest.raises(proctoring_report.ReportNotReady):
-                        await proctoring_report.generate(s, ps)
-                    await ingestion.ingest(
-                        s, ps, _batch(("INTEGRITY_CHECK_FAILED", CONFIG.integrity_failure_termination_seconds * MS)),
-                        now=datetime.now(timezone.utc), enqueue=fx.enqueue,
-                    )
-                    first = await proctoring_report.generate(s, ps)
-                    second = await proctoring_report.generate(s, ps)
-                    assert first.id == second.id
-                    assert first.report_content["outcome"]
-                    assert "technical problem" in first.report_content["outcome"].lower()
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_the_generated_report_describes_what_actually_happened() -> None:
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        from app.core.db import superadmin_scope
-
-        now = datetime.now(timezone.utc)
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    await ingestion.ingest(
-                        s, ps, _batch(("WINDOW_FOCUS_LOST", 30_000)),
-                        now=now, enqueue=fx.enqueue,
-                    )
-                    await ingestion.ingest(
-                        s, ps, _batch(("BLOCKED_ACTION_ATTEMPTED", None)),
-                        now=now + timedelta(minutes=2), enqueue=fx.enqueue,
-                    )
-                    ps.outcome = OUTCOME_COMPLETED
-                    ps.ended_at = now + timedelta(minutes=30)
-                    await s.flush()
-                    row = await proctoring_report.generate(s, ps)
-                    content = row.report_content
-                    assert content["candidate"] == "Proctored Candidate"
-                    assert "Platform Engineer" in content["assessment"]
-                    screen = " ".join(content["findings"]["screen_browser"])
-                    assert "attempted these once" in screen
-                    assert "warned once" in content["outcome"]
-                    assert len(content["activity_log"]) == 2
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_the_report_reaches_the_vhint_payload_through_the_loader() -> None:
-    """Section 11: "Report appears correctly in the Executive Profile." The
-    Executive Profile is the V-HINT Analysis, and `load_report_out` is what
-    `api/assessments.get_report` attaches."""
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        from app.core.db import superadmin_scope
-
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    assert await proctoring_report.load_report_out(s, fx.link_id) is None
-                    await ingestion.ingest(
-                        s, ps, _batch(("INTEGRITY_CHECK_FAILED", CONFIG.integrity_failure_termination_seconds * MS)),
-                        now=datetime.now(timezone.utc), enqueue=fx.enqueue,
-                    )
-                    await proctoring_report.generate(s, ps)
-                    out = await proctoring_report.load_report_out(s, fx.link_id)
-                    assert out is not None
-                    assert out.candidate == "Proctored Candidate"
-                    assert out.closing
-                    assert out.generated_at is not None
-                    from app.services.siddhi import numbers
-
-                    assert not numbers.scan(out, path="proctoring")
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_an_application_with_no_proctoring_session_has_no_report() -> None:
-    """`FunctionalReportOut.proctoring` is None rather than an error: a report
-    written before proctoring existed still has to open."""
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        from app.core.db import superadmin_scope
-
-        async with factory() as s:
-            async with superadmin_scope(s):
-                assert await proctoring_report.load_report_out(s, uuid.uuid4()) is None
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_an_abandoned_session_is_settled_and_reported() -> None:
-    """The reconciler's rule, exercised through the same `end_session` the
-    task calls: a candidate who closed the tab leaves an active session that
-    nothing else will ever close."""
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        stale = datetime.now(timezone.utc) - timedelta(days=30)
+        stale = datetime.now(timezone.utc) - timedelta(seconds=CONFIG.heartbeat_gap_seconds * 20)
         await _seed(factory, fx, heartbeat_at=stale)
-        from app.core.db import superadmin_scope
 
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    await ingestion.end_session(
-                        s, ps, outcome=OUTCOME_ABANDONED, reason_code=None,
-                        now=datetime.now(timezone.utc),
-                    )
-                    assert ps.outcome == OUTCOME_ABANDONED
-                    row = await proctoring_report.generate(s, ps)
-                    assert "not completed" in row.report_content["outcome"]
+        async def work(s, ps):
+            out = await ingestion.heartbeat(
+                s, ps, monitoring={"handlers": True}, now=datetime.now(timezone.utc)
+            )
+            assert out.status == OUTCOME_ACTIVE
+            assert set(type(out).model_fields) == {"status", "server_time", "interval_seconds"}
+            assert [r.event_type for r in await _events(s, fx)] == ["MONITORING_INTERRUPTED"]
+
+        await _in_session(factory, fx, work)
+    finally:
+        await _cleanup(factory, fx)
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_two_pages_heartbeating_together_are_noted_once_as_a_second_device() -> None:
+    engine, factory = await _factory_or_skip()
+    fx = _Fx()
+    try:
+        await _seed(factory, fx)
+
+        async def work(s, ps):
+            now = datetime.now(timezone.utc)
+            for index, page in enumerate(["page-aaaaaaaa", "page-bbbbbbbb"] * 3):
+                await ingestion.heartbeat(
+                    s, ps, monitoring={"handlers": True},
+                    now=now + timedelta(seconds=index * 2), page_id=page,
+                )
+            assert [r.event_type for r in await _events(s, fx)] == ["SECOND_DEVICE_DETECTED"]
+            assert ps.outcome == OUTCOME_ACTIVE
+
+        await _in_session(factory, fx, work)
+    finally:
+        await _cleanup(factory, fx)
+        await engine.dispose()
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# 4. A WHOLE ANSWER AT ONCE
+# ══════════════════════════════════════════════════════════════════════════
+
+
+@pytest.mark.asyncio
+async def test_a_whole_answer_that_arrived_without_typing_is_noted_once() -> None:
+    engine, factory = await _factory_or_skip()
+    fx = _Fx()
+    try:
+        await _seed(factory, fx)
+        from app.models.assessment import AssessmentConversation
+
+        async def work(s, ps):
+            conversation = await s.get(AssessmentConversation, fx.conv_id)
+            typed = AnswerBehaviourIn(keydown_offsets_ms=[i * 150 for i in range(20)])
+            noted = await behaviour.record_answer_behaviour(
+                s, ps, conversation, None, typed, final_length=CONFIG.low_ratio_min_length * 4,
+            )
+            assert noted is True
+            rows = await _events(s, fx)
+            assert [r.event_type for r in rows] == ["WHOLE_ANSWER_AT_ONCE"]
+            assert rows[0].metadata_json["rules"] == ["text_without_typing"]
+
+        await _in_session(factory, fx, work)
+    finally:
+        await _cleanup(factory, fx)
+        await engine.dispose()
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# 5. THE NOTES AND THEIR PLACE IN THE V-HINT ANALYSIS
+# ══════════════════════════════════════════════════════════════════════════
+
+
+@pytest.mark.asyncio
+async def test_the_notes_are_written_once_only_after_the_session_ends() -> None:
+    engine, factory = await _factory_or_skip()
+    fx = _Fx()
+    try:
+        await _seed(factory, fx)
+
+        async def work(s, ps):
+            now = datetime.now(timezone.utc)
+            with pytest.raises(proctoring_report.ReportNotReady):
+                await proctoring_report.generate(s, ps)
+            await ingestion.ingest(s, ps, _batch(("WINDOW_FOCUS_LOST", 30_000)), now=now)
+            await ingestion.ingest(
+                s, ps, _batch(("BLOCKED_ACTION_ATTEMPTED", None, {"action": "paste"})), now=now,
+            )
+            ps.outcome = OUTCOME_COMPLETED
+            ps.ended_at = now + timedelta(minutes=30)
+            await s.flush()
+            first = await proctoring_report.generate(s, ps)
+            second = await proctoring_report.generate(s, ps)
+            assert first.id == second.id
+            content = first.report_content
+            assert content["outcome"] == "Conversation completed."
+            assert content["findings"]["screen_browser"] == [
+                "Left the conversation screen once, for thirty seconds.",
+                "Tried to paste text into an answer once.",
+            ]
+            assert len(content["activity_log"]) == 2
+
+        await _in_session(factory, fx, work)
+    finally:
+        await _cleanup(factory, fx)
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_the_notes_reach_the_vhint_payload_through_the_loader() -> None:
+    engine, factory = await _factory_or_skip()
+    fx = _Fx()
+    try:
+        await _seed(factory, fx)
+
+        async def work(s, ps):
+            assert await proctoring_report.load_report_out(s, fx.link_id) is None
+            await ingestion.ingest(
+                s, ps, _batch(("SECOND_VOICE_HEARD", None)), now=datetime.now(timezone.utc)
+            )
+            await ingestion.end_session(
+                s, ps, outcome=OUTCOME_ABANDONED, reason_code=None, now=datetime.now(timezone.utc)
+            )
+            await proctoring_report.generate(s, ps)
+            out = await proctoring_report.load_report_out(s, fx.link_id)
+            assert out is not None and out.findings.audio == ["Another voice was heard once."]
+            assert "not completed" in out.outcome
+            from app.services.siddhi import numbers
+
+            assert not numbers.scan(out, path="proctoring")
+            assert await proctoring_report.load_report_out(s, uuid.uuid4()) is None
+
+        await _in_session(factory, fx, work)
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()

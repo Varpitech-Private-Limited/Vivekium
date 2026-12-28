@@ -10,11 +10,11 @@ const python = (file: string) =>
   readFileSync(resolve(process.cwd(), "../backend/app/services/proctoring", file), "utf-8");
 
 describe("the server contract", () => {
-  it("names exactly the client-emittable events, with their paths", () => {
-    const found: Record<string, string> = {};
-    const entry = /EventSpec\(\s*"(\w+)", PATH_(\w), \w+, client_emittable=True/g;
-    for (const [, name, path] of python("catalog.py").matchAll(entry)) found[name] = path;
-    expect(found).toEqual(CLIENT_EVENTS);
+  it("names exactly the client-emittable events", () => {
+    const entry = /EventSpec\(\s*"(\w+)", \w+, client_emittable=True/g;
+    const found = [...python("catalog.py").matchAll(entry)].map((match) => match[1]);
+    expect(found.length).toBeGreaterThan(3);
+    expect(found.sort()).toEqual([...CLIENT_EVENTS].sort());
   });
 
   it("names exactly the client config fields", () => {

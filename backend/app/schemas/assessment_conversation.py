@@ -189,6 +189,13 @@ class InterviewOut(BaseModel):
     progress_label: str
     coverage_progress: list[CoverageProgressOut] = []
     turn_timing: TurnTimingOut | None = None
+    #: The question on screen waits for Ready; its words are hidden until then.
+    awaiting_ready: bool = False
+    #: The connection was lost: a new one-time code sent to the candidate's
+    #: email must be entered before the interview carries on.
+    resume_code_required: bool = False
+    #: Seconds since Ready on this turn, without the pauses that stop the clock.
+    turn_elapsed_seconds: int = 0
     turn_seq: int
     turn_kind: Literal["main", "follow_up", "redirect"]
     #: The next question is being prepared; poll `start` every 3 seconds.
@@ -217,6 +224,14 @@ class InterviewAnswerIn(BaseModel):
     answer: str = Field(max_length=question_types.MAX_TEXT_ANSWER_CHARS)
     input: Literal["typed", "voice", "mixed"] = "typed"
     behaviour: AnswerBehaviourIn | None = None
+
+
+class ReadyIn(BaseModel):
+    """Ready on the turn on screen: the question opens and its time starts."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    turn_seq: int = Field(ge=1)
 
 
 class DraftIn(BaseModel):

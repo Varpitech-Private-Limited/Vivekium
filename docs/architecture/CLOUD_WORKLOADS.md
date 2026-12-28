@@ -83,7 +83,6 @@ Trade-off: a silently lost task is found within an hour in working hours and by 
 
 | Workload | Placement | Why | Start, speed, scale | Cost and trade-off |
 |---|---|---|---|---|
-| Watching a stored video | Browser from a signed link, for videos stored before W-106 | No server decoding | Plays as it loads | Download traffic only |
 | Voice to text | Sarvam AI realtime (`saaras:v4`) through the `voice-relay` function in response streaming mode, with Amazon Transcribe streaming on a URL the API presigns as the fallback (W-106, W-107, released 2026-12-25) | The candidate sees the words while speaking | The relay holds one Sarvam socket per mic session, at most 300 s; Transcribe needs no server work, the API only signs; capped at 25 concurrent streams by the account quota ([../operations/TRANSCRIBE_STREAMING.md](../operations/TRANSCRIBE_STREAMING.md)) | No audio stored, no job, no bucket |
 | Project parsing (ZIP, GitHub) | Own function, more disk and memory, least permissions | Candidate waits at upload (S-30); each run is isolated, which suits untrusted files | Cold start seconds (E); 100 MB projects fit | Large repositories need strict size caps |
 | Resume reading, report PDF | Bulk queue; PDF inside the API | Short | Fine | none |

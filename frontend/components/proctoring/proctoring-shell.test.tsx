@@ -6,9 +6,11 @@
 // the interview cannot begin until every required system-check row has
 // passed (the microphone is optional). The system check and the session
 // runtime are mocked; what is exercised is what the shell does with their
-// answers, including what the SERVER decides (a warning and a termination)
-// and the leaving screen: "Other tabs or windows are not allowed." until the
-// page is back in fullscreen.
+// answers, including the leaving screen until the page is back in
+// fullscreen. Changed on 2026-12-28 with the behaviour it pins: no warning,
+// no warning count and no termination reach these screens any more, so the
+// tests of the warning window, its acknowledgement and the server's ending
+// were removed, and the indicator reads "Conversation notes on".
 
 import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -23,7 +25,6 @@ const {
   runSystemCheck,
   sessionStart,
   sessionStop,
-  acknowledgeWarning,
   requestFullscreen,
   captured,
 } = vi.hoisted(() => ({
@@ -32,7 +33,6 @@ const {
   runSystemCheck: vi.fn(),
   sessionStart: vi.fn(),
   sessionStop: vi.fn(),
-  acknowledgeWarning: vi.fn(),
   requestFullscreen: vi.fn(),
   captured: { callbacks: null as SessionCallbacks | null },
 }));
@@ -54,7 +54,6 @@ vi.mock("@/lib/proctoring/session", async () => {
       requestFullscreen = requestFullscreen;
       fieldHooksFor = () => null;
       collectAnswerBehaviour = () => null;
-      acknowledgeWarning = acknowledgeWarning;
     },
   };
 });
@@ -68,16 +67,14 @@ vi.mock("@/lib/proctoring/system-check", async () => {
 import { CONSENT_ACTION, CONSENT_LOADING, CONSENT_RETRY } from "./consent-screen";
 import { LEFT_MESSAGE, LEFT_RETURN } from "./left-interview-screen";
 import { useProctoring } from "./proctoring-context";
-import { ANSWERS_SAVED, ProctoringShell } from "./proctoring-shell";
-import { WARNING_ACKNOWLEDGE } from "./warning-modal";
+import { MONITORING_ACTIVE } from "./monitoring-indicator";
+import { ProctoringShell } from "./proctoring-shell";
 import { CHECK_LABELS, FIX_INSTRUCTIONS, buildRows, requiredPassed, type SystemCheckOutcome } from "@/lib/proctoring/system-check";
 
 const CONFIG = {
-  max_warnings: 3,
   focus_loss_ignore_under_seconds: 2,
   display_check_interval_seconds: 60,
   heartbeat_interval_seconds: 10,
-  integrity_failure_termination_seconds: 60,
   mouse_sample_hz: 10,
   max_keystroke_samples: 20000,
   event_batch_max: 200,
@@ -101,24 +98,17 @@ function outcome(passed: boolean, microphone = true): SystemCheckOutcome {
 }
 
 const RULES = [
-  "The interview runs on one clock, shown on screen.",
-  "Stay in fullscreen and do not open other tabs or windows.",
+  "We note if you leave the screen, paste text, or if another voice is heard.",
+  "Please answer on one device.",
 ];
 
 beforeEach(() => {
-  fetchClientConfig.mockResolvedValue({
-    config: CONFIG,
-    max_warnings: 3,
-    candidate_rules: RULES,
-  });
-  acknowledgeWarning.mockResolvedValue(undefined);
+  fetchClientConfig.mockResolvedValue({ config: CONFIG, candidate_rules: RULES });
   requestFullscreen.mockResolvedValue(true);
   createSession.mockResolvedValue({
     session_id: "session-1",
     conversation_id: "conversation-1",
     status: "active",
-    warnings_used: 0,
-    max_warnings: 3,
     consented_at: "2026-09-02T10:00:00Z",
     config: CONFIG,
   });
@@ -142,7 +132,6 @@ function PausedProbe() {
       <p>The first question</p>
       <p data-testid="bridge-paused">{bridge.paused ? "held" : "running"}</p>
       <button onClick={() => bridge.onConversationEnded("completed")}>Hand in</button>
-      <button onClick={() => bridge.onWarning({ number: 2, max_warnings: 3, event_type: "QUICK_ANSWER_AFTER_GAP", message: "Please type your answers yourself.", final: false })}>Typed</button>
     </>
   );
 }
@@ -183,22 +172,16 @@ describe("consent", () => {
     renderShell();
     expect(screen.getByText(CONSENT_LOADING)).toBeTruthy();
     expect(screen.queryByRole("button", { name: CONSENT_ACTION })).toBeNull();
-    resolve({ config: CONFIG, max_warnings: 3, candidate_rules: RULES });
+    resolve({ config: CONFIG, candidate_rules: RULES });
     expect(await screen.findByRole("button", { name: CONSENT_ACTION })).toBeTruthy();
   });
 
   it("says so and offers a retry when the rules cannot be loaded, never a fallback text", async () => {
     fetchClientConfig
-      .mockRejectedValueOnce(new Error("The assessment rules could not be loaded. Please try again."))
-      .mockResolvedValueOnce({
-        config: CONFIG,
-        max_warnings: 3,
-        candidate_rules: RULES,
-      });
+      .mockRejectedValueOnce(new Error("What is noted could not be loaded. Please try again."))
+      .mockResolvedValueOnce({ config: CONFIG, candidate_rules: RULES });
     renderShell();
-    expect(
-      await screen.findByText("The assessment rules could not be loaded. Please try again.")
-    ).toBeTruthy();
+    expect(await screen.findByText("What is noted could not be loaded. Please try again.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: CONSENT_ACTION })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: CONSENT_RETRY }));
     expect(await screen.findByText(RULES[0])).toBeTruthy();
@@ -288,97 +271,29 @@ describe("system check", () => {
 });
 
 describe("the running session", () => {
-  it("shows the indicator with the count the server sent", async () => {
+  it("says the notes are on, with no count of anything", async () => {
     await startSession();
-    expect(screen.getByText("Monitoring active")).toBeTruthy();
-    expect(screen.getByText("No warnings so far")).toBeTruthy();
+    expect(screen.getByText(MONITORING_ACTIVE)).toBeTruthy();
+    expect(screen.queryByText(/warning/i)).toBeNull();
   });
 
-  it("stops saying it monitors once the interview is over", async () => {
+  it("stops saying the notes are on once the interview is over", async () => {
     await startSession();
     fireEvent.click(screen.getByRole("button", { name: "Hand in" }));
-    await vi.waitFor(() => expect(screen.queryByText("Monitoring active")).toBeNull());
+    await vi.waitFor(() => expect(screen.queryByText(MONITORING_ACTIVE)).toBeNull());
     expect(screen.getByText("The first question")).toBeTruthy();
   });
 
-  it("blocks on the server's warning message and updates the indicator to its count", async () => {
+  it("gives the session nothing that could warn or end it", async () => {
     await startSession();
-    act(() => {
-      captured.callbacks?.onWarning(
-        {
-          number: 1,
-          max_warnings: 3,
-          event_type: "BLOCKED_ACTION_ATTEMPTED",
-          message: "Copying and pasting are not allowed during the interview.",
-          final: false,
-        },
-        1
-      );
-    });
-    expect(
-      await screen.findByText("Copying and pasting are not allowed during the interview.")
-    ).toBeTruthy();
-    expect(screen.getByText("One warning used")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: WARNING_ACKNOWLEDGE }));
-    await waitFor(() =>
-      expect(screen.queryByText("Copying and pasting are not allowed during the interview.")).toBeNull()
+    expect(Object.keys(captured.callbacks ?? {}).sort()).toEqual(
+      ["onFullscreenChange", "onLeft", "onSessionEnded"].sort()
     );
-  });
-
-  it("holds the player while a warning is open and tells the server when it is acknowledged", async () => {
-    await startSession();
-    expect(screen.getByTestId("bridge-paused").textContent).toBe("running");
-    act(() => {
-      captured.callbacks?.onWarning(
-        {
-          number: 1,
-          max_warnings: 3,
-          event_type: "BLOCKED_ACTION_ATTEMPTED",
-          message: "Please return to fullscreen.",
-          final: false,
-        },
-        1
-      );
-    });
-    expect(screen.getByTestId("bridge-paused").textContent).toBe("held");
-    expect(acknowledgeWarning).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: WARNING_ACKNOWLEDGE }));
-    // The server measured the hold; the acknowledgement is what ends it.
-    expect(acknowledgeWarning).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(screen.getByTestId("bridge-paused").textContent).toBe("running"));
-  });
-
-  it("opens the same window for a warning the player was given, and holds until the server has heard", async () => {
-    let heard: () => void = () => undefined;
-    acknowledgeWarning.mockReturnValue(new Promise<void>((resolve) => { heard = resolve; }));
-    await startSession();
-    fireEvent.click(screen.getByRole("button", { name: "Typed" }));
-    expect(await screen.findByText("Please type your answers yourself.")).toBeTruthy();
-    expect(screen.getByText("Two warnings used, one left")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: WARNING_ACKNOWLEDGE }));
-    // The clock of the server still stands, so reading it now would show it stopped.
-    expect(screen.getByTestId("bridge-paused").textContent).toBe("held");
-    await act(async () => heard());
-    expect(screen.getByTestId("bridge-paused").textContent).toBe("running");
-  });
-
-  it("unmounts the assessment and explains the ending when the server terminates", async () => {
-    await startSession();
-    act(() => {
-      captured.callbacks?.onTermination({
-        reason_code: "INTEGRITY_CHECK_FAILED",
-        message: "Your assessment has ended. " + ANSWERS_SAVED,
-      });
-    });
-    expect(await screen.findByText(/Your assessment has ended\./)).toBeTruthy();
-    expect(screen.queryByText("The first question")).toBeNull();
-    expect(screen.queryByText("Monitoring active")).toBeNull();
-    expect(sessionStop).toHaveBeenCalled();
   });
 });
 
 describe("leaving the interview", () => {
-  it("says other tabs or windows are not allowed when fullscreen is left, and holds the player", async () => {
+  it("says the leaving is noted when fullscreen is left, and holds the player", async () => {
     await startSession();
     act(() => captured.callbacks?.onFullscreenChange?.(false));
     expect(await screen.findByText(LEFT_MESSAGE)).toBeTruthy();
@@ -400,24 +315,10 @@ describe("leaving the interview", () => {
     expect(screen.getByText(LEFT_MESSAGE)).toBeTruthy();
   });
 
-  it("shows a server warning for leaving as the same screen, acknowledged on return", async () => {
-    await startSession();
-    act(() => {
-      captured.callbacks?.onWarning(
-        { number: 1, max_warnings: 3, event_type: "WINDOW_FOCUS_LOST", message: "You left the window.", final: false },
-        1
-      );
-    });
-    expect(await screen.findByText(LEFT_MESSAGE)).toBeTruthy();
-    expect(screen.queryByText("You left the window.")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: LEFT_RETURN }));
-    await waitFor(() => expect(acknowledgeWarning).toHaveBeenCalledTimes(1));
-  });
-
   it("is never an ending", async () => {
     await startSession();
     act(() => captured.callbacks?.onFullscreenChange?.(false));
     expect(sessionStop).not.toHaveBeenCalled();
-    expect(screen.getByText("Monitoring active")).toBeTruthy();
+    expect(screen.getByText(MONITORING_ACTIVE)).toBeTruthy();
   });
 });

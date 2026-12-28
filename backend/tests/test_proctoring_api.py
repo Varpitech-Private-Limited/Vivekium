@@ -24,8 +24,8 @@ from app.models.proctoring import (
 )
 from app.schemas.assessments import AnswerBehaviourIn
 from app.schemas.proctoring import DeviceContextIn, SessionCreateIn, SystemCheckIn
-from app.services.proctoring import behaviour, state
-from app.services.proctoring.config import get_config
+from app.services.proctoring import behaviour, phrasing
+from app.services.proctoring.config import client_config, get_config
 
 from tests.test_proctoring_pipeline import (  # reuse one harness, not two
     _Fx,
@@ -109,8 +109,9 @@ async def test_a_session_records_consent_with_its_timestamp() -> None:
                     assert out.session_id == fx.ps_id
                     assert out.status == OUTCOME_ACTIVE
                     assert out.consented_at is not None
-                    assert out.max_warnings == CONFIG.max_warnings
-                    assert out.config["max_warnings"] == CONFIG.max_warnings
+                    # No warning counter since 2026-12-28.
+                    assert "max_warnings" not in out.config
+                    assert not {"max_warnings", "warnings_used"} & set(type(out).model_fields)
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()
@@ -118,12 +119,11 @@ async def test_a_session_records_consent_with_its_timestamp() -> None:
 
 @pytest.mark.asyncio
 async def test_creating_a_session_twice_returns_the_same_one() -> None:
-    """A reload of the consent page must not open a second session or reset
-    the warning count. Idempotency here is what makes the counter meaningful."""
+    """A reload of the consent page must not open a second session."""
     engine, factory = await _factory_or_skip()
     fx = _Fx()
     try:
-        await _seed(factory, fx, warnings_used=2)
+        await _seed(factory, fx)
         from app.api import proctoring as api
         from app.core.db import superadmin_scope
 
@@ -136,8 +136,7 @@ async def test_creating_a_session_twice_returns_the_same_one() -> None:
                     second = await api.create_session(
                         fx.link_id, _create_body(), CHROME, user=_user(fx), session=s
                     )
-                    assert first.session_id == second.session_id
-                    assert second.warnings_used == 2
+                    assert first.session_id == second.session_id == fx.ps_id
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()
@@ -255,24 +254,20 @@ async def test_the_config_route_serves_the_same_numbers_the_server_enforces() ->
     from app.api import proctoring as api
 
     out = await api.get_client_config(user=_user(_Fx()))
-    assert out.max_warnings == CONFIG.max_warnings
+    assert out.config == client_config()
+    assert out.candidate_rules == phrasing.candidate_rules()
+    assert "max_warnings" not in type(out).model_fields
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# AUDIO (section 3.4)
-# ══════════════════════════════════════════════════════════════════════════
-
-
-# ══════════════════════════════════════════════════════════════════════════
-# BEHAVIOUR RECORDING (section 4.5)
+# A WHOLE ANSWER AT ONCE (changed on 2026-12-28: the typing baseline and the
+# fast-typing attempt were removed, "fast typing is fine")
 # ══════════════════════════════════════════════════════════════════════════
 
 
 @pytest.mark.asyncio
-async def test_recording_behaviour_builds_the_baseline_and_never_raises() -> None:
-    """The signature the assessment API calls. A missing baseline is the
-    ordinary state of the first answers, not an error, and this must not
-    raise for it: the candidate is mid-assessment on a live request."""
+async def test_ordinary_typing_is_never_noted_and_never_raises() -> None:
+    """The signature the assessment API calls, on a live request."""
     engine, factory = await _factory_or_skip()
     fx = _Fx()
     try:
@@ -280,74 +275,25 @@ async def test_recording_behaviour_builds_the_baseline_and_never_raises() -> Non
         from app.core.db import superadmin_scope
         from app.models.assessment import AssessmentConversation
 
-        offsets = [i * 200 for i in range(120)]
+        offsets = [i * 15 for i in range(400)]
         answer = AnswerBehaviourIn(keydown_offsets_ms=offsets, focus_ms=offsets[-1])
         async with factory() as s:
             async with s.begin():
                 async with superadmin_scope(s):
                     ps = await _load(s, fx)
                     conversation = await s.get(AssessmentConversation, fx.conv_id)
-                    for _ in range(CONFIG.baseline_answers):
-                        written = await behaviour.record_answer_behaviour(
-                            s, ps, conversation, None, answer, len(offsets)
-                        )
-                        assert written.events == []
-                    assert behaviour.baseline_established(ps.behaviour_profile_json, CONFIG)
-                    assert ps.behaviour_profile_json["answers"] == CONFIG.baseline_answers
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_fast_typing_is_an_attempt_recorded_against_its_question() -> None:
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        from app.core.db import superadmin_scope
-        from app.models.assessment import AssessmentConversation
-        from app.services.proctoring import catalog
-
-        slow = [i * 400 for i in range(200)]
-        baseline = AnswerBehaviourIn(keydown_offsets_ms=slow, focus_ms=slow[-1])
-        keys = (CONFIG.fast_entry_sustained_seconds * 1000 // 10) + 200
-        fast_offsets = [i * 10 for i in range(keys)]
-        fast = AnswerBehaviourIn(
-            keydown_offsets_ms=fast_offsets, focus_ms=fast_offsets[-1]
-        )
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    conversation = await s.get(AssessmentConversation, fx.conv_id)
-                    for _ in range(CONFIG.baseline_answers):
-                        await behaviour.record_answer_behaviour(
-                            s, ps, conversation, None, baseline, len(slow)
-                        )
-                    written = await behaviour.record_answer_behaviour(
-                        s, ps, conversation, None, fast, keys
+                    noted = await behaviour.record_answer_behaviour(
+                        s, ps, conversation, None, answer, len(offsets)
                     )
-                    assert "FAST_TEXT_ENTRY" in written.events
-                    rows = await _events(s, fx)
-                    assert rows
-                    for row in rows:
-                        # P-33: fast typing takes an attempt; the rest are notes.
-                        attempt = row.event_type == "FAST_TEXT_ENTRY"
-                        assert row.path == (catalog.PATH_B if attempt else catalog.PATH_C)
-                        assert row.warning_issued is attempt
-                        assert row.warning_number == (1 if attempt else None)
-                        # Aggregates only: no list of offsets survives.
-                        for value in row.metadata_json.values():
-                            assert not isinstance(value, (list, dict))
+                    assert noted is False
+                    assert await _events(s, fx) == []
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()
 
 
 @pytest.mark.asyncio
-async def test_behaviour_never_moves_the_warning_counter() -> None:
-    """Section 4.3: everything about how somebody typed is logged only."""
+async def test_a_whole_answer_at_once_is_a_note_and_never_a_warning() -> None:
     engine, factory = await _factory_or_skip()
     fx = _Fx()
     try:
@@ -364,13 +310,16 @@ async def test_behaviour_never_moves_the_warning_counter() -> None:
                 async with superadmin_scope(s):
                     ps = await _load(s, fx)
                     conversation = await s.get(AssessmentConversation, fx.conv_id)
-                    written = await behaviour.record_answer_behaviour(
+                    assert await behaviour.record_answer_behaviour(
                         s, ps, conversation, None, pasted, length
                     )
-                    assert "LOW_TYPED_RATIO" in written.events
-                    assert ps.warnings_used == 0
-                    assert await state.warnings_used(fx.ps_id) == 0
-                    assert ps.outcome == OUTCOME_ACTIVE
+                    rows = await _events(s, fx)
+                    assert [(r.event_type, r.warning_issued) for r in rows] == [
+                        ("WHOLE_ANSWER_AT_ONCE", False)
+                    ]
+                    for value in rows[0].metadata_json.values():
+                        assert not isinstance(value, dict)
+                    assert ps.warnings_used == 0 and ps.outcome == OUTCOME_ACTIVE
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()

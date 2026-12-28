@@ -1,16 +1,15 @@
-"""The Proctoring Report's content and its ordering (spec section 7).
+"""The Conversation notes' content (build document sections 5 and 8).
 
-The composer is a pure function over a session row and a list of events, so
-every property section 7 states can be asserted directly rather than through
-a database. What is checked here:
+Rewritten on 2026-12-28 with the change it pins: no warning and no ending is
+recorded any more, the camera group and the fast-typing note are gone, and the
+notes show only the facts the owner listed. The composer is pure, so every
+property is asserted directly:
 
-  * the number ban, run with `siddhi.numbers.scan`, the same walker the
-    delivered V-HINT payload goes through. The report travels INSIDE that
-    payload, so a number here would refuse the whole document;
-  * ordering, which section 7.1 says carries the weight;
-  * that gaps are stated rather than hidden, which is section 9's rule and
-    the difference between an honest report and a false clean one;
-  * that a clean session reads plainly and positively.
+  * the number ban, run with `siddhi.numbers.scan`, the walker the delivered
+    V-HINT payload goes through;
+  * only the listed facts are shown, and rows of sessions before are read
+    safely (skipped or mapped, never an error);
+  * gaps are stated rather than hidden.
 """
 from __future__ import annotations
 
@@ -26,57 +25,38 @@ from app.models.proctoring import (
     OUTCOME_TECHNICAL_FAILURE,
     OUTCOME_TERMINATED_INTEGRITY,
     OUTCOME_TERMINATED_WARNINGS,
-    QUALITY_DEGRADED,
-    QUALITY_GOOD,
 )
 from app.schemas.proctoring import ProctoringReportOut
 from app.services.proctoring import catalog, ingestion, phrasing
 from app.services.proctoring import report as proctoring_report
 from app.services.siddhi import numbers
 
-START = datetime(2026, 9, 2, 10, 0, tzinfo=timezone.utc)
+START = datetime(2026, 12, 28, 10, 0, tzinfo=timezone.utc)
 EM_DASH = chr(8212)
 
 
 class _Session:
-    """The fields `compose` reads. A stand-in rather than an ORM row, because
-    the composer is pure and a database here would only slow the failure."""
+    """The fields `compose` reads."""
 
-    def __init__(
-        self,
-        *,
-        outcome: str = OUTCOME_COMPLETED,
-        warnings_used: int = 0,
-        termination_reason: str | None = None,
-        session_quality: str = QUALITY_GOOD,
-        ended: bool = True,
-    ) -> None:
+    def __init__(self, *, outcome: str = OUTCOME_COMPLETED, ended: bool = True) -> None:
         self.id = uuid.uuid4()
         self.consented_at = START
         self.started_at = START
         self.ended_at = START + timedelta(minutes=42) if ended else None
         self.outcome = outcome
-        self.warnings_used = warnings_used
-        self.termination_reason = termination_reason
-        self.session_quality = session_quality
 
 
 def _event(
-    event_type: str,
-    *,
-    minute: int = 1,
-    duration_ms: int | None = None,
-    warning_number: int | None = None,
-    metadata: dict | None = None,
+    event_type: str, *, minute: int = 1, duration_ms: int | None = None,
+    metadata: dict | None = None, path: str = catalog.PATH_NOTED,
 ) -> proctoring_report.EventView:
-    spec = catalog.spec_for(event_type)
     return proctoring_report.EventView(
         event_type=event_type,
         occurred_at=START + timedelta(minutes=minute),
         duration_ms=duration_ms,
-        path=spec.path,
-        warning_issued=warning_number is not None,
-        warning_number=warning_number,
+        path=path,
+        warning_issued=False,
+        warning_number=None,
         metadata=metadata or {},
     )
 
@@ -94,80 +74,60 @@ def _out(content: dict) -> ProctoringReportOut:
     return ProctoringReportOut(**content, generated_at=START)
 
 
-# ══════════════════════════════════════════════════════════════════════════
-# THE NUMBER BAN
-# ══════════════════════════════════════════════════════════════════════════
+#: Rows a session before 2026-12-28 could hold. Skipped, never an error.
+LEGACY_SKIPPED = (
+    "FAST_TEXT_ENTRY", "UNIFORM_TEXT_ENTRY", "MOUSE_BEHAVIOR_DEVIATION", "AI_TEXT_SIGNAL",
+    "DEVICE_DETECTED_PHONE", "SECOND_PERSON_DETECTED", "FACE_ABSENT_BRIEF",
+    "CAMERA_OBSTRUCTED", "CAMERA_PERMISSION_LOST", "IDENTITY_MISMATCH", "LOW_LIGHT",
+    "INTEGRITY_CHECK_FAILED", "DEVICE_PAUSE_LIMIT_EXCEEDED", "DEVICE_RECOVERED",
+    "SESSION_QUALITY_DEGRADED", "TYPING_TIMINGS_MISSING", "KEYBOARD_SHORTCUT_BLOCKED",
+    "SPEECH_DURING_NON_AUDIO_QUESTION", "RECRUITER_STOPPED", "SOMETHING_NEVER_KNOWN",
+)
 
 
 def _busy_events() -> list:
-    """A session with something from every findings group, so the ban is run
-    over a report that actually has content in it."""
+    """Something of every fact, a conduct record, and every kind of legacy row."""
     return [
-        _event("WINDOW_FOCUS_LOST", minute=2, duration_ms=8_000, warning_number=1),
-        _event("DEVICE_DETECTED_PHONE", minute=5, duration_ms=30_000, warning_number=2),
-        _event("DEVICE_DETECTED_PHONE", minute=6, duration_ms=12_000,
-               metadata={ingestion.NOTE_KEY: ingestion.NOTE_WITHIN_COOLDOWN}),
-        _event("SECOND_PERSON_DETECTED", minute=9, duration_ms=20_000, warning_number=3),
-        _event("SECOND_VOICE_DETECTED", minute=11, duration_ms=30_000),
-        _event("FACE_ABSENT_BRIEF", minute=14, duration_ms=6_000),
-        _event("LOW_LIGHT", minute=15, duration_ms=600_000),
-        _event("BLOCKED_ACTION_ATTEMPTED", minute=17, metadata={"action": "paste"}),
-        _event("BLOCKED_ACTION_ATTEMPTED", minute=18, metadata={"action": "copy"}),
-        _event("FAST_TEXT_ENTRY", minute=21, duration_ms=40_000,
-               metadata={"rate_ratio": 4.1, "peak_burst": 88}),
-        _event("UNIFORM_TEXT_ENTRY", minute=24, duration_ms=55_000,
-               metadata={"span_chars": 420, "corrections": 1}),
-        _event("AI_TEXT_SIGNAL", minute=26, metadata={"probability": 0.94}),
+        _event("WINDOW_FOCUS_LOST", minute=2, duration_ms=8_000),
+        _event("FULLSCREEN_EXITED", minute=2, duration_ms=8_000,
+               metadata={ingestion.NOTE_KEY: ingestion.NOTE_SAME_ACT}),
+        _event("WINDOW_FOCUS_LOST", minute=7, duration_ms=39_000),
+        _event("WINDOW_FOCUS_LOST", minute=8, duration_ms=900,
+               metadata={ingestion.NOTE_KEY: ingestion.NOTE_UNDER_IGNORE_WINDOW}),
+        _event("BLOCKED_ACTION_ATTEMPTED", minute=10, metadata={"action": "paste"}),
+        _event("BLOCKED_ACTION_ATTEMPTED", minute=11, metadata={"action": "drop"}),
+        _event("BLOCKED_ACTION_ATTEMPTED", minute=12, metadata={"action": "copy"}),
+        _event("SECOND_VOICE_HEARD", minute=14),
+        _event("SECOND_DEVICE_DETECTED", minute=15),
+        _event("MULTIPLE_DISPLAYS_DETECTED", minute=16),
+        _event("WHOLE_ANSWER_AT_ONCE", minute=20, metadata={"rules": ["text_without_typing"]}),
+        _event("ABUSIVE_INPUT", minute=22),
         _event("MONITORING_INTERRUPTED", minute=30, duration_ms=45_000),
-        _event("MULTIPLE_DISPLAYS_DETECTED", minute=33),
+        *(_event(kind, minute=33, duration_ms=5_000, path="A") for kind in LEGACY_SKIPPED),
     ]
 
 
+# ── The number ban and the word ban ──────────────────────────────────────────
+
+
 def test_a_busy_report_carries_no_number_at_any_path() -> None:
-    """The same walker the delivered V-HINT payload runs. A number anywhere in
-    this subtree would refuse the whole document at the serialiser."""
-    content = _compose(_Session(warnings_used=3), _busy_events())
-    violations = numbers.scan(_out(content), path="proctoring")
-    assert not violations, [str(v) for v in violations]
-
-
-def test_the_report_model_itself_refuses_to_carry_a_number() -> None:
-    """`ProctoringReportOut` is embedded in `FunctionalReportOut`, which is a
-    `NumberFreeDelivery`. Checked here so the failure names this model rather
-    than surfacing as a refused V-HINT Analysis."""
-    from app.schemas.assessments import FunctionalReportOut
-
-    assert "proctoring" in FunctionalReportOut.model_fields
-    content = _compose(_Session(warnings_used=2), _busy_events())
+    content = _compose(_Session(), _busy_events())
     assert not numbers.scan(_out(content), path="proctoring")
 
 
 @pytest.mark.parametrize(
-    "outcome,warnings,reason",
-    [
-        (OUTCOME_COMPLETED, 0, None),
-        (OUTCOME_COMPLETED, 2, None),
-        (OUTCOME_TERMINATED_WARNINGS, 3, "DEVICE_DETECTED_PHONE"),
-        (OUTCOME_TERMINATED_INTEGRITY, 0, "IDENTITY_MISMATCH"),
-        (OUTCOME_TERMINATED_INTEGRITY, 1, "CAMERA_OBSTRUCTED"),
-        (OUTCOME_TECHNICAL_FAILURE, 0, "CAMERA_STREAM_FAILED"),
-        (OUTCOME_ABANDONED, 0, None),
-    ],
+    "outcome",
+    [OUTCOME_COMPLETED, OUTCOME_TERMINATED_WARNINGS, OUTCOME_TERMINATED_INTEGRITY,
+     OUTCOME_TECHNICAL_FAILURE, OUTCOME_ABANDONED],
 )
-def test_every_outcome_composes_a_number_free_report(
-    outcome: str, warnings: int, reason: str | None
-) -> None:
-    session = _Session(outcome=outcome, warnings_used=warnings, termination_reason=reason)
-    content = _compose(session, _busy_events())
+def test_every_outcome_composes_a_number_free_report(outcome: str) -> None:
+    content = _compose(_Session(outcome=outcome), _busy_events())
     assert not numbers.scan(_out(content), path="proctoring")
 
 
 def test_the_only_digits_in_the_report_are_clock_times() -> None:
-    """Counts and durations are words. A clock time is the one exception, and
-    it appears in exactly two places: the date line and the log's time column."""
-    content = _compose(_Session(warnings_used=3), _busy_events())
-    allowed = {content["date_line"]} | {row["time"] for row in content["activity_log"]}
-    for key in ("outcome", "summary", "closing", "candidate", "assessment"):
+    content = _compose(_Session(), _busy_events())
+    for key in ("outcome", "summary", "closing", "candidate"):
         assert not any(c.isdigit() for c in content[key]), (key, content[key])
     for group in content["findings"].values():
         for sentence in group:
@@ -176,219 +136,139 @@ def test_the_only_digits_in_the_report_are_clock_times() -> None:
         for cell_key in ("what_happened", "how_long", "what_the_system_did"):
             assert not any(c.isdigit() for c in row[cell_key]), row
         assert re.fullmatch(r"\d{2}:\d{2}", row["time"]), row["time"]
-    assert allowed
 
 
-def test_no_em_dash_reaches_the_report() -> None:
-    content = _compose(_Session(warnings_used=1), _busy_events())
-    assert EM_DASH not in repr(content)
-
-
-def test_no_internal_identifier_reaches_the_report() -> None:
-    content = _compose(_Session(warnings_used=3), _busy_events())
-    rendered = repr(content)
-    for identifier in catalog.CATALOG:
+def test_no_em_dash_and_no_identifier_reaches_the_report() -> None:
+    rendered = repr(_compose(_Session(), _busy_events()))
+    assert EM_DASH not in rendered
+    for identifier in (*catalog.CATALOG, *LEGACY_SKIPPED):
         assert identifier not in rendered, identifier
 
 
 @pytest.mark.parametrize("word", phrasing.FORBIDDEN_WORDS)
 def test_no_forbidden_word_reaches_a_composed_report(word: str) -> None:
-    content = _compose(_Session(warnings_used=3), _busy_events())
-    del content["date_line"]  # a month name, not a finding
+    content = _compose(_Session(outcome=OUTCOME_TERMINATED_INTEGRITY), _busy_events())
     haystack = " ".join(
         [content["outcome"], content["summary"], content["closing"]]
         + [s for group in content["findings"].values() for s in group]
-        + [
-            f"{row['what_happened']} {row['how_long']} {row['what_the_system_did']}"
-            for row in content["activity_log"]
-        ]
+        + [f"{r['what_happened']} {r['how_long']} {r['what_the_system_did']}" for r in content["activity_log"]]
     )
     assert not re.search(rf"(?<![a-z]){re.escape(word)}", haystack, re.IGNORECASE), word
 
 
-# ══════════════════════════════════════════════════════════════════════════
-# ORDERING AND CONTENT
-# ══════════════════════════════════════════════════════════════════════════
+# ── Only the facts ───────────────────────────────────────────────────────────
 
 
-def test_a_clean_session_says_so_plainly_and_positively() -> None:
-    """Section 7.2: "If nothing happened, say so plainly and positively."""
-    content = _compose(_Session(), [])
-    assert content["outcome"] == "Assessment completed. The candidate's browser reported no issues."
-    assert phrasing.NO_EVENTS_AT_ALL in content["summary"]
-    assert "not warned at any point" in content["summary"]
-    for group in content["findings"].values():
-        assert group == [phrasing.NO_ISSUES]
+def test_the_facts_are_shown_in_plain_words() -> None:
+    findings = _compose(_Session(), _busy_events())["findings"]
+    assert findings["screen_browser"] == [
+        "Left the conversation screen twice, for fifty-five seconds in total.",
+        "Tried to paste text into an answer twice.",
+        "The conversation was open on a second device or in a second browser window at the same time.",
+        "A second screen was connected to the computer.",
+    ]
+    assert findings["audio"] == ["Another voice was heard once."]
+    assert findings["answer_patterns"] == ["A whole answer appeared at once."]
+    assert "camera" not in findings
+
+
+def test_rows_of_sessions_before_are_skipped_or_mapped_never_an_error() -> None:
+    """A camera, face or fast-typing row is never shown. Two old identifiers
+    are the same fact under an older name."""
+    only_legacy = [_event(kind, path="A") for kind in LEGACY_SKIPPED]
+    content = _compose(_Session(), only_legacy)
     assert content["activity_log"] == []
+    assert content["summary"] == phrasing.NO_EVENTS_AT_ALL
+    mapped = _compose(_Session(), [
+        _event("SECOND_VOICE_DETECTED", path="C"),
+        _event("QUICK_ANSWER_AFTER_GAP", path="B"),
+        _event("LOW_TYPED_RATIO", minute=5),
+    ])
+    assert mapped["findings"]["audio"] == ["Another voice was heard once."]
+    assert mapped["findings"]["answer_patterns"] == ["A whole answer appeared at once, twice."]
+
+
+def test_a_conduct_record_and_a_refused_copy_are_not_shown() -> None:
+    content = _compose(_Session(), [
+        _event("ABUSIVE_INPUT"), _event("PROMPT_INJECTION_ATTEMPT"),
+        _event("BLOCKED_ACTION_ATTEMPTED", metadata={"action": "copy"}),
+    ])
+    assert content["activity_log"] == []
+    assert all(group == [phrasing.NO_ISSUES] for group in content["findings"].values())
+
+
+def test_one_act_counts_once_but_adds_its_seconds() -> None:
+    content = _compose(_Session(), [
+        _event("WINDOW_FOCUS_LOST", duration_ms=10_000),
+        _event("FULLSCREEN_EXITED", duration_ms=10_000,
+               metadata={ingestion.NOTE_KEY: ingestion.NOTE_SAME_ACT}),
+    ])
+    assert content["findings"]["screen_browser"] == [
+        "Left the conversation screen once, for twenty seconds."
+    ]
+
+
+def test_a_clean_session_says_nothing_was_noted() -> None:
+    content = _compose(_Session(), [])
+    assert content["summary"] == phrasing.NO_EVENTS_AT_ALL
+    assert content["outcome"] == "Conversation completed."
     assert content["monitoring_was_incomplete"] is False
 
 
-def test_the_most_significant_finding_leads_the_summary() -> None:
-    """Section 7.1: "Ordering carries the weight. Most significant finding
-    first". A termination outranks a warning, which outranks a note, whatever
-    order they happened in."""
-    events = [
-        _event("LOW_LIGHT", minute=1, duration_ms=60_000),
-        _event("BLOCKED_ACTION_ATTEMPTED", minute=2),
-        _event("WINDOW_FOCUS_LOST", minute=3, duration_ms=9_000, warning_number=1),
-        _event("INTEGRITY_CHECK_FAILED", minute=40, duration_ms=70_000),
-    ]
-    content = _compose(
-        _Session(
-            outcome=OUTCOME_TERMINATED_INTEGRITY,
-            warnings_used=1,
-            termination_reason="INTEGRITY_CHECK_FAILED",
-        ),
-        events,
-    )
-    assert "left the assessment screen" in content["summary"].lower()
-
-def test_a_warned_finding_precedes_an_unwarned_one_in_its_group() -> None:
-    events = [
-        _event("FULLSCREEN_EXITED", minute=1, duration_ms=5_000),
-        _event("WINDOW_FOCUS_LOST", minute=9, duration_ms=30_000, warning_number=1),
-        _event("MULTIPLE_DISPLAYS_DETECTED", minute=2, warning_number=2),
-    ]
-    content = _compose(_Session(warnings_used=2), events)
-    screen = content["findings"]["screen_browser"]
-    assert len(screen) >= 2
-    assert "Left the assessment screen" in screen[0]
-
-
-def test_repeats_inside_a_cooldown_count_once_but_add_their_time() -> None:
-    """It is the same phone, still on the desk. Counting each detection would
-    tell a recruiter it happened eleven times; ignoring the duration would say
-    it was there for four seconds."""
-    events = [
-        _event("DEVICE_DETECTED_PHONE", minute=3, duration_ms=10_000, warning_number=1),
-        _event("DEVICE_DETECTED_PHONE", minute=3, duration_ms=10_000,
-               metadata={ingestion.NOTE_KEY: ingestion.NOTE_WITHIN_COOLDOWN}),
-        _event("DEVICE_DETECTED_PHONE", minute=4, duration_ms=10_000,
-               metadata={ingestion.NOTE_KEY: ingestion.NOTE_WITHIN_COOLDOWN}),
-    ]
-    content = _compose(_Session(warnings_used=1), events)
-    camera = " ".join(content["findings"]["camera"])
-    assert "once" in camera, camera
-    assert "about half a minute" in camera, camera
-
-
-def test_two_identifiers_that_read_the_same_fold_into_one_sentence() -> None:
-    """A fullscreen exit and a focus loss are both "left the assessment
-    screen" to a recruiter. Printing both would say the same thing twice."""
-    events = [
-        _event("FULLSCREEN_EXITED", minute=1, duration_ms=5_000, warning_number=1),
-        _event("WINDOW_FOCUS_LOST", minute=2, duration_ms=5_000, warning_number=2),
-    ]
-    content = _compose(_Session(warnings_used=2), events)
-    screen = [s for s in content["findings"]["screen_browser"] if "Left the assessment" in s]
-    assert len(screen) == 1, content["findings"]["screen_browser"]
-    assert "twice" in screen[0]
-
-
-def test_the_blocked_action_sentence_appears_only_when_attempts_occurred() -> None:
-    """Section 7.2: "If not: omit the sentence entirely."""
-    without = _compose(_Session(), [_event("LOW_LIGHT", duration_ms=30_000)])
-    assert not any(
-        "blocked" in s.lower() for s in without["findings"]["screen_browser"]
-    ), without["findings"]["screen_browser"]
-
-    with_attempts = _compose(_Session(), [_event("BLOCKED_ACTION_ATTEMPTED", minute=4)])
-    joined = " ".join(with_attempts["findings"]["screen_browser"])
-    assert "blocked during the assessment" in joined
-    assert "attempted these once" in joined
-
-
-def test_a_monitoring_gap_is_stated_rather_than_hidden() -> None:
-    """Section 9: "Silent monitoring gaps must be visible ... This is more
-    honest and more useful than a false clean report."""
-    content = _compose(_Session(), [_event("MONITORING_INTERRUPTED", minute=20, duration_ms=45_000)])
-    assert "Monitoring was interrupted" in content["summary"]
+def test_a_gap_is_stated_and_marks_the_notes_incomplete() -> None:
+    content = _compose(_Session(), [_event("MONITORING_INTERRUPTED", duration_ms=45_000)])
+    assert "The page stopped reporting for forty-five seconds" in content["summary"]
     assert content["monitoring_was_incomplete"] is True
 
 
-def test_a_degraded_device_is_recorded_as_context_not_as_misconduct() -> None:
-    content = _compose(_Session(session_quality=QUALITY_DEGRADED), [])
-    assert "reduced rate" in content["summary"]
-    assert content["monitoring_was_incomplete"] is True
+def test_the_activity_log_is_chronological_and_only_ever_noted() -> None:
+    log = _compose(_Session(), _busy_events())["activity_log"]
+    assert [row["time"] for row in log] == sorted(row["time"] for row in log)
+    assert {row["what_the_system_did"] for row in log} == {phrasing.NOTED}
+    assert log[0] == {
+        "time": "15:32", "what_happened": "Left the conversation window",
+        "how_long": "eight seconds", "what_the_system_did": "Noted",
+    }
 
 
-def test_the_activity_log_is_chronological_and_says_what_the_system_did() -> None:
-    content = _compose(_Session(warnings_used=3), _busy_events())
-    times = [row["time"] for row in content["activity_log"]]
-    assert times == sorted(times)
-    actions = {row["what_the_system_did"] for row in content["activity_log"]}
-    assert "Issued the first warning" in actions
-    assert "Issued the third warning" in actions
-    assert "Noted it" in actions
-
-
-def test_the_terminating_event_says_the_assessment_was_ended() -> None:
-    events = [_event("INTEGRITY_CHECK_FAILED", minute=30)]
-    content = _compose(
-        _Session(
-            outcome=OUTCOME_TERMINATED_INTEGRITY, termination_reason="INTEGRITY_CHECK_FAILED"
-        ),
-        events,
+def test_an_ended_early_session_is_not_a_verdict() -> None:
+    assert _compose(_Session(outcome=OUTCOME_TERMINATED_WARNINGS), [])["outcome"] == (
+        "The conversation ended early."
     )
-    assert content["activity_log"][0]["what_the_system_did"] == "Ended the assessment"
-
-
-def test_a_recruiters_stop_shows_as_the_ending() -> None:
-    events = [
-        _event("WINDOW_FOCUS_LOST", minute=2, duration_ms=9_000, warning_number=1),
-        _event("FULLSCREEN_EXITED", minute=5, duration_ms=9_000, warning_number=2),
-        _event("BLOCKED_ACTION_ATTEMPTED", minute=8, warning_number=3),
-        _event("RECRUITER_STOPPED", minute=20),
-    ]
-    content = _compose(
-        _Session(
-            outcome=OUTCOME_TERMINATED_WARNINGS,
-            warnings_used=3,
-            termination_reason="RECRUITER_STOPPED",
-        ),
-        events,
-    )
-    assert content["activity_log"][-1]["what_the_system_did"] == "Ended the assessment"
-    assert "chose to stop it" in content["outcome"]
 
 
 def test_the_date_line_carries_the_start_and_end_times() -> None:
     content = _compose(_Session(), [])
     assert re.search(r"\d{2}:\d{2} to \d{2}:\d{2}", content["date_line"]), content["date_line"]
-    assert "September 2026" in content["date_line"]
+    assert "December 2026" in content["date_line"]
 
 
 def test_a_session_with_no_end_time_still_renders_a_date_line() -> None:
-    content = _compose(_Session(outcome=OUTCOME_ABANDONED, ended=False), [])
-    assert "started at" in content["date_line"]
+    assert "started at" in _compose(_Session(outcome=OUTCOME_ABANDONED, ended=False), [])["date_line"]
 
 
 def test_the_report_timezone_matches_the_platforms_own() -> None:
-    """A recruiter reading "10:32" reads their own wall clock. If the sweep
-    schedule and the report disagreed, an operator correlating a log line
-    with a report would be five and a half hours out."""
     from app.core import config
 
     assert proctoring_report.REPORT_TIMEZONE == config.PLATFORM_TIMEZONE
 
 
-def test_the_closing_line_is_present_and_disclaims_the_score() -> None:
+def test_the_closing_line_names_identity_and_no_effect_on_a_grade() -> None:
     content = _compose(_Session(), [])
     assert content["closing"] == phrasing.CLOSING
-    assert "does not affect this candidate's score or ranking" in content["closing"]
-
-
-def test_the_candidate_and_assessment_are_named() -> None:
-    content = _compose(_Session(), [])
-    assert content["candidate"] == "Priya Raman"
-    assert "Platform Engineer" in content["assessment"]
+    assert "Identity: to be checked by the employer at the first meeting" in content["closing"]
 
 
 def test_the_composed_shape_validates_as_the_delivered_model() -> None:
-    """The composer writes the dict the schema reads. A key that drifted would
-    fail here rather than at the moment a recruiter opened the report."""
-    content = _compose(_Session(warnings_used=2), _busy_events())
+    content = _compose(_Session(), _busy_events())
     out = _out(content)
-    assert out.findings.screen_browser
-    assert out.activity_log
+    assert out.findings.screen_browser and out.activity_log and out.findings.camera == []
     assert set(content) == set(ProctoringReportOut.model_fields) - {"generated_at"}
+
+
+def test_notes_stored_before_with_a_camera_group_still_read() -> None:
+    """A report row is written once. One stored before 2026-12-28 carries a
+    camera group; it still loads, and nothing writes one now."""
+    stored = _compose(_Session(), [])
+    stored["findings"]["camera"] = ["Nothing was recorded."]
+    assert _out(stored).findings.camera == ["Nothing was recorded."]

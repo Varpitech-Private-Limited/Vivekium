@@ -23,6 +23,7 @@ import { signedIn } from "../session";
 import { requireSession } from "./auth";
 import { WRITING_FAILED } from "./candidate-misc";
 import { readRuntime, sharingOf } from "./candidate-assessment";
+import { conversationNotes } from "../proctoring";
 import { mayOn } from "./jobs-shared";
 import "./assessment-transcript";
 
@@ -493,6 +494,27 @@ export function demoVHintReport(linkId: string, state: DemoState = getState()): 
   if (!visibleJobs(state, member).some((job) => job.id === application.jobId)) return null;
   return reportFor(state, member, application);
 }
+
+/** The Conversation notes on their own (`GET /proctoring/links/{id}/report`). */
+route("GET", "/api/v2/proctoring/links/:id/report", ({ params }) => {
+  const state = getState();
+  const member = staff(state);
+  need(state, member, "view_candidate_reports", params.id);
+  const application = state.applications.find((item) => item.id === params.id);
+  const runtime = application ? readRuntime(application) : null;
+  if (!application || !runtime?.sessionId || application.assessment.status !== "complete") {
+    throw refuse(404, "The conversation notes are not ready");
+  }
+  const at = runtime.interview?.startedAt ?? new Date().toISOString();
+  return {
+    candidate: findCandidate(state, application.candidateId)?.profile.name ?? "Candidate",
+    assessment: `Tatva Assessment for ${findJob(state, application.jobId)?.title ?? "this role"}`,
+    date_line: new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" }).format(new Date(at)),
+    outcome: "Conversation completed.",
+    ...conversationNotes(runtime.events ?? []),
+    generated_at: runtime.interview?.finishedAt ?? at,
+  };
+});
 
 route("GET", `${V}/links/:id`, ({ params }) => {
   const state = getState();

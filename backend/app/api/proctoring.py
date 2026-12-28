@@ -1,7 +1,6 @@
-"""Proctoring routes (proctoring-spec-doc.md sections 5, 8 and 9).
+"""Conversation notes routes (docs/spec/PROCTORING.md).
 
-Candidate routes: the session, its events, its heartbeat and the
-acknowledgement of a warning. Each one proves the caller is the candidate the
+Candidate routes: the session, its events and its heartbeat. Each one proves the caller is the candidate the
 application belongs to before it reads a row: the signed-in person is resolved
 to their candidate record by `services/candidate_identity`, the one resolver,
 and the application must be theirs. One staff route: the report, served to a recruiter who may view the review
@@ -11,13 +10,13 @@ exists, and answers 410 once the job's assessment records are withheld by its
 closure (`job_assessment_retention.require_readable`), exactly as the V-HINT
 Analysis, the transcript and the recording do.
 
-WHAT THIS MODULE DOES NOT DO. It decides nothing. Every rule (which path an
-event takes, whether a warning is issued, whether the session ends) lives in
-`services/proctoring/ingestion.py`; every threshold in `config.py`. A route
+WHAT THIS MODULE DOES NOT DO. It decides nothing. What an event is noted as
+lives in `services/proctoring/ingestion.py`; every threshold in `config.py`.
+A note never warns the candidate and never ends the conversation. A route
 here loads rows, checks ownership, hands off and maps three exceptions to
 status codes: an ended session is 409, an over-limit browser is 429, an
-unreachable state store is 503. The last one is deliberate: a proctoring decision
-that could not be made must never read as "nothing happened".
+unreachable state store is 503. The last one is deliberate: a note that could
+not be decided must never read as "nothing happened".
 """
 from __future__ import annotations
 
@@ -49,7 +48,6 @@ from app.schemas.proctoring import (
     ProctoringReportOut,
     SessionCreateIn,
     SessionOut,
-    WarningAckOut,
 )
 from app.services import (
     browser_policy,
@@ -63,7 +61,7 @@ from app.services.proctoring import gate as proctoring_gate
 from app.services.proctoring import ingestion, phrasing
 from app.services.proctoring import report as proctoring_report
 from app.services.proctoring import state as proctoring_state
-from app.services.proctoring.config import client_config, get_config
+from app.services.proctoring.config import client_config
 
 logger = logging.getLogger(__name__)
 
@@ -114,13 +112,10 @@ def _state_unavailable(exc: proctoring_state.StateUnavailable) -> HTTPException:
 async def _session_out(
     session: AsyncSession, ps: ProctoringSession, job: Job
 ) -> SessionOut:
-    config = get_config()
     return SessionOut(
         session_id=ps.id,
         conversation_id=ps.conversation_id,
         status=ps.outcome,
-        warnings_used=ps.warnings_used,
-        max_warnings=config.max_warnings,
         consented_at=ps.consented_at,
         config=client_config(),
     )
@@ -132,11 +127,9 @@ async def get_client_config(
 ) -> ProctoringConfigOut:
     """The browser-side thresholds and the rules the candidate is shown before
     starting, both from the same object the server enforces."""
-    config = get_config()
     return ProctoringConfigOut(
         config=client_config(),
-        max_warnings=config.max_warnings,
-        candidate_rules=phrasing.candidate_rules(config),
+        candidate_rules=phrasing.candidate_rules(),
     )
 
 
@@ -152,7 +145,7 @@ async def create_session(
 
     Idempotent: an existing active session for this conversation is returned
     with its context refreshed, so a reload of the consent
-    page does not open a second session or reset the warning count.
+    page does not open a second session.
     """
     link, job = await _candidate_link(session, user, link_id)
     # The request's own headers decide, never the page's browser flag.
@@ -210,7 +203,6 @@ async def create_session(
         consented_at=now,
         started_at=now,
         outcome=OUTCOME_ACTIVE,
-        warnings_used=0,
         device_context=body.device_context.model_dump(),
         system_check=body.system_check.model_dump(),
         last_heartbeat_at=now,
@@ -262,24 +254,10 @@ async def post_heartbeat(
             session, ps,
             monitoring=body.monitoring.model_dump(),
             now=_now(),
+            page_id=body.page_id,
         )
     except proctoring_state.StateUnavailable as exc:
         raise _state_unavailable(exc) from exc
-
-
-@router.post("/sessions/{session_id}/warnings/ack", response_model=WarningAckOut)
-async def acknowledge_warning(
-    session_id: uuid.UUID,
-    user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db, scope="function"),
-) -> WarningAckOut:
-    """The candidate dismissed the warning on their screen; their clock runs
-    again (PLAN-p3 3.7). Idempotent: the browser retries a lost reply, and a
-    warning whose pause already reached its cap has nothing left to close."""
-    ps, _job = await _candidate_session(session, user, session_id)
-    resumed = await ingestion.acknowledge_warning(session, ps, now=_now())
-    await session.flush()
-    return WarningAckOut(resumed=resumed)
 
 
 async def _staff_link(
@@ -317,5 +295,5 @@ async def get_proctoring_report(
     report_access.enforce((await report_access.load_sharing(session, link.id)).read)
     report = await proctoring_report.load_report_out(session, link.id)
     if report is None:
-        raise HTTPException(status_code=404, detail="The proctoring report is not ready")
+        raise HTTPException(status_code=404, detail="The conversation notes are not ready")
     return report

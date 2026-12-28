@@ -80,8 +80,7 @@ from app.services import (
 )
 from app.services.assessment_conversation import agent, coverage, followup, generation, pauses, restart
 from app.services.assessment_conversation import clock as interview_clock
-from app.services.assessment_conversation.slots import FOLLOW_UP as TIMING_FOLLOW_UP
-from app.services.assessment_conversation.slots import TIMING
+from app.services.assessment_conversation import answer_window, resume_code, returns, voice_audio
 from app.services.leadership import context as leadership_context
 from app.services.miti import interview as miti_interview
 from app.services.proctoring import gate as proctoring_gate
@@ -239,6 +238,7 @@ async def open_interview(
     link: JobCandidateLink,
     conversation: AssessmentConversation,
     now: datetime | None = None,
+    candidate: bool = True,
 ) -> Interview:
     """The interview as it stands NOW. `conversation` is row-locked by the caller.
 
@@ -253,6 +253,10 @@ async def open_interview(
     if conversation.started_at is None or conversation.submit_reason is not None:
         return iv
     iv.clock = await interview_clock.for_conversation(session, conversation, now=now)
+    # Time away first (section 5, "Lost internet"): the clock stopped while
+    # the candidate was away; the sweep never closes their conversation for time.
+    if conversation.status != "terminated" and await returns.on_open(iv, candidate=candidate):
+        return iv
     if conversation.status == "terminated":
         await finish(iv, REASON_SESSION_ENDED)
     elif await _generation_gave_up(iv):
@@ -618,6 +622,46 @@ async def _spent_on_screen(iv: Interview) -> int:
         start=shown, end=iv.now,
     )
     return round(max(0.0, (iv.now - shown).total_seconds() - stopped))
+
+
+def _turn_timing(conversation: AssessmentConversation, question: CandidateQuestion) -> dict[str, int] | None:
+    """Seconds to think, speak and type for the turn on screen."""
+    return answer_window.timing(
+        (question.payload_json or {}).get("kind"), follow_up=conversation.pending_kind is not None,
+    )
+
+
+async def mark_ready(iv: Interview, *, turn_seq: int) -> None:
+    """The candidate pressed Ready: the question opens and its time starts
+    (`answer_window`). Pressing it again changes nothing."""
+    _require_open_prompt(iv, turn_seq)
+    await resume_code.require_cleared(iv.conversation.id)
+    conversation = iv.conversation
+    if answer_window.is_ready(conversation):
+        return
+    row = _turn_timing(conversation, await _on_screen(iv))
+    conversation.prompt_shown_at = iv.now
+    conversation.turn_allocation_seconds = answer_window.whole_window(row) if row is not None else 0
+    await iv.session.flush()
+
+
+async def _within_window(
+    iv: Interview, question: CandidateQuestion, turn_seq: int, text: str, input_kind: str,
+) -> str:
+    """The answer as the time allows it: refused before Ready; past its
+    window the words saved in time stand instead; an empty answer at the end
+    of the window is recorded as no answer."""
+    row = _turn_timing(iv.conversation, question)
+    if row is None:
+        return text
+    answer_window.require_ready(iv.conversation)
+    spent = await _spent_on_screen(iv)
+    if answer_window.over(spent, row, input_kind):
+        logger.info("interview.answer_after_window conversation_id=%s turn=%d", iv.conversation.id, turn_seq)
+        return answer_window.late_text(iv.conversation, turn_seq)
+    if not text and spent >= answer_window.window_seconds(row, input_kind):
+        return answer_window.NO_ANSWER_TEXT
+    return text
 
 
 def _record_degradation(iv: Interview, reason: str) -> None:
@@ -994,12 +1038,13 @@ async def take_answer(
     `open_interview` has already closed the interview, so this is a 409.
     """
     _require_open_prompt(iv, turn_seq)
+    await resume_code.require_cleared(iv.conversation.id)
     input_kind = await effective_input(iv.conversation, turn_seq, input_kind)
-    text = answer.strip()
+    question = await _on_screen(iv)
+    text = await _within_window(iv, question, turn_seq, answer.strip(), input_kind)
     if not text:
         raise HTTPException(status_code=422, detail=ANSWER_NEEDED_DETAIL)
     await proctoring_gate.require_active(iv.session, iv.conversation)
-    question = await _on_screen(iv)
     extra_kind = iv.conversation.pending_kind
     held = await _answer_row(iv, question) if extra_kind is not None else None
     held_json = dict(held.answer_json or {}) if held is not None else {}
@@ -1096,6 +1141,24 @@ async def judge_answer(taken: Taken) -> tuple[Judged, list[dict[str, Any]]]:
     return judged, list(view.conversation.composition_json.get("degradations", []))
 
 
+async def screen_recheck(
+    *, conversation_id: uuid.UUID, question_id: uuid.UUID, prompt: str, text: str, position: int,
+) -> str | None:
+    """A spoken line heard again, through the same fail-closed screen as an
+    answer (`_judge`), with NO transaction open. The screened text when it
+    is clean; None on any violation, held or degraded verdict, so the
+    original stands."""
+    view = _Unlocked(position=position, conversation=_JudgedConversation(id=conversation_id, composition_json={}))
+    guard = conversation_guardrails.inspect_answer(text)
+    judged = await _judge(
+        view, _JudgedQuestion(id=question_id, prompt=prompt), guard, extra=False, words=followup.word_count(text),
+    )
+    degraded = bool(view.conversation.composition_json.get("degradations"))
+    if judged.violation is not None or judged.review is not None or degraded or not judged.model_text.strip():
+        return None
+    return judged.model_text
+
+
 async def uncertain_spans(taken: Taken, model_text: str) -> tuple[str, ...]:
     """The relay's uncertain segments for this turn that are still in the
     answer as sent (the candidate may have edited them). Never rewritten."""
@@ -1161,6 +1224,13 @@ async def apply_answer(
         iv, question, message, judged.model_text, extra_kind=extra_kind, input_kind=taken.input_kind,
         review=judged.review, uncertain=judged.uncertain,
     )
+    if taken.input_kind != "typed":
+        # Spoken text is shown for review at the end; its voice is then deleted.
+        await voice_audio.note_spoken(iv.session, conversation, ordinal=message.ordinal, turn_seq=taken.turn_seq)
+    from app.services import voice_relay  # noqa: PLC0415 -- the voice module reads the engine
+
+    # The turn is answered: its relay stops forwarding and holding audio.
+    await voice_relay.close_turn(str(conversation.id), taken.turn_seq)
     if taken.input_kind != "voice":
         # Spoken words never feed the fast typing or quick answer rules. A
         # mixed answer's behaviour covers only its typed characters, so those
@@ -1265,6 +1335,12 @@ async def save_draft(iv: Interview, *, turn_seq: int, answer: str) -> None:
     """Keep the unsent answer for the prompt on screen, so a reload restores
     it. A draft is never submitted for the candidate."""
     _require_open_prompt(iv, turn_seq)
+    await resume_code.require_cleared(iv.conversation.id)
+    row = _turn_timing(iv.conversation, await _on_screen(iv))
+    if row is not None:
+        answer_window.require_ready(iv.conversation)
+        if await _spent_on_screen(iv) > answer_window.whole_window(row) + get_settings().assessment_submit_grace_seconds:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=answer_window.TIME_OVER_DETAIL)
     iv.conversation.draft_answer_json = {"answer": answer}
     iv.conversation.draft_turn_seq = turn_seq
     iv.conversation.draft_saved_at = iv.now
@@ -1315,7 +1391,9 @@ async def finish(iv: Interview, reason: str) -> None:
             correlation_id=iv.job.correlation_id,
             payload={"conversation_id": str(conversation.id)},
         )
-    dispatch_after_commit(session, SCORE_TASK, args=[str(iv.link.id)])
+    # Spoken answers are graded once their review closes (`voice_audio`).
+    if not await voice_audio.open_review(session, conversation, now=iv.now):
+        dispatch_after_commit(session, SCORE_TASK, args=[str(iv.link.id)])
     dispatch_after_commit(session, PROCTORING_REPORT_TASK, args=[str(iv.link.id)])
     logger.info("interview.finished conversation_id=%s reason=%s", conversation.id, reason)
 
@@ -1402,7 +1480,9 @@ async def settle(session: AsyncSession, conversation_id: uuid.UUID, *, now: date
     job = await session.get(Job, conversation.job_id)
     if link is None or job is None:
         raise LookupError(f"interview {conversation_id} has no application or no job")
-    return (await open_interview(session, job=job, link=link, conversation=conversation, now=now)).finished
+    return (await open_interview(
+        session, job=job, link=link, conversation=conversation, now=now, candidate=False,
+    )).finished
 
 
 # ── The view ─────────────────────────────────────────────────────────────────
@@ -1445,7 +1525,18 @@ async def view(iv: Interview) -> dict[str, Any]:
     number = conversation.next_question_index + 1 if running else total
     ledger = generation.ledger_of(conversation)
     on_screen = shown.get(conversation.pending_question_key or "") or {}
-    timing = TIMING.get(TIMING_FOLLOW_UP if conversation.pending_kind else str(on_screen.get("kind") or ""))
+    timing = answer_window.timing(on_screen.get("kind"), follow_up=conversation.pending_kind is not None)
+    # Until Ready the question on screen is hidden: it opens with its time.
+    awaiting_ready = bool(
+        running and conversation.pending_question_key and timing is not None
+        and not answer_window.is_ready(conversation)
+    )
+    if awaiting_ready:
+        for message in reversed(messages):
+            if message["speaker"] == "ai" and message["kind"] in AGENT_KINDS:
+                message["text"] = answer_window.HIDDEN
+                message.pop("code", None)
+                break
     clock = iv.clock
     pause_reason = clock.pause_reason if running and clock is not None else None
     draft = conversation.draft_answer_json or {}
@@ -1453,6 +1544,7 @@ async def view(iv: Interview) -> dict[str, Any]:
     if conversation.status == "terminated":
         termination = (
             GENERATION_FAILED_DETAIL if conversation.end_reason == END_GENERATION_FAILED
+            else returns.ABANDONED_DETAIL if conversation.submit_reason == returns.REASON_ABANDONED
             else proctoring_gate.SESSION_ENDED_DETAIL
         )
     return {
@@ -1462,6 +1554,12 @@ async def view(iv: Interview) -> dict[str, Any]:
         "progress_label": coverage.progress_line(ledger) if running and ledger else "Conversation ended",
         "coverage_progress": coverage.progress(ledger) if ledger else [],
         "turn_timing": timing if running and conversation.pending_question_key else None,
+        "awaiting_ready": awaiting_ready,
+        "resume_code_required": bool(running and await resume_code.pending(conversation.id)),
+        "turn_elapsed_seconds": (
+            await _spent_on_screen(iv)
+            if running and conversation.pending_question_key and not awaiting_ready else 0
+        ),
         "turn_seq": conversation.turn_seq,
         "turn_kind": conversation.pending_kind or "main",
         "waiting": running and iv.waiting,

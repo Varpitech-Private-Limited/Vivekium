@@ -38,8 +38,6 @@ const ITEM = {
 const RETENTION = {
   retain_assessment: null,
   retain_assessment_updated_at: null,
-  retain_video: true,
-  retain_video_updated_at: "2026-12-02T00:00:00+00:00",
 };
 
 function load(retention: Record<string, unknown> = RETENTION) {
@@ -102,24 +100,12 @@ describe("Privacy Consent", () => {
     );
   });
 
-  it("lets a candidate who kept a stored video turn that off", async () => {
-    load();
-    http.apiPut.mockResolvedValue({ ...RETENTION, retain_video: false, retain_video_updated_at: "2026-12-25T00:00:00+00:00" });
-    render(<PrivacyConsentPage />);
-    expect(await screen.findByText(VIDEO_ROW)).toBeTruthy();
-    fireEvent.click(screen.getByLabelText("Reject", { selector: "#retain_video-rejected" }));
-    await waitFor(() =>
-      expect(http.apiPut).toHaveBeenCalledWith("/portal/me/retention-consents", { retain_video: false })
-    );
-    // The saved answer stays in view for the visit.
-    expect(await screen.findByText(/^Rejected on/)).toBeTruthy();
-    expect(screen.getByText(VIDEO_ROW)).toBeTruthy();
-  });
-
+  // Video is removed (owner, 2026-12-28): no video choice, even for a
+  // candidate who once said yes to keeping one.
   it.each([
-    ["false", { ...RETENTION, retain_video: false }],
-    ["absent", { retain_assessment: null, retain_assessment_updated_at: null }],
-  ])("offers no stored video choice when it is %s", async (_, retention) => {
+    ["once kept", { ...RETENTION, retain_video: true }],
+    ["absent", RETENTION],
+  ])("offers no stored video choice when it was %s", async (_, retention) => {
     load(retention);
     render(<PrivacyConsentPage />);
     await screen.findByText(ITEM.text);

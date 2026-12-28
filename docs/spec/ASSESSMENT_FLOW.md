@@ -10,10 +10,11 @@
 | Run AI Matching | `POST /matching/jobs/{id}/run` | `evaluation_readiness.check(job)` finds nothing missing; a run freezes one evaluation cycle (W-92) | the matching run |
 | Invite | `services/assessment_invitations`, the one writer | the application has a cycle | `send_assessment_invitation`, `pickready.generate_candidate_questions` |
 | Prepare | `services/assessment_conversation/generation.prepare` | every project the candidate gave is read or removed | nothing |
-| Browser, consent, Join and Stay, system check | `.../consent`, `.../join-stay`, `GET /proctoring/config` | desktop Chrome or Edge | nothing |
+| Browser, start screen and consent, Join and Stay, system check | `.../consent`, `.../join-stay`, `GET /proctoring/config` | desktop Chrome or Edge | nothing |
 | Start | `POST .../links/{link_id}/start` | consent on the current version, the prepared questions, an active proctoring session (never a credit check: a candidate is never stopped for want of credits) | the live writer for the next position |
-| Interview | `POST .../{conversation_id}/respond` | the clock is running | `pickready.write_interview_question` one position ahead |
-| End | the last main question answered, or the clock ran out | | `run_functional_assessment`, `generate_proctoring_report` |
+| Interview | `POST .../{conversation_id}/ready`, then `.../respond` | the clock is running, no resume code is outstanding | `pickready.write_interview_question` one position ahead |
+| End | the coverage is complete, or the clock ran out | | `generate_proctoring_report`; `run_functional_assessment` at once, or when the voice review closes if any answer was spoken |
+| Voice review | `GET .../{conversation_id}/voice-review` | the conversation had spoken answers | `pickready.recheck_voice_line`; the sweep deletes the voice and then grades |
 | Grade | `functional_assessment.run_assessment` | the interview is complete | `generate_vhint_analysis` |
 | Report | `services/vhint/generation.py` | the graded report and the proctoring report both exist (W-95) | nothing |
 
@@ -59,19 +60,24 @@ After each answer the conversation agent says, for every sub-parameter the quest
 
 ## 5. The chat screen and voice
 
-- AI and candidate messages, progress as "Must-have needs: 3 of 5 covered" (no topic named), the clock, the time for the turn, a text box, a mic button and Send.
+- AI and candidate messages, progress as "Must-have needs: 3 of 5 covered" per part (no topic named, nothing about how grades are given), the clock, a text box, a mic button and Send.
+- **Speak or type, Ready, then the time for the answer** (Final Build Document section 5). A new question arrives hidden; it opens when the candidate presses Ready (`POST .../ready`). Then the time to think, then the time to speak or to type, by kind (setting `INTERVIEW_TURN_SECONDS`): past experience 30 s / 2 min / 3 min, work situation and code reading 1 min / 3 min / 4.5 min, business or strategy 1.5 min / 4 min / 6 min, follow-up 15 s / 1.5 min / 2.25 min. When the time ends the screen sends what is in the box. The server keeps the same window (`answer_window`): an answer before Ready is a 409; one after think plus speak (spoken) or think plus type (typed or mixed) plus the grace takes the words saved in time, or "No answer was given before the time for this question ended."; a draft after the window is refused. An answer is final.
+- **Code to read** is drawn as a picture, not text: it cannot be selected, copied or searched, and the context menu is off.
 - **Mic on:** the words appear live while the candidate speaks. **Mic off:** the full text stays in the box to correct. Nothing sends itself. Speaking again appends. Typing without a mic always works.
 - **No model** summarises, rewrites or corrects the transcript.
 - **Amazon Transcribe streaming**, `en-IN`, region `ap-south-1`. The browser connects by WebSocket on a short lived URL the backend presigns, only for the candidate's own live interview: 6 streams a minute, 300 seconds a stream, 90 minutes of stream time per interview. A stream is open only while the mic is on and closes on mic off, on send, after 20 seconds of silence and at 300 seconds.
-- **Audio is never written** to disk, S3, logs or any table.
+- **Sarvam (primary) through the relay** holds each forwarded chunk under the conversation and turn for the review below; **Transcribe (fallback)** goes from the browser to AWS and leaves no copy with Vivekium. Audio is never written to disk, S3, logs or any table.
+- **A second voice** is noted as a fact (`SECOND_VOICE_HEARD`) when Transcribe's speaker labels (`show-speaker-label`) carry two speakers in one stream. Sarvam's realtime API has no speaker labels, so on Sarvam no second voice is checked.
+- **The review, then the deletion** (`assessment_conversation/voice_audio.py`). When the conversation ends, the full text of the spoken answers is shown once, read only, for 10 minutes. The candidate may mark a line "Heard wrongly"; its held audio is changed into text once more with Sarvam (once per line; text the guard flags is not taken). The candidate may finish early. Then every voice copy is deleted: the held chunks, any spoken-answer object stored before W-106; the relay's working chunks were removed as each stream closed. The record is a `voice_deletions` row (time, copies, the speech services' retention as configured, result) and an audit row `voice_deleted`. Only then does the screen say "Your voice has been deleted". Grading waits for this, so a line heard again is graded as heard again.
+- **The speech services' own copies.** Neither Sarvam's realtime API nor Transcribe streaming has a per-request option to keep nothing (checked 2026-12-28: Sarvam's API reference and privacy policy, which keeps service input for up to 30 days and uses it for training unless the account opts out; AWS's Transcribe data protection page and the AI services opt-out policy). Both are account settings; the owner confirms them with `SARVAM_DATA_OPT_OUT_CONFIRMED` and `AWS_AI_OPT_OUT_CONFIRMED`, and each deletion record states them as they stand.
 - **When voice is busy** (the account's stream limit, [../operations/TRANSCRIBE_STREAMING.md](../operations/TRANSCRIBE_STREAMING.md)): "Voice is busy. Type your answer or try the mic again shortly". The text stays, the interview never waits, the hit is logged and alarmed. Any other failure says so plainly, keeps the text and leaves typing; the clock runs.
-- Words added by voice never feed the fast typing or quick answer rules: only typed answers reach them.
-- The draft autosaves. A reload restores the chat, the draft and the clock.
+- Words added by voice never feed the "whole answer appeared at once" note: only typed answers reach it ([PROCTORING.md](PROCTORING.md)).
+- The draft autosaves every few seconds. A reload restores the chat, the draft and the clock.
 
 ## 6. The clock and the end
 
 - **One clock of 90 minutes** (`assessment_conversation/clock.py`): the start plus 90 minutes plus any extra time the employer allowed, plus the recorded `generation` pauses and permitted breaks. A `warning` never stops it. The browser sends no time.
-- **A lost connection does not stop the clock.** The screen keeps the draft and sends it when the connection is back. An answer that arrives after the time is over does not count.
+- **A lost connection stops the clock** (`assessment_conversation/returns.py`). The server judges the candidate away when nothing has come from the page for 90 seconds (the heartbeat, the draft, Ready, the last message). Coming back by the same link records a `break` pause from the last sign of the page to the return, asks for a new one-time code emailed to the candidate (`resume_code`, a security code), and replaces a main question that was on screen with one written live for the same sub-parameters (a follow-up is asked again). The candidate may come back twice within 24 hours. A third time away, or away longer than 24 hours, ends the conversation as `abandoned`: status `terminated`, no report, no credit, and the voice deleted. The sweep never closes an absent candidate's conversation for time.
 - **The interview ends** when the coverage is complete (gate 2) or the clock runs out.
 - **Credit.** A completed interview spends nothing. Its V-HINT report uses the job level's credits when it is ready, or waits for credits ([BILLING.md](BILLING.md)).
 
@@ -82,20 +88,20 @@ After each answer the conversation agent says, for every sub-parameter the quest
 1. **Each question** is graded with its hidden rubric on the main answer and every extra turn answer together: one word (Highly Matching, Matching, Partly Matching, Not Matching) and a short reason. The report reads the coverage ledger (gate 3, `coverage.coverage_complete_for_report`).
 2. **Content only.** Never accent, grammar, or voice against typing; transcription errors are tolerated.
 3. **Miti** grades every skill of the bound contract. A skill is graded, unanswered (an unanswered Must-have fails) or not assessed, never low for lack of evidence. A Must-have that fails caps the overall at Partly Matching; one that could not be assessed caps it at Matching.
-4. **Conduct** (the stored conversation labels) never changes a grade ([V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 2). Grading imports nothing from proctoring.
+4. **Conduct** (the stored conversation labels) never changes a grade ([V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 2). Grading imports nothing from the conversation notes.
 5. **One report row** (`functional_skills_reports`, insert-only) carries the grades, the contract version and digest and the provenance.
 
-## 8. Terms and consent
+## 8. The start screen and consent
 
-A small scroll box holds the full assessment terms, then one checkbox (`assessment_consent.py`):
+The start screen of the Final Build Document (section 5), word for word (`assessment_consent_text`, consent version `2026-12-28.2`), then one checkbox (`assessment_consent.py`):
 
-"I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to the collection and AI analysis of my answers."
+"I agree, and the answers will be my own."
 
-- The checkbox unlocks once the box is scrolled to its end, by mouse, keyboard or screen reader.
-- The server refuses the start without the tick (422). The row stores the consent, terms and privacy versions; the versions were raised for W-106, so an earlier tick does not start a new interview.
-- It covers the hiring team viewing and downloading the report and the transcript, for this job only ([V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 11).
-- **There is no withdraw control** in the assessment or the candidate interface. Withdrawal is through Vivekium support, as the terms say.
-- **The terms text** is in [../product/LEGAL_PAGES.md](../product/LEGAL_PAGES.md), which records it as awaiting legal review.
+- It says "Please keep 90 minutes free", that a spoken answer is changed into text and then deleted automatically (the audio consent, which the Terms of Service section 6 also states), and that leaving the screen, pasting text and another voice are noted. It names the Terms of Service and Privacy Policy under the checkbox.
+- The server refuses the start without the tick (422). The row stores the consent, terms and privacy versions; an earlier tick does not start a new interview. The tick also records the audio consent in the consent catalogue (`assessment_audio`, with its version and time), which the candidate's privacy page and the employer's candidate page show.
+- It covers the hiring team of this job viewing and downloading the report and the transcript ([V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 11).
+- **There is no withdraw control** in the assessment or the candidate interface. Withdrawal is through Vivekium support.
+- The text awaits legal review ([../product/LEGAL_PAGES.md](../product/LEGAL_PAGES.md) section 8).
 
 ## 9. Assessments already in progress (W-106)
 
@@ -114,7 +120,10 @@ All under `/api/v2/assessments/conversations/`, for the candidate who owns the a
 | `GET` and `POST links/{link_id}/consent` | The terms and the tick; 422 without the tick, or `unsupported_browser` |
 | `GET links/{link_id}/readiness` | Section 3 |
 | `POST links/{link_id}/start` | Starts or returns the interview; 409 when not ready or without consent |
-| `POST {conversation_id}/respond` | One answer with its `turn_seq` and `input` (typed, voice or mixed); 409 on a stale turn |
+| `POST {conversation_id}/ready` | Ready: the question on screen opens and its time starts |
+| `POST {conversation_id}/respond` | One answer with its `turn_seq` and `input` (typed, voice or mixed); 409 on a stale turn, before Ready, or while a resume code is outstanding |
+| `POST {conversation_id}/resume-code`, `.../resume-code/verify` | After a lost connection: email a new one-time code, then check it |
+| `GET {conversation_id}/voice-review`, `POST .../voice-review/lines/{line}`, `POST .../voice-review/done` | The read-only review of spoken text, "Heard wrongly" once per line, finishing early; the deletion sentence once recorded |
 | `PUT {conversation_id}/draft` | Saves the draft |
 | `POST {conversation_id}/voice/stream` | A presigned streaming URL, or 429 "Voice is busy. Type your answer or try the mic again shortly" |
 | `POST {conversation_id}/voice/limit` | Records a refused stream (`voice_stream_limit_hit`) |

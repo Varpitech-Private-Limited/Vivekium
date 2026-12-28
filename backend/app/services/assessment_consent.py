@@ -6,11 +6,14 @@ The gate asks the TABLE, never a stamp, and it runs in `start_conversation`
 beside the proctoring gate.
 
 ONE CONSENT SINCE 2026-09-24 (Appendix B section 1: one assessment mode). The
-screen shows the full assessment terms of the AI interview,
-`assessment_consent_text`, one statement on each line, in a scrolling box,
-and under it one tick, `CHECKBOX_LABEL` (W-106). The terms say that no video
-is taken and that the hiring team may view and download the report and the
-transcript (`SHARING_TEXT`). Rows keep `assessment_mode = 'conversational'`,
+start screen (Final Build Document section 5) shows `assessment_consent_text`
+and under it one tick, `CHECKBOX_LABEL`. The text says the answers are used
+only for this job and only by this employer (`SHARING_TEXT`) and carries the
+audio consent: a spoken answer is changed into text and the voice deleted.
+The audio consent is also recorded in the consent catalogue
+(`consent_catalog.ASSESSMENT_AUDIO_KEY`), with its version and time, so the
+candidate's privacy page and the employer's candidate page show it. No video
+is recorded (owner, 2026-12-28). Rows keep `assessment_mode = 'conversational'`,
 the one mode, so the column and its CHECK read every row ever written.
 Withdrawal is through Vivekium support, as the terms say; there is no withdraw
 control in the candidate interface.
@@ -38,7 +41,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.models.assessment import AssessmentConversation
 from app.models.dual_mode import MODE_CONVERSATIONAL, AssessmentConsent
-from app.services import report_access
+from app.services import consent_catalog, report_access
 
 CONSENT_REQUIRED_DETAIL = (
     "Before this assessment can begin you need to review and accept the "
@@ -51,14 +54,11 @@ AGREEMENT_REQUIRED_DETAIL = (
 )
 
 
-#: The one tick under the terms box (W-106, owner spec section 9). Exactly this.
-CHECKBOX_LABEL = (
-    "I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to "
-    "the collection and AI analysis of my answers."
-)
-#: Who sees the result (W-96, W-106): the terms line that the row's sharing
-#: version and digest record. No video is taken in an AI interview.
-SHARING_TEXT = "The hiring team for this job may view and download your report and transcript."
+#: The one tick under the start screen (Final Build Document section 5). Exactly this.
+CHECKBOX_LABEL = "I agree, and the answers will be my own."
+#: Who sees the result (W-96, W-106): the start screen line that the row's
+#: sharing version and digest record.
+SHARING_TEXT = "Your answers will be used only for this job and only by this employer."
 #: 1 covered downloading the report only; 2 the report and the session video;
 #: 3 the report and the interview transcript (the AI interview, no video).
 SHARING_VERSION = 3
@@ -187,26 +187,6 @@ def is_current(consent: AssessmentConsent | None) -> bool:
     )
 
 
-def holds_video(consent: AssessmentConsent) -> bool:
-    """A standing consent on the text that names the video
-    (`report_access.VIDEO_VERSION`): kept for the recordings made under it."""
-    return (
-        consent.report_download == report_access.CONSENTED
-        and consent.report_download_version == report_access.VIDEO_VERSION
-    )
-
-
-async def keep_video_consent(session: AsyncSession, conversation_id: uuid.UUID) -> None:
-    """Detach a standing video consent from its conversation, as `record_consent`
-    does: the session it covered is gone, and the recordings keep it."""
-    for consent in (
-        await session.execute(select(AssessmentConsent).where(AssessmentConsent.conversation_id == conversation_id))
-    ).scalars():
-        if holds_video(consent):
-            consent.conversation_id = None
-    await session.flush()
-
-
 async def record_consent(
     session: AsyncSession,
     conversation: AssessmentConversation,
@@ -230,11 +210,8 @@ async def record_consent(
     only: a row that is not the current consent (`is_current`: an earlier
     version, such as the tick of an assessment restarted in the AI interview
     format, or one withdrawn since) is updated in place to the terms the
-    candidate is agreeing to now. One row per conversation, with one
-    exception: a standing consent on the text that names the video
-    (`report_access.VIDEO_VERSION`) is kept for the recordings made under it,
-    detached from the conversation (the session it covered is gone), and the
-    new consent is a new row.
+    candidate is agreeing to now. One row per conversation. The audio consent
+    is recorded in the consent catalogue in the same transaction.
 
     Only acceptance is recorded. A decline collects nothing and stores
     nothing; the caller simply does not start the assessment.
@@ -252,9 +229,6 @@ async def record_consent(
         conversation.started_at is not None or is_current(existing)
     ):
         return existing
-    if existing is not None and holds_video(existing):
-        await keep_video_consent(session, conversation.id)
-        existing = None
     terms = terms_for()
     consent = existing or AssessmentConsent(
         tenant_id=conversation.tenant_id,
@@ -273,5 +247,9 @@ async def record_consent(
     consent.report_download_digest = hashlib.sha256(terms.text.encode("utf-8")).hexdigest()
     consent.report_download_withdrawn_at = None
     session.add(consent)
+    await consent_catalog.record_items(
+        session, candidate_id=candidate_id, keys=(consent_catalog.ASSESSMENT_AUDIO_KEY,),
+        source=consent_catalog.SOURCE_ASSESSMENT,
+    )
     await session.flush()
     return consent

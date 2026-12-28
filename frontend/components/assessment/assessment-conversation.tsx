@@ -2,10 +2,15 @@
 
 // The Vivekium AI interview chat (AI_INTERVIEW_DESIGN sections 1, 5 and 7).
 //
-// ONE TEXT CHAT ON ONE SERVER CLOCK. Vivekium AI asks, the candidate types or
+// ONE CHAT ON ONE SERVER CLOCK. Vivekium AI asks, the candidate types or
 // speaks into one box and presses Send. Every line on screen is the server's
-// (`messages`), and the question number is the server's own sentence
-// (`progress_label`). There is no per question timer.
+// (`messages`), and the progress is the server's counts per part
+// (`coverage_progress`, as "Must-have needs: 3 of 5 covered", no topic named).
+//
+// READY, THEN THE TIME FOR THE ANSWER (Final Build Document section 5). A new
+// question arrives hidden; Ready opens it and starts its time to think and
+// to speak or type (`turn_timing`). When that time ends, what is in the box is
+// sent; the server keeps the same window.
 //
 // ANSWERS ARE FINAL, AND THE SERVER NAMES THE TURN. Every submission carries
 // the server's `turn_seq`; one naming a turn that is no longer current is
@@ -37,6 +42,10 @@ import { CandidateMessage } from "@/components/assessment/chat-message";
 import { HistoryList } from "@/components/assessment/history-list";
 import { MicButton, type MicButtonHandle } from "@/components/assessment/mic-button";
 import { SessionClock } from "@/components/assessment/turn-timer";
+import { AnswerTimer } from "@/components/assessment/answer-timer";
+import { CoverageProgressList } from "@/components/assessment/coverage-progress";
+import { ResumeCode } from "@/components/assessment/resume-code";
+import { VoiceReview } from "@/components/assessment/voice-review";
 import { useProctoring } from "@/components/proctoring/proctoring-context";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -73,6 +82,10 @@ const EXPIRY_RETRY_MS = 3000;
 export const MAX_ANSWER = 10000;
 
 export const PREPARING = "Preparing your next question";
+
+export const READY_ACTION = "Ready";
+export const READY_HINT =
+  "Take a moment. When you press Ready, the question opens with its time to think and to answer. You may speak or type.";
 
 export const EXPIRY_UNREACHABLE =
   "Time is up and this page could not reach us. We will use the last draft we received from you. Reload the page to carry on.";
@@ -149,7 +162,10 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
     active && !waiting && interview ? turnKeyFor(interview.conversation_id, interview.turn_seq) : null;
   const bridgePaused = Boolean(bridge.paused);
   const clockPaused = Boolean(interview?.clock.paused) || waiting || bridgePaused;
-  const answerable = turnKey !== null && !clockPaused;
+  const awaitingReady = Boolean(interview?.awaiting_ready);
+  const needsCode = Boolean(interview?.resume_code_required);
+  const answerable = turnKey !== null && !clockPaused && !awaitingReady && !needsCode;
+  const [readying, setReadying] = React.useState(false);
 
   /** Take a server response as the current state. The browser's clock is
    *  read HERE, once, as the instant the server's `server_now` arrived. */
@@ -269,11 +285,12 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
    * replaced by the server's messages when the response arrives. On a
    * failure the words go back into the box, so nothing is lost.
    */
-  const send = async (): Promise<void> => {
+  const send = async (timeUp = false): Promise<void> => {
     const { interview: current, turnKey: currentKey, answerable: open } = view.current;
-    const box = draftRef.current;
+    const box = draftRef.current ?? EMPTY;
     if (!current || currentKey === null || !open || sendingRef.current) return;
-    if (!box || box.text.trim() === "") return;
+    // When the time for the answer ends, the box is sent as it is.
+    if (!timeUp && box.text.trim() === "") return;
     // The stream closes on send; results still on their way are dropped so
     // they never land in the next question's box.
     micRef.current?.abort();
@@ -289,7 +306,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
 
     sendingRef.current = true;
     setSending(true);
-    setPending(answer);
+    setPending(answer || null);
     setDraft(EMPTY);
     try {
       const next = await apiPost<InterviewOut>(
@@ -349,6 +366,28 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
     }
   };
 
+  /** Ready: the question opens and its time starts. */
+  const openQuestion = async (): Promise<void> => {
+    if (!interview || readying) return;
+    setReadying(true);
+    try {
+      adopt(
+        await apiPost<InterviewOut>(`/api/v2/assessments/conversations/${interview.conversation_id}/ready`, {
+          turn_seq: interview.turn_seq,
+        })
+      );
+    } catch (error) {
+      toast({
+        title: "The question could not be opened",
+        description: error instanceof Error ? error.message : undefined,
+        variant: "destructive",
+      });
+      await resync();
+    } finally {
+      setReadying(false);
+    }
+  };
+
   const onTyped = (text: string) =>
     setDraft(withSource(draftRef.current?.input ?? null, "typed", text));
   const onSpoken = React.useCallback(
@@ -383,7 +422,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
     <div>
       <PageHeader
         title="Your interview"
-        description="Answer each question in turn. An answer is final once you send it. Your draft is saved as you go, so you can close this page and come back."
+        description="Answer each question in turn. An answer is final once you send it. Your answer is saved every few seconds, so if your connection is lost you can open the same link again."
         actions={
           <Button variant="outline" asChild>
             <Link href="/portal/applications">
@@ -397,9 +436,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
       <div className="mx-auto max-w-3xl">
         {interview && active ? (
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-            <p className="text-sm font-semibold" data-testid="progress-label">
-              {interview.progress_label}
-            </p>
+            <CoverageProgressList parts={interview.coverage_progress ?? []} />
             <SessionClock
               deadlineAt={interview.clock.deadline_at}
               serverNow={interview.clock.server_now}
@@ -468,16 +505,39 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                 <p className="mt-1 max-w-sm text-pretty text-sm">
                   Your answers were saved and your report is being compiled.
                 </p>
+                <div className="mt-5 w-full text-left">
+                  <VoiceReview conversationId={interview.conversation_id} />
+                </div>
                 <Button className="mt-5" variant="outline" asChild>
                   <Link href="/portal/applications">Back to Applied Jobs</Link>
                 </Button>
               </CardContent>
             </Card>
+          ) : interview && needsCode ? (
+            <ResumeCode conversationId={interview.conversation_id} onResumed={adopt} />
+          ) : interview && awaitingReady && !waiting ? (
+            <div className="flex flex-col items-start gap-3" data-testid="ready-step">
+              <p className="text-sm">{READY_HINT}</p>
+              <Button size="lg" className="px-6 font-semibold" disabled={readying || clockPaused} onClick={() => void openQuestion()}>
+                {READY_ACTION}
+              </Button>
+            </div>
           ) : interview && turnKey !== null && events && draft !== null ? (
             <div
               className="chat-surface chat-composer space-y-3 rounded-3xl p-4 sm:p-5"
               hidden={pending !== null}
             >
+              {interview.turn_timing ? (
+                <AnswerTimer
+                  key={turnKey}
+                  timing={interview.turn_timing}
+                  mode={micActive || draft.input === "voice" ? "speak" : "type"}
+                  elapsedSeconds={interview.turn_elapsed_seconds ?? 0}
+                  receivedAtMs={receivedAt}
+                  paused={clockPaused}
+                  onExpire={() => void send(true)}
+                />
+              ) : null}
               {expiryNotice ? (
                 <p role="alert" className="border border-warning bg-warning/10 p-3 text-sm">
                   {expiryNotice}
@@ -534,6 +594,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                       onText={onSpoken}
                       onActiveChange={setMicActive}
                       onNotice={setMicNotice}
+                      onSecondVoice={() => bridgeRef.current.noteSecondVoice?.()}
                     />
                   ) : null}
                   <Button

@@ -42,15 +42,16 @@ it holds for `video_recordings`. A segment whose multipart upload is still
 open carries its upload id, and the deletion aborts the upload before it
 HEADs the key, so no billed part outlives a purge.
 
-REMOVED AT JOB CLOSURE (V-30)
------------------------------
-A session recording goes when its job closes, not thirty days later and not by
-its age. `due_recordings` also honours a `media_purge_due_at` stamped before
-V-30, so no candidate's earlier deadline moved later.
+EVERY STORED RECORDING IS DUE (owner, 2026-12-28)
+---------------------------------------------------
+Video is removed: nothing is recorded and nothing is played back, so
+`due_recordings` names every recording whose media is not yet deleted, with no
+retention wait. Erasure and job closure still delete through the same calls.
 
 THIS MODULE SCORES NOTHING AND IMPORTS NO SCORER. It also imports nothing from
-`services/proctoring`: a proctored-session recording is deleted because of its
-age, its candidate or its job, never because of anything proctoring observed.
+`services/proctoring`: a proctored-session recording is deleted because video
+is removed, its candidate or its job, never because of anything proctoring
+observed.
 """
 from __future__ import annotations
 
@@ -59,7 +60,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import case, func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.dual_mode import (
@@ -260,6 +261,8 @@ async def _voice_keys(
     than queried a second way."""
     from app.services.assessment_conversation import voice_audio  # noqa: PLC0415
 
+    # The voice held for a review goes now, before the rows that name it.
+    await voice_audio.purge_held(conversation_ids)
     keys = await voice_audio.undeleted_audio_keys(session, conversation_ids)
     return [{"key": key, "kind": "assessment_voice_audio"} for key in keys]
 
@@ -343,56 +346,23 @@ async def delete_media_for_recording(
 
 
 async def due_recordings(
-    session: AsyncSession, *, now: datetime | None = None, limit: int = 200
+    session: AsyncSession, *, limit: int = 200
 ) -> list[VideoRecording]:
-    """Recordings whose media is due for deletion (V-30).
+    """Every recording whose media is not yet deleted: all are due now.
 
-    Due means the job has closed, or was archived before the assessment was
-    started (O-C1). A recording stamped with
-    `media_purge_due_at` before V-30 (the 90-day promise its candidate was
-    given) is also due at that date, whichever is earlier; nothing stamps one
-    now. `LEAST` ignores a NULL. Reads the TABLE,
-    never a module constant, and `media_deleted_at IS NULL` is what makes the
-    sweep converge: a recording whose objects are gone is never enumerated
-    again. Bounded per pass so one hour's backlog cannot hold a worker past
-    its timeout; the next hour takes the rest.
+    The owner removed video on 2026-12-28 ("NO video recording any more, only
+    audio"), so no recording waits for its job to close or for a stored date.
+    `media_deleted_at IS NULL` is what makes the sweep converge: a recording
+    whose objects are gone is never enumerated again. Bounded per pass so one
+    backlog cannot hold a worker past its timeout; the next pass takes the rest.
     """
-    from app.models.assessment import AssessmentConversation  # noqa: PLC0415
-    from app.models.candidate import JobCandidateLink  # noqa: PLC0415
-    from app.models.job import Job  # noqa: PLC0415
-
-    moment = now or datetime.now(timezone.utc)
-    effective_due = func.least(
-        VideoRecording.media_purge_due_at,
-        Job.closed_at,
-        # A deletion cannot be undone, so a finished row without a start time stays.
-        case((
-            AssessmentConversation.started_at.is_(None)
-            & AssessmentConversation.completed_at.is_(None),
-            Job.archived_at,
-        )),
-    )
     return list(
         (
             await session.execute(
                 select(VideoRecording)
-                .join(
-                    JobCandidateLink,
-                    JobCandidateLink.id == VideoRecording.job_candidate_link_id,
-                )
-                .join(Job, Job.id == JobCandidateLink.job_id)
-                .join(
-                    AssessmentConversation,
-                    AssessmentConversation.id == VideoRecording.conversation_id,
-                )
-                .where(
-                    VideoRecording.media_deleted_at.is_(None),
-                    effective_due.is_not(None),
-                    effective_due <= moment,
-                )
-                .order_by(effective_due)
+                .where(VideoRecording.media_deleted_at.is_(None))
+                .order_by(VideoRecording.created_at, VideoRecording.id)
                 .limit(limit)
             )
         ).scalars().all()
     )
-

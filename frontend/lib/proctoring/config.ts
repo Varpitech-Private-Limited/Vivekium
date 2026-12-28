@@ -5,7 +5,7 @@
  * `SessionOut.config`, which the server projects from ONE frozen
  * `ProctoringConfig` (`services/proctoring/config.CLIENT_FIELDS`). A detector
  * that carried its own confidence threshold would drift from the one the
- * server records against the event, and the report would describe a rule
+ * server records against the event, and the notes would describe a rule
  * nobody was applying. So no module under `lib/proctoring/` holds a threshold
  * of its own; each takes the figure it needs from this object.
  *
@@ -17,15 +17,14 @@
  * `lib/proctoring/server-contract.test.ts` reads the Python `CLIENT_FIELDS`
  * tuple and asserts `CLIENT_CONFIG_FIELDS` names the same set.
  *
- * There is no device figure since W-106: no camera, and no device pause.
+ * There is no device figure since W-106 (no camera) and no warning or
+ * termination figure since 2026-12-28 (a note never warns or ends anything).
  */
 
 export const CLIENT_CONFIG_FIELDS = [
-  "max_warnings",
   "focus_loss_ignore_under_seconds",
   "display_check_interval_seconds",
   "heartbeat_interval_seconds",
-  "integrity_failure_termination_seconds",
   "mouse_sample_hz",
   "max_keystroke_samples",
   "event_batch_max",

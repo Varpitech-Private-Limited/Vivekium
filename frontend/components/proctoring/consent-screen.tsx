@@ -1,8 +1,9 @@
 "use client";
 
-// The rules screen, after the terms and before the system check.
+// What is noted, after the terms and before the system check.
 //
-// THE RULES ARE THE SERVER'S SENTENCES. `GET /proctoring/config` serves
+// THE SENTENCES ARE THE SERVER'S (owner, 2026-12-28: we note if you leave the
+// screen, paste text, or if another voice is heard; answer on one device). `GET /proctoring/config` serves
 // `candidate_rules`, composed from the same configuration that applies them,
 // and this screen renders them verbatim, in order. What is collected and who
 // sees it is the terms the candidate accepted one screen earlier.
@@ -16,9 +17,9 @@ import { Loader2 } from "lucide-react";
 import { LegalCard } from "@/components/legal/legal-card";
 import { Button } from "@/components/ui/button";
 
-export const CONSENT_TITLE = "This assessment is monitored";
+export const CONSENT_TITLE = "What we note during the conversation";
 export const CONSENT_ACTION = "I understand and agree";
-export const CONSENT_LOADING = "Loading the assessment rules";
+export const CONSENT_LOADING = "Loading what is noted";
 export const CONSENT_RETRY = "Try again";
 
 export function ConsentScreen({
@@ -61,7 +62,7 @@ export function ConsentScreen({
         </p>
       ) : (
         <>
-          <p>Please read these rules before you begin.</p>
+          <p>Please read this before you begin.</p>
           <ul>
             {rules.map((rule) => (
               <li key={rule} className="flex gap-3">
@@ -71,7 +72,7 @@ export function ConsentScreen({
               </li>
             ))}
           </ul>
-          <p>Agreeing records the time you agreed. The assessment cannot begin without it.</p>
+          <p>Agreeing records the time you agreed. The conversation cannot begin without it.</p>
         </>
       )}
     </LegalCard>

@@ -149,6 +149,7 @@ def _security() -> list[tuple[str, str, str]]:
     contexts = {
         "security_code_registration": {"code": "482913"},
         "security_code_password": {"code": "482913", "action": "reset"},
+        "security_code_resume": {"code": "482913"},
         "account_exists_notice": {"surface": "candidate"},
     }
     return [

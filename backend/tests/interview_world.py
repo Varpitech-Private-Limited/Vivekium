@@ -218,17 +218,44 @@ class Tab:
             self.view = response.json()
         return response
 
-    def respond(self, answer: str, *, turn_seq: int | None = None, input: str = "typed", **extra):
+    def ready(self):
+        """Press Ready: the question on screen opens and its time starts."""
+        response = self.http.post(
+            f"{BASE}/conversations/{self.world.conversation}/ready",
+            json={"turn_seq": self.view["turn_seq"]},
+        )
+        if response.status_code == 200:
+            self.view = response.json()
+        return response
+
+    def _open(self, seq: int) -> None:
+        """A tab answers as a candidate does: Ready first, on the turn on screen.
+        A refused Ready (an interview already over) leaves the answer to say why."""
+        if self.view and self.view.get("awaiting_ready") and seq == self.view["turn_seq"]:
+            self.ready()
+
+    def respond(
+        self, answer: str, *, turn_seq: int | None = None, input: str = "typed", press_ready: bool = True,
+        **extra,
+    ):
         seq = turn_seq if turn_seq is not None else self.view["turn_seq"]
+        if press_ready:
+            self._open(seq)
         response = self.http.post(
             f"{BASE}/conversations/{self.world.conversation}/respond",
             json={"turn_seq": seq, "answer": answer, "input": input, **extra},
         )
         if response.status_code == 200:
             self.view = response.json()
+            if press_ready and self.view.get("awaiting_ready"):
+                # The next turn opens as the candidate presses Ready, so its words are read.
+                opened = self.ready()
+                if opened.status_code == 200:
+                    return opened
         return response
 
     def draft(self, answer: str):
+        self._open(self.view["turn_seq"])
         return self.http.put(
             f"{BASE}/conversations/{self.world.conversation}/draft",
             json={"turn_seq": self.view["turn_seq"], "answer": answer},

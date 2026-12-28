@@ -158,8 +158,8 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
     ScheduledTask(
         task="pickready.purge_assessment_media",
         why=(
-            "Owner decision D4: a recording is purged at the earlier of its "
-            "stored purge date and its job's closure purge, HEAD-confirmed."
+            "Video is removed (owner, 2026-12-28): every stored recording "
+            "is purged with no retention wait, HEAD-confirmed and audited."
         ),
     ),
     ScheduledTask(
