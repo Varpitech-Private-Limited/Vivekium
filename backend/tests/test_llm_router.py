@@ -229,11 +229,11 @@ async def test_the_key_is_chosen_by_the_model_and_never_substituted(
     )
     assert calls[0]["key"] == "fp-luna"
 
-    # `report_synthesis` routes to Terra, whose key is not. It must refuse
+    # `dimension_evaluation` routes to Terra, whose key is not. It must refuse
     # rather than reach for the credential that happens to be there.
     with pytest.raises(LLMUnavailableError) as excinfo:
         await llm_router.invoke_llm(
-            "report_synthesis", [{"role": "user", "content": "hi"}]
+            "dimension_evaluation", [{"role": "user", "content": "hi"}]
         )
     assert llm_providers.ENV_VAR_FOR_MODEL[llm_providers.MODEL_TERRA] in str(
         excinfo.value
@@ -626,7 +626,7 @@ def test_a_bare_string_from_the_call_layer_is_accepted() -> None:
 async def test_stats_separate_the_model_from_the_credential(monkeypatch) -> None:
     _stub_calls(monkeypatch, ["ok"])
     await llm_router.invoke_llm("extraction", [{"role": "user", "content": "a"}])
-    await llm_router.invoke_llm("report_synthesis", [{"role": "user", "content": "b"}])
+    await llm_router.invoke_llm("dimension_evaluation", [{"role": "user", "content": "b"}])
 
     models = llm_router.model_stats()
     assert models[llm_providers.MODEL_LUNA]["successes"] == 1

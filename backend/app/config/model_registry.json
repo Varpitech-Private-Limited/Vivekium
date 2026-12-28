@@ -66,7 +66,7 @@
     "leadership_draft": {"tier": "terra", "reasoning_effort": "medium", "max_completion_tokens": 3072, "interactive": false},
     "yukti_matching": {"tier": "terra", "reasoning_effort": "medium", "max_completion_tokens": 12288, "interactive": false},
     "conversation_turn": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 2048, "interactive": true},
-    "interview_coverage": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 1024, "interactive": true, "_note": "the smaller model reads each answer of the conversation, Final Build Document cost paragraph, 2026-12-28"},
+    "interview_coverage": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 2048, "interactive": true, "_note": "the smaller model reads each answer of the conversation, Final Build Document cost paragraph, 2026-12-28"},
     "interview_question_writing": {"tier": "sol", "reasoning_effort": "medium", "max_completion_tokens": 4096, "interactive": true, "_note": "the stronger model, Final Build Document cost paragraph, 2026-12-28"},
     "answer_evaluation": {"tier": "terra", "reasoning_effort": "medium", "max_completion_tokens": 4096, "interactive": false},
     "dimension_evaluation": {"tier": "terra", "reasoning_effort": "medium", "max_completion_tokens": 4096, "interactive": false},

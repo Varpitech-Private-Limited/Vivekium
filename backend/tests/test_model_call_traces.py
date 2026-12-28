@@ -68,7 +68,7 @@ def _lines(caplog) -> list[re.Match]:
     ]
 
 
-def _invoke(task="remark_writing", **kwargs):
+def _invoke(task="gap_probe_writing", **kwargs):
     return asyncio.run(
         llm_router.invoke_llm(task, [{"role": "user", "content": SECRET}], **kwargs)
     )
@@ -83,7 +83,7 @@ def test_one_ai_call_line_per_call_with_counts_and_no_content(monkeypatch, caplo
     lines = _lines(caplog)
     assert len(lines) == 1
     line = lines[0]
-    assert line["task"] == "remark_writing"
+    assert line["task"] == "gap_probe_writing"
     assert line["tier"] == "terra"
     assert line["model"] == llm_providers.MODEL_TERRA
     assert line["outcome"] == "ok"
@@ -110,7 +110,7 @@ def test_a_failed_call_is_traced_as_unavailable_with_its_retries(monkeypatch, ca
         _invoke()
     (line,) = _lines(caplog)
     assert line["outcome"] == "unavailable"
-    assert int(line["retries"]) == llm_providers.retry_budget_for("remark_writing") - 1
+    assert int(line["retries"]) == llm_providers.retry_budget_for("gap_probe_writing") - 1
     assert line["tenant"] == "-"
 
 
@@ -152,7 +152,7 @@ def test_a_failing_trace_write_never_fails_the_call(monkeypatch, caplog) -> None
     caplog.set_level(logging.WARNING)
 
     async def go() -> str:
-        text = await llm_router.invoke_llm("remark_writing", [{"role": "user", "content": SECRET}])
+        text = await llm_router.invoke_llm("gap_probe_writing", [{"role": "user", "content": SECRET}])
         await trace.drain()
         return text
 
@@ -173,7 +173,7 @@ def test_a_call_its_caller_cancelled_is_still_traced(monkeypatch) -> None:
 
     async def go() -> None:
         await asyncio.wait_for(
-            llm_router.invoke_llm("remark_writing", [{"role": "user", "content": "x"}]), 0.2
+            llm_router.invoke_llm("gap_probe_writing", [{"role": "user", "content": "x"}]), 0.2
         )
 
     with pytest.raises(asyncio.TimeoutError):
@@ -184,7 +184,7 @@ def test_a_call_its_caller_cancelled_is_still_traced(monkeypatch) -> None:
     assert seen[0].cost_usd == pytest.approx(
         llm_router._worst_case_cost_usd(
             llm_providers.MODEL_TERRA, [{"role": "user", "content": "x"}],
-            llm_providers.max_tokens_for("remark_writing"),
+            llm_providers.max_tokens_for("gap_probe_writing"),
         )
     )
 
@@ -206,13 +206,13 @@ def test_the_trace_write_is_outside_the_callers_deadline(monkeypatch) -> None:
 
     async def go() -> str:
         text = await asyncio.wait_for(
-            llm_router.invoke_llm("remark_writing", [{"role": "user", "content": "x"}]), 2.0
+            llm_router.invoke_llm("gap_probe_writing", [{"role": "user", "content": "x"}]), 2.0
         )
         await trace.drain()
         return text
 
     assert asyncio.run(go()) == "fine"
-    assert written == ["remark_writing"]
+    assert written == ["gap_probe_writing"]
 
 
 def test_prompt_version_and_effort_reach_the_trace(monkeypatch) -> None:
@@ -272,7 +272,7 @@ def test_a_finished_calls_row_is_written_before_the_call_returns(monkeypatch) ->
     written = _slow_writes(monkeypatch, 0.2)
     _vendor(monkeypatch, _ok())
     assert _invoke() == "fine"
-    assert written == ["remark_writing"]
+    assert written == ["gap_probe_writing"]
 
 
 def test_a_worker_task_finishes_its_trace_writes_before_it_returns(monkeypatch) -> None:
@@ -283,10 +283,10 @@ def test_a_worker_task_finishes_its_trace_writes_before_it_returns(monkeypatch) 
     _vendor(monkeypatch, _ok())
 
     async def body() -> str:
-        return await llm_router.invoke_llm("remark_writing", [{"role": "user", "content": "x"}])
+        return await llm_router.invoke_llm("gap_probe_writing", [{"role": "user", "content": "x"}])
 
     assert runtime._run(body()) == "fine"
-    assert written == ["remark_writing"]
+    assert written == ["gap_probe_writing"]
 
 
 def test_a_request_finishes_its_trace_writes_before_its_last_byte(monkeypatch) -> None:
@@ -295,7 +295,7 @@ def test_a_request_finishes_its_trace_writes_before_its_last_byte(monkeypatch) -
 
     async def app(scope, receive, send):
         trace.submit_model_call(trace.ModelCall(
-            task_type="remark_writing", model_id="m", model_tier="terra",
+            task_type="gap_probe_writing", model_id="m", model_tier="terra",
             outcome_class="ok", duration_ms=1,
         ))
         await send({"type": "http.response.start", "status": 200, "headers": []})
@@ -309,10 +309,10 @@ def test_a_request_finishes_its_trace_writes_before_its_last_byte(monkeypatch) -
         return {"type": "http.request"}
 
     asyncio.run(trace.TraceDrainMiddleware(app)({"type": "http"}, receive, send))
-    assert events == ["body after ['remark_writing']"]
+    assert events == ["body after ['gap_probe_writing']"]
 
 
-def _worst(task: str = "remark_writing") -> float:
+def _worst(task: str = "gap_probe_writing") -> float:
     return llm_router._worst_case_cost_usd(
         llm_providers.MODEL_TERRA, [{"role": "user", "content": SECRET}],
         llm_providers.max_tokens_for(task),
