@@ -501,10 +501,11 @@ route("GET", "/api/v2/proctoring/links/:id/report", ({ params }) => {
   const member = staff(state);
   need(state, member, "view_candidate_reports", params.id);
   const application = state.applications.find((item) => item.id === params.id);
-  const runtime = application ? readRuntime(application) : null;
-  if (!application || !runtime?.sessionId || application.assessment.status !== "complete") {
+  // Ready once the assessment is complete. A seeded one kept no session events: nothing was noted.
+  if (!application || application.assessment.status !== "complete") {
     throw refuse(404, "The conversation notes are not ready");
   }
+  const runtime = readRuntime(application);
   const at = runtime.interview?.startedAt ?? new Date().toISOString();
   return {
     candidate: findCandidate(state, application.candidateId)?.profile.name ?? "Candidate",

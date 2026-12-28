@@ -263,6 +263,13 @@ describe("what the person may do on the chosen job", () => {
     expect(items.join(" ")).not.toMatch(/integrity/i);
   });
 
+  it("offers Conversation notes only once the assessment is finished", async () => {
+    granted.caps = new Set(["view_review_screen", "view_candidate_reports"]);
+    render(<CandidateDashboard />);
+    await screen.findByText("Ravi Invited");
+    expect(menuOf("Ravi Invited")).not.toContain("Conversation notes");
+  });
+
   it("shows nothing of a job whose team they have left", async () => {
     api.apiGet.mockImplementation((path: string) =>
       path.endsWith("/access")

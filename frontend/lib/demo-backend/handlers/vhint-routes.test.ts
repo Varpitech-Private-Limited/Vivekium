@@ -46,6 +46,14 @@ beforeEach(() => {
 });
 
 describe("V-HINT demo routes", () => {
+  it("gives the Conversation notes of every complete assessment, and none before", async () => {
+    const done = await call("GET", "/api/v2/proctoring/links/app-nitin-backend/report");
+    expect(done.status).toBe(200);
+    expect(done.body.summary).toBe("Nothing was noted during this conversation.");
+    const invited = await call("GET", "/api/v2/proctoring/links/app-john-backend/report");
+    expect(invited).toEqual({ status: 404, body: { detail: "The conversation notes are not ready" } });
+  });
+
   it("lists every Northwind analysis in words, best first", async () => {
     const data = await call("GET", "/api/v2/vhint/jobs/job-data/analyses");
     expect(data.body[0]).toEqual(

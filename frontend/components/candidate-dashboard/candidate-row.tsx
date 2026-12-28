@@ -382,10 +382,13 @@ export interface MenuItem {
   label: string;
   icon: LucideIcon;
   open: OnRow;
+  /** Offered only for the rows where what it opens exists. */
+  shown?: (row: RankedCandidate) => boolean;
 }
 
 /** Everything else about a candidate, behind one small button. */
-export function RowMenu({ row, items }: { row: RankedCandidate; items: MenuItem[] }) {
+export function RowMenu({ row, items: all }: { row: RankedCandidate; items: MenuItem[] }) {
+  const items = all.filter(({ shown }) => !shown || shown(row));
   if (!items.length) return null;
   return (
     <DropdownMenu>

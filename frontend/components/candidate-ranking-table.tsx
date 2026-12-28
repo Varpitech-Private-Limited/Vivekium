@@ -78,6 +78,11 @@ const COMPARE_MIN = 2;
 
 const NARROW = "(max-width: 767px)";
 
+/** A finished assessment of this application: only then are there Conversation notes to open.
+ *  "completed" is a result that may not be read (closed job or no consent), so it is left out. */
+const NOTES_STATES: ReadonlySet<RankedCandidate["progress_state"]> = new Set(["writing", "waiting_credits", "failed", "finished"]);
+const hasNotes = (row: RankedCandidate) => NOTES_STATES.has(row.progress_state) && !row.earlier_report;
+
 /** A phone: one card per candidate instead of the table. */
 function useIsNarrow(): boolean {
   return React.useSyncExternalStore(
@@ -486,7 +491,7 @@ export function CandidateRankingTable({
       { label: "Messages", icon: Mail, open: onOpenMessages },
       { label: "Background check", icon: ScanSearch, open: onOpenBackgroundCheck },
       { label: "Team review", icon: MessageSquareText, open: canReview ? setTeamReviewRow : undefined },
-      { label: "Conversation notes", icon: NotebookText, open: onOpenConversationNotes },
+      { label: "Conversation notes", icon: NotebookText, open: onOpenConversationNotes, shown: hasNotes },
       { label: "Share", icon: Share2, open: onShare },
     ] as Array<Omit<MenuItem, "open"> & { open?: OnRow }>
   ).flatMap(({ open, ...item }) => (open ? [{ ...item, open }] : []));
