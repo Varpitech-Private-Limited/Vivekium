@@ -9,10 +9,10 @@ import { signIn } from "../session";
 import "./candidate-misc";
 import "./jobs-candidates";
 
-const call = async (method: Method, url: string) => {
+const call = async (method: Method, url: string, body?: unknown) => {
   const path = apiPath(`/api/v1${url}`)!;
   const found = match(method, path)!;
-  return found.handler({ method, path, params: found.params, query: new URL(url, "http://demo.invalid").searchParams, body: undefined, form: null }) as Promise<never>;
+  return found.handler({ method, path, params: found.params, query: new URL(url, "http://demo.invalid").searchParams, body, form: null }) as Promise<never>;
 };
 const rows = async () =>
   ((await call("GET", "/jobs/job-backend/candidates")) as { results: RankedCandidate[] }).results;
@@ -48,6 +48,11 @@ describe("the demo's candidates list", () => {
     const stated = (await rows()).map((row) => row.education).filter(Boolean);
     expect(stated.length).toBeGreaterThan(0);
     for (const text of stated) expect(text).not.toMatch(/\[object |undefined/);
+  });
+
+  it("drafts no assessment reminder: the type is retired, as on the server", async () => {
+    const [row] = await rows();
+    await expect(call("POST", "/emails/draft", { email_type: "assessment_reminder", link_ids: [row.link_id] })).rejects.toMatchObject({ status: 422 });
   });
 
   it("puts each skill on the list the job has it on", async () => {
