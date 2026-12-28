@@ -1,6 +1,6 @@
 # Final Build release, 2026-12-28
 
-**Status:** measurement. **Register:** W-115 to W-126. **Pull requests:** 229 (`feat/final-build`), 230 (the report in a new tab).
+**Status:** measurement. **Register:** W-115 to W-126, W-129. **Pull requests:** 229 (`feat/final-build`), 230 (the report in a new tab), 233 (the second-voice check dropped).
 
 This records what was released, what was checked on production and how, and what was not checked. Every claim below names its evidence.
 
@@ -47,6 +47,18 @@ This records what was released, what was checked on production and how, and what
 | The report opens in a new tab | `https://demo.vivekium.com/org/candidates?job=job-backend` as the Company Owner: View, then the Open full report link read in the browser | `href="/org/jobs/job-backend/vhint/app-anita-backend"`, `target="_blank"`, `rel="noopener"` |
 | Download at the top right | That report page, element positions read in the browser | Download V-HINT Report (PDF) at the top of the page, right edge within 40 px of the content's right edge, beside Back to the candidate list on the left (which leads to `/org/candidates?job=job-backend`) |
 | Join column | The same Candidates page | High, High, Medium, High, Medium, Low beside the finished analyses; before this release every row showed a dash |
+
+## Follow-up release: the second-voice check dropped (W-129)
+
+| Item | Value |
+|---|---|
+| Release run | [52257411317](https://github.com/Varpitech-Private-Limited/Vivekium/actions/runs/52257411317), every job green; pull request CI run 52254595102 green |
+| Commit | `39aafe65` (PR 233, squashed) |
+| Python image | `sha256:1f13de0f22c9db64f9ac580fa32f03b76f40f57c63f01d2b75b87b3916764196`, equal to `image_digest` from `GET https://app.vivekium.com/api/health` |
+
+| Check | How | Result |
+|---|---|---|
+| New consent text served | The 40 scripts of `https://demo.vivekium.com/portal`, signed in as a demo candidate, searched in the browser | "leave the screen or paste text" and `2026-12-28.3` present; "another voice is heard" and `SECOND_VOICE_HEARD` absent |
 
 ## Not checked
 
