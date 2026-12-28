@@ -159,7 +159,7 @@ def test_a_company_downloads_its_own_paid_invoice(caller: Caller, world: World) 
     assert 'filename="RP-2026-000901.pdf"' in response.headers["content-disposition"]
     text = _pdf_text(response.content)
     assert "TAX INVOICE" in text and "RP-2026-000901" in text and "Name: Alpha Billing Co" in text
-    assert "Vivekium reports:" in text
+    assert "Vivekium credits:" in text
 
 
 def test_another_companys_invoice_and_an_unpaid_one_are_the_same_404(caller: Caller, world: World) -> None:

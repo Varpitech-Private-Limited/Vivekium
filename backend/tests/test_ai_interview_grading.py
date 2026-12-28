@@ -327,6 +327,16 @@ def _numbers(value, path: str = "") -> list[str]:
     return []
 
 
+def _as_v5(old: dict):
+    """A stored 4.0 report as the route reads it (`reading.load`: `earlier.to_v5`)."""
+    from app.schemas.vhint_report_v14 import VHintReport as Report14
+    from app.services.vhint import earlier
+
+    old = {**old, "header": old["header"] | {"title": "", "subtitle": ""}}
+    background = {"status": "", "employers": [], "remark": "", "note": ""}
+    return Report14.model_validate(earlier.to_v5(old, background=background, notes=[]))
+
+
 def test_an_interview_report_validates_renders_and_carries_no_number() -> None:
     payload = fixture.payload()
     block = _transcript()
@@ -338,7 +348,7 @@ def test_an_interview_report_validates_renders_and_carries_no_number() -> None:
     payload["overall"]["conduct_note"] = interview.Conduct({"abusive": 1}).note()
     report = VHintReport.model_validate(payload)
     assert _numbers(report.model_dump()) == []
-    assert pdf.render(report).startswith(b"%PDF")
+    assert pdf.render(_as_v5(report.model_dump())).startswith(b"%PDF")
 
 
 def test_stored_reports_open_unchanged() -> None:
@@ -362,7 +372,8 @@ def test_stored_reports_open_unchanged() -> None:
             for item in items_
         )
         assert report.model_dump(exclude_unset=True) == stored
-        assert pdf.render(report).startswith(b"%PDF")
+        # A stored 4.0 report prints in the Version 14 shape, as the route reads it.
+        assert pdf.render(_as_v5(report.model_dump())).startswith(b"%PDF")
 
 
 async def test_stage_one_hands_every_later_stage_neutralised_interview_answers(monkeypatch) -> None:

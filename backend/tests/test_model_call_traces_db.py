@@ -93,7 +93,7 @@ def test_one_row_per_model_call_with_no_content() -> None:
         with tenant_attribution(tenant), trace.link_attribution(LINK):
             for _ in range(2):
                 await llm_router.invoke_llm(
-                    "remark_writing", [{"role": "user", "content": SECRET}],
+                    "gap_probe_writing", [{"role": "user", "content": SECRET}],
                     prompt_version="remark.v3",
                 )
         await trace.drain()
@@ -102,7 +102,7 @@ def test_one_row_per_model_call_with_no_content() -> None:
     tenant, rows = _run(go())
     assert len(rows) == 2
     row = rows[0]
-    assert row["task_type"] == "remark_writing"
+    assert row["task_type"] == "gap_probe_writing"
     assert row["model_tier"] == "terra"
     assert row["outcome_class"] == "ok"
     assert row["status"] == "success"
@@ -131,7 +131,7 @@ def test_a_failing_trace_write_leaves_the_call_and_the_callers_transaction_alone
                 ))
                 with tenant_attribution(ghost):
                     text = await llm_router.invoke_llm(
-                        "remark_writing", [{"role": "user", "content": SECRET}]
+                        "gap_probe_writing", [{"role": "user", "content": SECRET}]
                     )
                 await trace.persist(session, trace.RequestTrace(
                     agent_type="caller", task_type="after", request_id=marker,

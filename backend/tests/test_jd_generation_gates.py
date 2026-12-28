@@ -58,7 +58,8 @@ def writer(monkeypatch):
         "generated_by_ai": True,
     }
 
-    async def _generate(brief: dict) -> dict:
+    async def _generate(brief: dict, private_texts=()) -> dict:
+        # The job-setup lane passes the private inputs, to keep them out of the JD.
         calls.append(brief)
         return dict(answer)
 

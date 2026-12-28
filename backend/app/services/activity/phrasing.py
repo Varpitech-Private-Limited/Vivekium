@@ -236,7 +236,7 @@ PHRASING: dict[tuple[str, str], Phrase] = {
         plain="Reading what was recorded while the assessment was monitored.",
     ),
     (ev.TASK_SESSION_RECORD, ev.EVIDENCE_GROUNDED): Phrase(
-        plain="Placing each recorded moment under screen, camera, audio or answers, in the order it happened.",
+        plain="Placing each recorded moment under screen, audio or answers, in the order it happened.",
     ),
     (ev.TASK_SESSION_RECORD, ev.RESULTS_RECORDED): Phrase(
         plain="Filing the record of the session against this application.",
