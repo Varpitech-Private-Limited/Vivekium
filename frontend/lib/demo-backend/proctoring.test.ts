@@ -53,7 +53,6 @@ describe("what is noted", () => {
     [{ type: "WINDOW_FOCUS_LOST", durationMs: 2_000 }, true],
     [{ type: "BLOCKED_ACTION_ATTEMPTED", action: "paste" }, true],
     [{ type: "BLOCKED_ACTION_ATTEMPTED", action: "copy" }, false],
-    [{ type: "SECOND_VOICE_HEARD" }, true],
     [{ type: "ABUSIVE_INPUT" }, false],
     [{ type: "FAST_TEXT_ENTRY" }, false],
     [{ type: "CAMERA_PERMISSION_LOST" }, false],
@@ -77,14 +76,12 @@ describe("the notes section", () => {
       { type: "WINDOW_FOCUS_LOST", at: at(4), durationMs: 8_000, note: "repeat" },
       { type: "WINDOW_FOCUS_LOST", at: at(9), durationMs: 31_000 },
       { type: "BLOCKED_ACTION_ATTEMPTED", at: at(20), action: "paste" },
-      { type: "SECOND_VOICE_HEARD", at: at(25) },
       { type: "WHOLE_ANSWER_AT_ONCE", at: at(28) },
       { type: "ABUSIVE_INPUT", at: at(30) },
     ];
     const section = proctoringSection(events);
     expect(section.checks.map((check) => [check.label, check.status])).toEqual([
       ["Screen and browser", "Left the conversation screen twice, for forty-seven seconds in total. Tried to paste text into an answer once."],
-      ["Sound", "Another voice was heard once."],
       ["Answer patterns", "A whole answer appeared at once."],
       ["Monitoring", "Complete for the whole session."],
     ]);
@@ -93,7 +90,6 @@ describe("the notes section", () => {
       "Left the conversation window. eight seconds. Noted",
       "Left the conversation window. thirty-one seconds. Noted",
       "Tried to paste text. Momentary. Noted",
-      "Another voice was heard. Momentary. Noted",
       "A whole answer appeared at once. Momentary. Noted",
     ]);
     expect(section.review_note).toBe(CLOSING);

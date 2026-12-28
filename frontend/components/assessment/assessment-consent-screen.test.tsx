@@ -27,14 +27,14 @@ const TEXT =
   "Please keep 90 minutes free. Many conversations can end earlier.\n" +
   "\n" +
   "You may speak or type. If you speak, your voice is changed into text and then deleted automatically.\n" +
-  "Please answer in your own words, on one device, and stay on this screen. We note if you leave the screen, paste text, or if another voice is heard.";
+  "Please answer in your own words, on one device, and stay on this screen. We note if you leave the screen or paste text.";
 
 function terms(overrides: Partial<AssessmentConsentTerms> = {}): AssessmentConsentTerms {
   return {
     text: TEXT,
     statements: [],
     checkbox_label: LABEL,
-    consent_version: "2026-12-28.2",
+    consent_version: "2026-12-28.3",
     privacy_policy_version: "2026-12-28",
     terms_version: "2026-12-28.2",
     ...overrides,
@@ -64,10 +64,10 @@ describe("start screen", () => {
     expect(screen.getByText(CONSENT_TITLE)).toBeTruthy();
     const box = screen.getByTestId("consent-terms");
     expect(box.textContent).toContain("Please keep 90 minutes free.");
-    expect(box.textContent).toContain("another voice is heard");
+    expect(box.textContent).toContain("We note if you leave the screen or paste text.");
     expect(screen.getAllByRole("checkbox")).toHaveLength(1);
     expect(screen.getByText(LABEL)).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/video|camera|60 minutes/i);
+    expect(document.body.textContent).not.toMatch(/video|camera|60 minutes|another voice/i);
   });
 
   it("starts only once the box is ticked", () => {

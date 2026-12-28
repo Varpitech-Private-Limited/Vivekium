@@ -25,7 +25,7 @@ describe("the candidate's screens", () => {
     render(
       <>
         <ConsentScreen
-          rules={["We note if you leave the screen, paste text, or if another voice is heard.", "Please answer on one device."]}
+          rules={["We note if you leave the screen or paste text.", "Please answer on one device."]}
           error={null}
           onAgree={() => undefined}
           onRetry={() => undefined}

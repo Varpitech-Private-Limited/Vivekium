@@ -317,12 +317,10 @@ interface Facts {
 const REVIEW_NOTE = "Something the monitoring recorded needs a person to look at it. It changes no grade in this analysis and does not decide anything about the candidate.";
 
 function proctoring(flagged: Dossier["flagged"]): VHintReport["proctoring"] {
-  const seen = (about: RegExp) => Boolean(flagged?.events.some((event) => about.test(event.label)));
   return {
     status: flagged ? "Flagged for review" : "No flags observed",
     summary: flagged?.summary ?? "The candidate completed the session. It was monitored from start to finish, and nothing was recorded that needs a second look.",
     checks: [
-      { label: "Sound", status: seen(/voice/i) ? "A second voice was recorded" : "Nothing unusual recorded" },
       { label: "Tab or window changes", status: "None recorded" },
       { label: "Session interruptions", status: "None recorded" },
       { label: "Integrity flag", status: flagged ? "Raised for review" : "None raised" },
