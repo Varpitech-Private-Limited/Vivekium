@@ -266,7 +266,8 @@ function rowOf(s: DemoState, job: Job, app: Application) {
     decision_options: finished ? decisionOptions(status) : [],
     expected_pay: profile?.preferences.expectedSalary || null,
     notice_period: profile?.preferences.noticePeriod || null,
-    education: profile?.education.length ? String(profile.education[0]) : null,
+    // Course, institute and year, as the server's profile facts read a row.
+    education: profile?.education[0] ? [profile.education[0].degree, profile.education[0].school, profile.education[0].to].filter(Boolean).join(", ") : null,
     ai_match_status: match ? "scored" : "pending",
     ai_match_label: match ? WORD[match.grade] : null,
     ai_match_status_word: match ? null : "Not checked yet",

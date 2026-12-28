@@ -44,6 +44,12 @@ describe("the demo's candidates list", () => {
     expect(order).toEqual([...order].sort());
   });
 
+  it("states education as words, never a raw object", async () => {
+    const stated = (await rows()).map((row) => row.education).filter(Boolean);
+    expect(stated.length).toBeGreaterThan(0);
+    for (const text of stated) expect(text).not.toMatch(/\[object |undefined/);
+  });
+
   it("puts each skill on the list the job has it on", async () => {
     const tags = (await rows()).flatMap((row) => row.evidence_tags);
     expect(tags.some((tag) => tag.skill_group === "must_have")).toBe(true);
