@@ -88,7 +88,7 @@ At the limit (or any end before the coverage was complete), whatever is still No
 
 ### 4.4 Extra time
 
-The employer allows extra time before the start (`PUT /api/v2/pipeline/applications/{link_id}/assessment/extra-time`, `{extra_minutes: 0..180}`, capability `send_outreach`; refused once started). Only the minutes are kept; the report says "Extra time given". The clock and the part limits scale with it.
+The employer allows extra time before the start (`PUT /api/v2/pipeline/applications/{link_id}/assessment/extra-time`, `{extra_minutes: 0..180}`, capability `send_outreach`; refused once started). Only the minutes are kept; the report says "Extra time given". The Candidate evidence panel offers it only for an invited candidate who has not started. The clock and the part limits scale with it.
 
 ### 4.5 Guardrails (unchanged)
 

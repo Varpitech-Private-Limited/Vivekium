@@ -88,7 +88,8 @@ report: [V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 3.
 `job_assessment_retention.require_readable` after the tenant check and before
 loading, so a closed job answers 410 exactly as the V-HINT Analysis does. The
 candidate menu item "Conversation notes" opens them
-(`frontend/components/proctoring/conversation-notes-sheet.tsx`).
+(`frontend/components/candidate-dashboard/conversation-notes.tsx`), and is
+offered only once that application's assessment is finished.
 
 **Why there is no report is stated, not implied (2026-11-01).**
 The proctoring state (`{state, message}`, words only) is

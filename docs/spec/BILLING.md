@@ -43,8 +43,8 @@ Every balance is shown in credits. One report was one credit, so balances conver
 
 ## The corner and the job hint
 
-- `GET /billing/credit-chip` feeds the top right of every company page: "84 credits | 62 days left | Buy plans". The days are to the nearest expiry; clicking them lists every expiry date. The corner refreshes every minute, on focus and after a purchase (`components/billing/credit-chip.tsx`).
-- `GET /billing/credit-hint?level=` feeds the job creation page: the credits for one report at the chosen level and how many reports the balance allows (`components/billing/job-credit-hint.tsx`).
+- `GET /billing/credit-chip` feeds the top right of every company page: "84 credits | 62 days left | Buy plans". The days are to the nearest expiry; clicking them lists every expiry date. The corner refreshes every minute, on focus and after a purchase (`components/billing/credit-chip.tsx`). It is shown, and asked for, only for a role that holds `view_billing`.
+- `GET /billing/credit-hint?level=` feeds the job creation page: the credits for one report at the chosen level and how many reports the balance allows (`components/billing/job-credit-hint.tsx`); asked for only by a role that holds `view_billing`.
 - Uploads are free: the billing page shows the candidates added this month with "Fair use applies". There is no limit.
 
 ## Find the right plan
