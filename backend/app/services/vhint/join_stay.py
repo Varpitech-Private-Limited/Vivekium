@@ -677,38 +677,6 @@ TRANSCRIPT_LABEL = "Join and Stay"
 PRIVATE_NOTE = "The exact words of private answers are not shown."
 
 
-def transcript_section(
-    answers: Mapping[str, Any] | None, horizon_years: int | None = None
-) -> dict[str, Any] | None:
-    """The report's Join and Stay questions and answers (J1, J2 ...): the last
-    section of the questions and answers, exact words except private answers,
-    which show only their topic. None when no question was reached."""
-    items = [
-        {
-            "number": item["number"], "reference": f"J{item['number']}",
-            "kind": TRANSCRIPT_LABEL, "case_title": None, "situation": None,
-            "question": item["question"], "code": None, "answer": item["answer"],
-            "answer_code": None, "result": None, "correct_answer": None, "explanation": None,
-        }
-        for item in employer_items(answers, horizon_years)
-    ]
-    return {"key": TRANSCRIPT_KEY, "label": TRANSCRIPT_LABEL, "items": items} if items else None
-
-
-def with_transcript(
-    transcript: Mapping[str, Any], answers: Mapping[str, Any] | None,
-    horizon_years: int | None = None,
-) -> dict[str, Any]:
-    """The report's questions and answers with the Join and Stay section last."""
-    section = transcript_section(answers, horizon_years)
-    if section is None:
-        return dict(transcript)
-    return {
-        "note": f"{transcript['note']} {PRIVATE_NOTE}".strip(),
-        "sections": [*transcript["sections"], section],
-    }
-
-
 # ── Grading (code; build document sections 6 and 7) ──────────────────────────
 
 #: A choice -> the driver the role offer states it against.
