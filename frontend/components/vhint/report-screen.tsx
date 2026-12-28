@@ -145,13 +145,14 @@ const isReport = (value: VHintReportOut): boolean => Boolean((value as Partial<V
 export function VHintReportScreen({
   linkId,
   can,
+  back,
   children,
 }: {
   linkId: string;
   /** What the reader may do on this job. */
   can: (capability: string) => boolean;
-  /** Opened in the candidate table's dialog. The report reads the same there. */
-  inDialog?: boolean;
+  /** The way back, at the left of the top row; the PDF download is at its right. */
+  back?: React.ReactNode;
   /** Shown after the decision, such as the job's approvals. */
   children?: React.ReactNode;
 }) {
@@ -187,13 +188,13 @@ export function VHintReportScreen({
 
   return (
     <div className="space-y-6">
+      {/* Download at the top right of the report (owner, 2026-12-28). */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="text-body">{back}</div>
+        {report && isReport(report) ? <DownloadReport linkId={linkId} state={access} can={can} /> : null}
+      </div>
       {report && isReport(report) ? (
-        <>
-          <div className="flex justify-end">
-            <DownloadReport linkId={linkId} state={access} can={can} />
-          </div>
-          <VHintReportView report={report} />
-        </>
+        <VHintReportView report={report} />
       ) : failure?.state?.state === "being_written" ? (
         <WritingProgress url={url} first={failure.state} onDone={reload} />
       ) : failure?.kind === "waiting" ? (

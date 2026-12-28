@@ -35,7 +35,6 @@ import {
   type CandidateFilters,
 } from "@/components/candidate-ranking-table";
 import { MATCHING_BAND_ORDER } from "@/components/rating-label";
-import { PPIReportModal } from "@/components/ppi-report-modal";
 import { AssessmentTranscriptModal } from "@/components/assessment-transcript";
 import { ShareDialog } from "@/components/access/share-dialog";
 import { AiMatchingPanel } from "@/components/ai-matching";
@@ -166,7 +165,6 @@ export function CandidateDashboard() {
   const [adding, setAdding] = React.useState(false);
   const [reloadKey, setReloadKey] = React.useState(0);
   const reload = React.useCallback(() => setReloadKey((key) => key + 1), []);
-  const [reportRow, setReportRow] = React.useState<RankedCandidate | null>(null);
   const [transcriptRow, setTranscriptRow] = React.useState<RankedCandidate | null>(null);
   const [evidenceRow, setEvidenceRow] = React.useState<PanelRow | null>(null);
   const [notesRow, setNotesRow] = React.useState<RankedCandidate | null>(null);
@@ -253,7 +251,7 @@ export function CandidateDashboard() {
               jobId={job.id}
               reloadKey={reloadKey}
               filters={filters}
-              onOpenReport={canReadReports ? setReportRow : undefined}
+              canOpenReport={canReadReports}
               onOpenTranscript={can(CAP.viewDetailedAnalysis) ? setTranscriptRow : undefined}
               onOpenEvidence={canReadReports ? (row) => setEvidenceRow(panelRow(row)) : undefined}
               onOpenConversationNotes={canReadReports ? setNotesRow : undefined}
@@ -290,14 +288,6 @@ export function CandidateDashboard() {
           onClose={() => setShareRow(null)}
         />
       ) : null}
-      <PPIReportModal
-        open={reportRow !== null}
-        onOpenChange={(open) => !open && setReportRow(null)}
-        linkId={reportRow ? reportRow.report_link_id ?? reportRow.link_id : null}
-        candidateName={reportRow?.full_name ?? ""}
-        jobTitle={job?.title}
-        can={can}
-      />
       <FollowUpSheet followUp={followUp} can={can} onClose={() => setFollowUp(null)} />
       <AssessmentTranscriptModal
         open={transcriptRow !== null}

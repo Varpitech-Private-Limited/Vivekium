@@ -75,7 +75,9 @@ describe("the candidate list", () => {
     expect((await screen.findByText(writing)).getAttribute("role")).toBe("status");
     expect(container.querySelectorAll(".vk-ai-mark")).toHaveLength(1);
     expect(screen.getByText("Could not be written.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Asha" }).getAttribute("href")).toBe("/org/jobs/j/vhint/l1");
+    const asha = screen.getByRole("link", { name: /The report of Asha, opens in a new tab/ });
+    expect(asha.getAttribute("href")).toBe("/org/jobs/j/vhint/l1");
+    expect(asha.getAttribute("target")).toBe("_blank");
   });
 });
 
