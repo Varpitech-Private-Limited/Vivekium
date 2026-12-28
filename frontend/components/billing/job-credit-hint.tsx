@@ -3,6 +3,8 @@
 import * as React from "react";
 
 import { apiGet } from "@/lib/api";
+import { CAP } from "@/lib/permissions";
+import { usePermissions } from "@/lib/use-permissions";
 import type { CreditHint } from "@/lib/types";
 
 /**
@@ -13,9 +15,10 @@ import type { CreditHint } from "@/lib/types";
  */
 export function JobCreditHint({ level }: { level: string }) {
   const [hint, setHint] = React.useState<CreditHint | null>(null);
+  const allowed = usePermissions().can(CAP.viewBilling);
 
   React.useEffect(() => {
-    if (!level) {
+    if (!level || !allowed) {
       setHint(null);
       return;
     }
@@ -30,9 +33,9 @@ export function JobCreditHint({ level }: { level: string }) {
     return () => {
       active = false;
     };
-  }, [level]);
+  }, [level, allowed]);
 
-  if (!hint) return null;
+  if (!allowed || !hint) return null;
   const unit = hint.credits_per_report === 1 ? "credit" : "credits";
   const reports = hint.reports_allowed === 1 ? "1 report" : `${hint.reports_allowed} reports`;
   return (

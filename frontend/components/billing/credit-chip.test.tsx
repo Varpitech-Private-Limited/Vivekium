@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ apiGet: vi.fn() }));
 vi.mock("@/lib/api", () => api);
+const billing = vi.hoisted(() => ({ allowed: true }));
+vi.mock("@/lib/use-permissions", () => ({ usePermissions: () => ({ can: () => billing.allowed }) }));
 
 import { CreditChip } from "./credit-chip";
 import { JobCreditHint } from "./job-credit-hint";
@@ -14,6 +16,7 @@ import { JobCreditHint } from "./job-credit-hint";
 afterEach(() => {
   cleanup();
   api.apiGet.mockReset();
+  billing.allowed = true;
 });
 
 describe("credit chip", () => {
@@ -32,8 +35,15 @@ describe("credit chip", () => {
     expect(screen.getByRole("link", { name: "Buy plans" }).getAttribute("href")).toBe("/org/billing#billing-plans");
   });
 
-  it("shows nothing to someone who may not read billing", async () => {
-    api.apiGet.mockRejectedValue(new Error("403"));
+  it("asks nothing of someone who may not read billing", () => {
+    billing.allowed = false;
+    render(<CreditChip />);
+    expect(api.apiGet).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("credit-chip")).toBeNull();
+  });
+
+  it("shows nothing when the read fails", async () => {
+    api.apiGet.mockRejectedValue(new Error("503"));
     render(<CreditChip />);
     await waitFor(() => expect(api.apiGet).toHaveBeenCalled());
     expect(screen.queryByTestId("credit-chip")).toBeNull();
@@ -59,6 +69,12 @@ describe("job credit hint", () => {
 
   it("asks nothing before a level is chosen", () => {
     render(<JobCreditHint level="" />);
+    expect(api.apiGet).not.toHaveBeenCalled();
+  });
+
+  it("asks nothing of someone who may not read billing", () => {
+    billing.allowed = false;
+    render(<JobCreditHint level="Managerial" />);
     expect(api.apiGet).not.toHaveBeenCalled();
   });
 });

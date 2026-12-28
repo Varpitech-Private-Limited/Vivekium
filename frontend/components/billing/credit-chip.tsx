@@ -4,7 +4,9 @@ import * as React from "react";
 import Link from "next/link";
 
 import { apiGet } from "@/lib/api";
+import { CAP } from "@/lib/permissions";
 import { billingOverview } from "@/lib/shell-events";
+import { usePermissions } from "@/lib/use-permissions";
 import type { CreditChip as CreditChipData } from "@/lib/types";
 import {
   DropdownMenu,
@@ -31,6 +33,8 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
  */
 export function CreditChip() {
   const [data, setData] = React.useState<CreditChipData | null>(null);
+  // Asked only of those who may read billing: anyone else would get a refusal.
+  const allowed = usePermissions().can(CAP.viewBilling);
 
   const load = React.useCallback(async () => {
     try {
@@ -42,6 +46,7 @@ export function CreditChip() {
   }, []);
 
   React.useEffect(() => {
+    if (!allowed) return;
     void load();
     const timer = window.setInterval(() => void load(), CREDIT_CHIP_REFRESH_MS);
     const onFocus = () => void load();
@@ -52,9 +57,9 @@ export function CreditChip() {
       window.removeEventListener("focus", onFocus);
       stop();
     };
-  }, [load]);
+  }, [allowed, load]);
 
-  if (!data) return null;
+  if (!allowed || !data) return null;
   const balance = data.unlimited ? "Unlimited credits" : `${data.balance_credits} credits`;
   return (
     <div
