@@ -559,7 +559,7 @@ export function CompanyRegisterFlow() {
       <AuthShell
         className="max-w-4xl"
         title="Choose your plan"
-        description={`A paid plan activates ${state.company_name ?? "your company"}. You buy a fixed number of reports.`}
+        description={`A paid plan activates ${state.company_name ?? "your company"}. You buy a fixed number of credits.`}
         footer={footer}
       >
         {plans ? (
@@ -573,7 +573,7 @@ export function CompanyRegisterFlow() {
                 >
                   <h2 className="text-lg font-semibold">{plan.name}</h2>
                   <p className="mt-2 text-2xl font-semibold tabular-nums">{formatInr(plan.price_inr)}</p>
-                  <p className="mt-2 text-sm">{plan.reports.toLocaleString("en-IN")} reports</p>
+                  <p className="mt-2 text-sm">{plan.credits.toLocaleString("en-IN")} credits</p>
                   <p className="mt-3 text-sm">GST: {formatInr(plan.gst_inr)}. Due today: {formatInr(plan.total_inr)}.</p>
                   <p className="mt-2 text-sm">{plan.one_time ? `${FIRST_TIME_PURCHASE}. ` : ""}{planValidity(plan)}</p>
                   <Button className="mt-5 w-full" disabled={busy || paymentPending} onClick={() => buy(plan)}>

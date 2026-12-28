@@ -41,8 +41,8 @@ const overview = (reports: number) => ({
   razorpay_key_id: null, recent_ledger: [], transactions: [],
 });
 const PLAN = {
-  id: "starter", name: "Starter", reports: 48, price_inr: 24000, gst_inr: 4320, total_inr: 28320,
-  one_time: false, popular: false, validity_months: 3, validity_days: null, available: true,
+  id: "starter", name: "Starter", credits: 48, price_inr: 24000, gst_inr: 4320, total_inr: 28320,
+  one_time: false, popular: false, validity_months: 3, available: true,
 };
 
 let balance: number;
@@ -67,14 +67,14 @@ afterEach(() => {
 describe("the low balance alert", () => {
   it("reads the balance for itself on every other page", async () => {
     render(<OrgLayout><p>Jobs</p></OrgLayout>);
-    expect(await screen.findByText("Reports used up")).toBeTruthy();
+    expect(await screen.findByText("Credits used up")).toBeTruthy();
     expect(overviewReads()).toBe(1);
   });
 
   it("shares the Billing page's read, and clears when that page's purchase lands", async () => {
     nav.path = "/org/billing";
     const view = render(<OrgLayout><BillingPage /></OrgLayout>);
-    expect(await screen.findByText("Reports used up")).toBeTruthy();
+    expect(await screen.findByText("Credits used up")).toBeTruthy();
     expect(overviewReads()).toBe(1);
     fireEvent.click(screen.getByRole("button", { name: "Acknowledge" }));
 
@@ -84,7 +84,7 @@ describe("the low balance alert", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Buy Starter" }));
     await waitFor(() => expect(screen.queryByText("You have no reports left.")).toBeNull());
-    expect(screen.queryByText("Reports used up")).toBeNull();
+    expect(screen.queryByText("Credits used up")).toBeNull();
 
     // Moving on asks nothing: the answer is already here.
     const reads = overviewReads();
@@ -106,6 +106,6 @@ describe("the low balance alert", () => {
     http.apiGet.mockImplementation(usual);
     nav.path = "/org/jobs";
     view.rerender(<OrgLayout><p>Jobs</p></OrgLayout>);
-    expect(await screen.findByText("Reports used up")).toBeTruthy();
+    expect(await screen.findByText("Credits used up")).toBeTruthy();
   });
 });

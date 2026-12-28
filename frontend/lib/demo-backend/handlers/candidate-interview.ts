@@ -25,7 +25,6 @@ import {
 } from "@/lib/demo-sim/interview";
 import { getState, update } from "@/lib/demo-sim/store";
 import type { Application, DemoState } from "@/lib/demo-sim/types";
-import { needReportToStart } from "@/lib/demo-sim/workspace";
 import type { AnswerBehaviour } from "@/lib/assessment/contracts";
 import type { WarningOut } from "@/lib/proctoring/api";
 import { projectsHold, projectsOf } from "../project-reading";
@@ -306,7 +305,6 @@ route("POST", `${LINKS}/start`, ({ params }) =>
     const refused = startRefusal(setupOf(draft, application.jobId));
     if (refused) throw refuse(409, refused);
     if (!runtime.sessionId) throw refuse(409, SAID.noCheck);
-    needReportToStart(draft, findJob(draft, application.jobId), application.id);
     const started = runtime.interview as InterviewRun;
     started.startedAt = now();
     // Extra time the employer allowed before the start lengthens the one clock.

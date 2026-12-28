@@ -646,6 +646,9 @@ def test_a_failed_run_orders_nothing_by_itself(world: World, monkeypatch) -> Non
 
     monkeypatch.setattr(generation, "generate", fails)
     graded(world, days_ago=0, mode="paper")
+    # The writer reserves the report's credits before its model call; a
+    # demonstration tenant is never refused, so the run reaches the failure.
+    sql("UPDATE tenants SET is_demo = true WHERE id = :t", t=world.tenant)
     schedule.clear_recorded()
     for attempt in (1, 2):
         ctx = TaskContext(run_id="", name=gate.TASK, attempt=attempt, max_attempts=2)

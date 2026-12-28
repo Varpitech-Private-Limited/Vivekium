@@ -97,7 +97,7 @@ describe("company hiring routes", () => {
     expect(invited.body).toMatchObject({ invited: 1 });
   });
 
-  it("sends the assessment email with no reports left, and creates no job at zero", async () => {
+  it("sends the assessment email with no credits left, and creates no job at zero", async () => {
     as("p-owner");
     const leave = (reports: number) =>
       update((draft) => {
@@ -109,7 +109,7 @@ describe("company hiring routes", () => {
     const sent = await call("POST", "/pipeline/jobs/job-backend/select-candidates", { link_ids: ["app-sam-backend"] });
     expect(sent.status).toBe(200);
     for (const path of ["/jobs", "/jobs/generate-jd"]) {
-      expect(await call("POST", path, { title: "Support Engineer", grade: "Junior" })).toMatchObject({ status: 402, body: { detail: expect.stringContaining("reports are used up") } });
+      expect(await call("POST", path, { title: "Support Engineer", grade: "Junior" })).toMatchObject({ status: 402, body: { detail: expect.stringContaining("credits are used up") } });
     }
   });
 

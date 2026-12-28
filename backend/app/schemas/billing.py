@@ -21,7 +21,11 @@ from app.services.gst_invoice import GSTIN_PATTERN, STATES
 __all__ = [
     "BillingDetailsIn",
     "BillingDetailsOut",
+    "CreditChipOut",
+    "CreditExpiryOut",
+    "CreditHintOut",
     "CreditLotOut",
+    "JobLevelOut",
     "BillingOverviewOut",
     "CreditLedgerEntryOut",
     "CreditPurchaseCreatedOut",
@@ -39,6 +43,10 @@ class UsageBreakdownOut(BaseModel):
     """This month's consumption, per event type, in both units."""
 
     completed_assessment: int = 0
+    #: V-HINT reports that became ready this month (the one charge).
+    report_ready: int = 0
+    #: Credits returned for reports that failed or never became ready.
+    report_refund: int = 0
     incomplete_assessment: int = 0
     no_show: int = 0
     old_profile_review: int = 0
@@ -113,27 +121,28 @@ class CreditSummaryOut(BaseModel):
     # a client renders a blocking dialog for one and a dismissible banner for
     # another, and an enum would make every consumer re-derive which is which.
     #
-    #: The pool reads zero or worse. Job creation and new assessments are
-    #: BLOCKED, and the client should say so before the user tries rather than
-    #: only after a 402.
+    #: The pool reads zero or worse. Job creation is BLOCKED; assessments
+    #: continue and their reports wait for credits.
     exhausted: bool = False
     #: Below the warning threshold but not yet exhausted. The customer is asked
     #: to acknowledge and top up so service continues without interruption.
     low_balance: bool = False
     #: 0.0 to 1.0 of the granted pool, for the meter beside the warning.
     balance_fraction: float = 0.0
-    #: The fraction at which `low_balance` turns on, so the copy can name the
-    #: threshold without hardcoding the product's number in the client.
-    low_balance_threshold: float = 0.30
     # ── Two-tier absolute warnings (Master Directive Part 5 §4) ─────────────
     #: 0 none, 1 LOW (balance <= 20 credits), 2 CRITICAL (<= 10). Tier 2
     #: renders as a PERSISTENT banner with urgent top-up styling.
     warning_level: int = 0
     warning_1_threshold_credits: int = 20
     warning_2_threshold_credits: int = 10
-    #: Estimate: remaining credits at one credit per completed assessment.
-    estimated_assessments_remaining: int = 0
-    average_credits_per_assessment: float = 1.0
+    #: Finished assessments whose V-HINT report waits for credits.
+    reports_waiting_for_credits: int = 0
+    #: Credits held by reports being prepared, and what can still be spent.
+    reserved_credits: Decimal = Decimal("0")
+    available_credits: Decimal = Decimal("0")
+    #: Candidates added this month. Uploads are free, under fair use: the
+    #: usage is shown and has no limit (final build document, section 11).
+    uploads_this_month: int = 0
     #: Plain-language copy for whichever alert is showing. Resolved server-side
     #: so the API, the on-screen dialog and the 402 refusal cannot describe the
     #: same situation three different ways.
@@ -192,17 +201,53 @@ class PlanOut(BaseModel):
 
     id: str
     name: str
-    reports: int
+    credits: int
     price_inr: int
     gst_inr: int
     total_inr: int
     one_time: bool
     popular: bool
-    #: Months the granted reports stay spendable (C-11 rollover); None for a
-    #: plan sold for a number of days.
-    validity_months: int | None
-    #: Days the granted reports stay spendable: the Trial's 30.
-    validity_days: int | None
+    #: Calendar months the granted credits stay spendable: 1 for the Trial, 3
+    #: for the paid plans.
+    validity_months: int
+
+
+class CreditExpiryOut(BaseModel):
+    """Credits that end on one date."""
+
+    expires_at: datetime
+    credits: Decimal
+
+
+class CreditChipOut(BaseModel):
+    """The top-right corner of every company page: "84 credits | 62 days left
+    | Buy plans". Credits and days are the company's own balance, never a
+    candidate figure."""
+
+    balance_credits: Decimal
+    #: Whole days until the nearest expiry; None when no credit expires.
+    days_left: int | None
+    #: Every date some credits end on, nearest first (shown on click).
+    expiries: list[CreditExpiryOut]
+    reports_waiting_for_credits: int
+    unlimited: bool
+
+
+class JobLevelOut(BaseModel):
+    level: str
+    credits_per_report: int
+
+
+class CreditHintOut(BaseModel):
+    """While a job is created: the credits one report uses at the chosen level
+    and how many reports the balance allows."""
+
+    level: str
+    credits_per_report: int
+    balance_credits: Decimal
+    reports_allowed: int
+    unlimited: bool
+    levels: list[JobLevelOut]
 
 
 class PlanQuoteOut(PlanOut):

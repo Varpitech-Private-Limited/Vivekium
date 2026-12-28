@@ -468,3 +468,55 @@ def test_the_onboarding_cookie_is_not_a_portal_session() -> None:
     with pytest.raises(jwt.PyJWTError):
         decode_token(token, audience=AUDIENCE_ORG)
     assert company_onboarding.read_cookie("not-a-token") is None
+
+
+# ── The Trial is once per company, across accounts (final build document,
+#    section 11; the identity design of 2026-12-28) ──────────────────────────
+
+
+async def _drop_registration(world, email: str) -> None:
+    async with world.factory() as session, session.begin():
+        async with superadmin_scope(session):
+            tenant_ids = (await session.execute(text(
+                "SELECT tenant_id FROM company_registrations WHERE email = :e "
+                "AND tenant_id IS NOT NULL"
+            ), {"e": email})).scalars().all()
+            await session.execute(text("DELETE FROM company_registrations WHERE email = :e"), {"e": email})
+            await session.execute(text("DELETE FROM users WHERE lower(email) = :e"), {"e": email})
+            for tenant_id in tenant_ids:
+                await session.execute(text(purge_tenants_sql("id = :t")), {"t": tenant_id})
+
+
+async def _register_and_buy_trial(world, email: str, company: str) -> httpx.Response:
+    world.email, world.company = email, company
+    await world.verified()
+    return await world.http.post(f"{BASE}/purchase", json={"plan_id": "trial"})
+
+
+async def test_a_second_account_on_the_same_corporate_domain_is_refused_the_trial(world) -> None:
+    from app.services import credit_packs
+
+    first_email = f"founder-{world.marker}@acme{world.marker}.in"
+    try:
+        bought = await _register_and_buy_trial(world, first_email, f"Acme {world.marker}")
+        assert bought.status_code == 200, bought.text
+        refused = await _register_and_buy_trial(
+            world, f"hr-{world.marker}@acme{world.marker}.in", f"Different Co {world.marker}"
+        )
+        assert refused.status_code >= 400, refused.text
+        assert refused.json()["detail"] == credit_packs.TRIAL_ALREADY_BOUGHT
+    finally:
+        await _drop_registration(world, first_email)
+
+
+async def test_two_companies_on_a_free_mail_host_each_get_the_trial(world) -> None:
+    first_email = f"founder-{world.marker}@gmail.com"
+    try:
+        first = await _register_and_buy_trial(world, first_email, f"Banyan {world.marker}")
+        assert first.status_code == 200, first.text
+        second = await _register_and_buy_trial(
+            world, f"owner-{world.marker}@gmail.com", f"Cedar {world.marker}"
+        )
+        assert second.status_code == 200, second.text
+    finally:
+        await _drop_registration(world, first_email)

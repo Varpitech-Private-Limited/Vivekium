@@ -12,17 +12,15 @@ import { apiGet } from "@/lib/api";
 export interface BillingPlan {
   id: string;
   name: string;
-  reports: number;
+  credits: number;
   /** Whole rupees, excluding GST. */
   price_inr: number;
   gst_inr: number;
   total_inr: number;
   one_time: boolean;
   popular: boolean;
-  /** Months unused reports roll over; null for a plan sold for a number of days. */
-  validity_months: number | null;
-  /** Days the reports last: the Trial's 30. */
-  validity_days: number | null;
+  /** Calendar months the credits last: the Trial's 1, the paid plans' 3. */
+  validity_months: number;
 }
 
 export interface PublicPlans {

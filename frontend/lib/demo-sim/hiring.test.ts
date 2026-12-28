@@ -227,6 +227,7 @@ describe("people in the workspace", () => {
     finishAssessment(s, "app-sam-backend", REPORT);
     expect(s.applications.find((item) => item.id === "app-sam-backend")?.assessment.report).toBeTruthy();
     expect(balance(northwind)).toBe(before - 1);
+    // An empty balance never stops an invitation (final build document, section 11).
     Object.assign(northwind, { lots: [], ledger: [] });
     // Sending uses no credits (build document 2026-12-27, section 10).
     expect(() => advance(s, "app-john-frontend")).not.toThrow();

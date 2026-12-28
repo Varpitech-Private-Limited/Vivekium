@@ -34,12 +34,12 @@ export const FAQS = [
     a: "Each candidate is told what the conversation is for and agrees before it begins. Background verification needs the candidate\u2019s consent. So does the same employer keeping the report or the photo.",
   },
   {
-    q: "Which grades does it cover?",
-    a: "Six: Entry Level, Junior, Managerial, Senior, Leadership and CXO. The four parameters stay the same. The conversation and the standard of evidence change with the grade. Our focus is Managerial and above.",
+    q: "Which job levels does it cover?",
+    a: "Five: Entry Level, Junior, Managerial, Leadership and CXO. The four parameters stay the same. The conversation and the standard of evidence change with the level. Our focus is Managerial and above.",
   },
   {
     q: "What does it cost?",
-    a: "You buy a fixed number of reports, from a Trial of 20 reports for \u20b99,999, excluding GST. Every feature is in every plan. An unfinished assessment uses no report. Unused reports in the paid plans roll over for three months.",
+    a: "You buy a fixed number of credits, from a Trial of 20 credits for \u20b99,999. GST is additional, as applicable. Each V-HINT report uses 1, 2 or 4 credits by job level, and only when it is ready. Every feature is in every plan. Unused credits in the paid plans carry forward for three months.",
   },
   {
     q: "How is candidate data protected?",
@@ -47,7 +47,7 @@ export const FAQS = [
   },
   {
     q: "How do I start?",
-    a: "Book a 30-minute demo and bring one role you are filling now. Or start the Trial of 20 reports.",
+    a: "Book a 30-minute demo and bring one role you are filling now. Or start the Trial of 20 credits.",
   },
 ] as const;
 

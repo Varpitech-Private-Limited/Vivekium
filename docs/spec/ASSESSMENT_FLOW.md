@@ -11,7 +11,7 @@
 | Invite | `services/assessment_invitations`, the one writer | the application has a cycle | `send_assessment_invitation`, `pickready.generate_candidate_questions` |
 | Prepare | `services/assessment_conversation/generation.prepare` | every project the candidate gave is read or removed | nothing |
 | Browser, consent, Join and Stay, system check | `.../consent`, `.../join-stay`, `GET /proctoring/config` | desktop Chrome or Edge | nothing |
-| Start | `POST .../links/{link_id}/start` | consent on the current version, the prepared questions, an active proctoring session, the credit check | the live writer for the next position |
+| Start | `POST .../links/{link_id}/start` | consent on the current version, the prepared questions, an active proctoring session (never a credit check: a candidate is never stopped for want of credits) | the live writer for the next position |
 | Interview | `POST .../{conversation_id}/respond` | the clock is running | `pickready.write_interview_question` one position ahead |
 | End | the last main question answered, or the clock ran out | | `run_functional_assessment`, `generate_proctoring_report` |
 | Grade | `functional_assessment.run_assessment` | the interview is complete | `generate_vhint_analysis` |
@@ -19,7 +19,7 @@
 
 Each gate is a server check with a test for both outcomes. A step that fails is repaired by the reconciler; it is never skipped.
 
-**Applying is not being invited.** Only `invite_batch` writes the invitation. A batch asks one credit question for its whole cost, and the start asks again for one report, because an invitation is not a reservation. A closed job or unsaved Skills invite nobody.
+**Applying is not being invited.** Only `invite_batch` writes the invitation. Sending and starting use no credits and ask no credit question ([BILLING.md](BILLING.md)). A closed job or unsaved Skills invite nobody.
 
 ## 2. The interview
 
@@ -73,7 +73,7 @@ After each answer the conversation agent says, for every sub-parameter the quest
 - **One clock of 90 minutes** (`assessment_conversation/clock.py`): the start plus 90 minutes plus any extra time the employer allowed, plus the recorded `generation` pauses and permitted breaks. A `warning` never stops it. The browser sends no time.
 - **A lost connection does not stop the clock.** The screen keeps the draft and sends it when the connection is back. An answer that arrives after the time is over does not count.
 - **The interview ends** when the coverage is complete (gate 2) or the clock runs out.
-- **Credit.** A completed interview spends one report, once (an idempotent ledger key). One that ends without completing spends none.
+- **Credit.** A completed interview spends nothing. Its V-HINT report uses the job level's credits when it is ready, or waits for credits ([BILLING.md](BILLING.md)).
 
 ## 7. Grading
 
@@ -102,7 +102,7 @@ A small scroll box holds the full assessment terms, then one checkbox (`assessme
 Every assessment not yet completed (invited, or started on the paper or the earlier conversation) restarts in this format when the candidate opens it (`restart.reset_if_older`): new consent, a fresh 90 minutes and new questions. A plan written by the fixed-count engine is reset the same way.
 
 - The old unfinished answers are not graded. Rows are kept where constraints allow; the questions, the messages and the proctoring session of an unfinished assessment are removed only where a unique constraint forces it, and the counts are logged.
-- No second credit is used: charging happens once, on completion.
+- No second credit is used: the report is charged once per application, when it is ready.
 - Completed assessments and their reports are never touched. Running the switch twice changes nothing.
 
 ## 10. API

@@ -168,7 +168,7 @@ def test_technical_sales_engineer_band_is_logged_tentative():
     assert r.classification == (STEM if r.stem_score >= 0.50 else NON_STEM)
 
 
-# ── credit cost mapping (Part 5 §2.2, Rule 9) ───────────────────────────────
+# ── the historical rate migration 0096 reads (no live price) ─────────────────
 
 def test_credit_cost_mapping():
     from decimal import Decimal

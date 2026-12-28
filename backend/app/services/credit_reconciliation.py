@@ -1,22 +1,13 @@
 """Nightly credit reconciliation for abandoned assessments (killer-spec §3.2).
 
-A completed assessment charges itself the moment it completes. The other two
-consumption events have no moment: nothing happens when a candidate stops
-replying, and nothing happens when they never open the link at all. Those are
-charged here, by a daily sweep, once the outcome is settled. No reminder is
-sent: one assessment email per candidate per job (build document 2026-12-27,
-section 10).
-
-Two invariants:
-
-- **Charge once.** `assessment_conversations.credit_reconciled_at` is stamped in
-  the same transaction as the ledger entry, and the ledger's idempotency key is
-  derived from the conversation id, so neither a re-run nor a redelivered task
-  can charge twice.
-- **Never charge an open assessment.** A conversation is only settled once the
-  settle window has fully elapsed. Until then it is left alone, because a
-  candidate who finishes on day six must be billed as completed (60), not as
-  incomplete (20).
+Credits are used only when a V-HINT report is ready (final build document,
+section 11), so nothing here charges. This sweep settles the invitation
+lifecycle: once the settle window has elapsed, an assessment that never
+finished is recorded as incomplete or a no-show, once
+(`assessment_conversations.credit_reconciled_at` is the stamp). It never
+settles an open assessment: a candidate who finishes on day six simply
+finishes. No reminder is sent: one assessment email per candidate per job
+(build document 2026-12-27, section 10).
 
 It also REPAIRS a lost invitation email (PLAN-p3 WP1). The invitation email is
 dispatched after the invitation commits (`services/assessment_invitations`),
@@ -39,7 +30,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.billing import EVENT_INCOMPLETE, EVENT_NO_SHOW
 from app.models.email_log import EMAIL_TYPE_ASSESSMENT_INVITATION
-from app.services import credits
 from app.services import hiring_pipeline as pipeline
 from app.workers.dispatch import dispatch_after_commit
 
@@ -102,11 +92,8 @@ _SETTLED_SQL = text(
     SELECT c.id,
            c.tenant_id,
            c.job_candidate_link_id,
-           c.started_at,
-           j.role_classification
+           c.started_at
       FROM assessment_conversations c
-      LEFT JOIN job_candidate_links l ON l.id = c.job_candidate_link_id
-      LEFT JOIN jobs j ON j.id = l.job_id
      WHERE c.credit_reconciled_at IS NULL
        AND c.completed_at IS NULL
        AND c.invitation_sent_at IS NOT NULL
@@ -153,36 +140,6 @@ _UNREPAIRED_INVITATION_SQL = text(
     + _MISSING_INVITATION_WHERE
     + "   AND c.invitation_sent_at < :window_start"
 )
-
-_LINK_CLASSIFICATION_SQL = text(
-    """
-    SELECT j.id AS job_id, j.role_classification
-      FROM job_candidate_links l
-      JOIN jobs j ON j.id = l.job_id
-     WHERE l.id = :lid
-    """
-)
-
-
-async def _job_classification(
-    session: AsyncSession, job_candidate_link_id
-) -> tuple[str | None, str | None]:
-    """(job_id, role_classification) for one link, or (None, None).
-
-    Part 5 Rule 9: the deduction reads the STEM flag from the Job record and
-    nowhere else. A missing row bills at the non-STEM rate downstream, which
-    is the specified NULL fallback, and is logged there.
-    """
-    if job_candidate_link_id is None:
-        return None, None
-    row = (
-        await session.execute(
-            _LINK_CLASSIFICATION_SQL, {"lid": str(job_candidate_link_id)}
-        )
-    ).mappings().first()
-    if row is None:
-        return None, None
-    return str(row["job_id"]), row["role_classification"]
 
 async def _repair_missing_invitations(
     session: AsyncSession,
@@ -239,52 +196,6 @@ async def _repair_missing_invitations(
             unrepaired,
             INVITATION_REPAIR_WINDOW_HOURS,
         )
-
-
-async def charge_completed(
-    session: AsyncSession, *, conversation_id, tenant_id, job_candidate_link_id
-) -> bool:
-    """Deduct one full credit for a finished assessment. Idempotent.
-
-    Called from the request that sets `completed_at` rather than from a sweep,
-    because the customer should see the deduction on the billing page at the
-    same time they see the report.
-    """
-    from app.models.billing import EVENT_COMPLETED
-
-    job_id, role_classification = await _job_classification(
-        session, job_candidate_link_id
-    )
-    charged = await credits.consume(
-        session,
-        tenant_id=tenant_id,
-        event_type=EVENT_COMPLETED,
-        idempotency_key=ledger_key(conversation_id, EVENT_COMPLETED),
-        job_candidate_link_id=job_candidate_link_id,
-        metadata={"conversation_id": str(conversation_id)},
-        role_classification=role_classification,
-    )
-    await session.execute(
-        text(
-            "UPDATE assessment_conversations "
-            "SET credit_reconciled_at = COALESCE(credit_reconciled_at, now()), "
-            "    credit_event = COALESCE(credit_event, :event) "
-            "WHERE id = :cid"
-        ),
-        {"event": EVENT_COMPLETED, "cid": str(conversation_id)},
-    )
-    if job_id is not None:
-        # Master Directive Part 3 Rule 5: the first COMPLETED assessment locks
-        # the classification for good. Support can only compensate with a
-        # credit adjustment after this point, never reclassify.
-        await session.execute(
-            text(
-                "UPDATE jobs SET classification_locked = TRUE "
-                "WHERE id = :jid AND classification_locked = FALSE"
-            ),
-            {"jid": job_id},
-        )
-    return charged
 
 
 async def reconcile(

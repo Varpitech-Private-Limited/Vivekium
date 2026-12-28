@@ -1101,7 +1101,8 @@ def run_functional_assessment(ctx: TaskContext, link_id: str):
     from app.models.assessment import AssessmentConversation
     from app.models.candidate import JobCandidateLink
     from app.models.job import Job
-    from app.services import entitlements, locks
+    from app.services import credits as credits_service
+    from app.services import locks
     from app.services.activity import events as ev
     from app.services.activity.stream import ActivityStream
     from app.services.assessment_pipeline import persistence
@@ -1167,9 +1168,14 @@ def run_functional_assessment(ctx: TaskContext, link_id: str):
                                 link_id, owed,
                             )
                             return
-                if await entitlements.restriction_reason(
-                    session, link.tenant_id, entitlements.ACTION_BILLABLE_AI_WORK
-                ) is not None:
+                # The candidate has finished; the report's credits are
+                # reserved atomically before any model work, or the report
+                # waits for credits and a top-up orders it again (final build
+                # document, section 11). The wait is recorded with its date.
+                if not await credits_service.reserve_report(
+                    session, tenant_id=link.tenant_id, link_id=link.id, job=job
+                ):
+                    await session.commit()
                     logger.warning(
                         "functional_assessment.held_pending_credits link_id=%s tenant_id=%s",
                         link_id, link.tenant_id,
@@ -1208,6 +1214,7 @@ def run_functional_assessment(ctx: TaskContext, link_id: str):
                     # A run that will be retried is not the end of the grading.
                     if ctx.is_final_attempt:
                         activity.fail()
+                        await _release_report_credits(session, link.id)
                     raise
                 # Not assessed writes no report and is graded again by the sweep.
                 if result.status == RUN_NOT_ASSESSED:
@@ -1215,6 +1222,24 @@ def run_functional_assessment(ctx: TaskContext, link_id: str):
                 else:
                     activity.complete()
     _run(_task())
+
+
+async def _release_report_credits(session, link_id) -> None:
+    """A report that failed for good uses no credits: free what it reserved.
+    The failed transaction is rolled back first; the release commits on its
+    own. A release that cannot be written is logged and the original error is
+    what the caller re-raises (an abandoned reservation frees itself after
+    `credits.RESERVATION_ABANDONED_AFTER`)."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.services import credits as credits_service
+
+    try:
+        await session.rollback()
+        await credits_service.release_reservation(session, link_id)
+        await session.commit()
+    except SQLAlchemyError:
+        logger.exception("credits.reservation_release_failed link_id=%s", link_id)
 
 
 @task(
@@ -1243,6 +1268,8 @@ def generate_vhint_analysis(ctx: TaskContext, link_id: str):
     the one a settings change dispatched. A held lease therefore always means
     another run is writing exactly this analysis."""
     from app.models.candidate import JobCandidateLink
+    from app.models.job import Job
+    from app.services import credits as credits_service
     from app.services import evaluation_cycles, locks
     from app.services.activity import events as ev
     from app.services.activity.stream import ActivityStream
@@ -1276,6 +1303,18 @@ def generate_vhint_analysis(ctx: TaskContext, link_id: str):
                     operation_id=f"{key}:{ctx.run_id}",
                     publish=lambda payload: ctx.publish(payload, run_id=key),
                 )
+                # The report's credits are reserved (or renewed, after a failed
+                # run released them) before any model call, under the company's
+                # credit lock; without credits it waits and a grant orders it
+                # again through `release_held_assessments`.
+                job = await session.get(Job, link.job_id)
+                if not await credits_service.reserve_report(
+                    session, tenant_id=link.tenant_id, link_id=link.id, job=job
+                ):
+                    await session.commit()
+                    logger.info("vhint.waiting_for_credits link_id=%s", link_id)
+                    return
+                await session.commit()
                 activity.emit(ev.TASK_STARTED)
                 try:
                     # REL-D12: no transaction is held across the model call.
@@ -1286,6 +1325,7 @@ def generate_vhint_analysis(ctx: TaskContext, link_id: str):
                     # A run that will be retried is not the end of the writing.
                     if ctx.is_final_attempt:
                         activity.fail()
+                        await _release_report_credits(session, link.id)
                     raise
                 activity.complete()
     _run(_task())
@@ -3004,9 +3044,8 @@ def send_credit_warning_email(tenant_id: str, level: int):
     """The Part 5 §4 balance warnings: LOW at 20 credits, CRITICAL at 10.
 
     Enqueued by `credits._sync_warning_flags` exactly once per tier per
-    purchase cycle. The estimate is computed HERE, at send time, so the figure
-    in the email matches the balance the deduction left behind rather than a
-    stale snapshot from whenever the task queued.
+    purchase cycle. The balance is read HERE, at send time, so the figure in
+    the email matches the balance the charge left behind.
     """
     async def _task():
         async with _tenant_worker_session(uuid.UUID(str(tenant_id))) as session:
@@ -3031,9 +3070,6 @@ def send_credit_warning_email(tenant_id: str, level: int):
 
             tid = uuid.UUID(tenant_id)
             balance = await credits_service.balance_subunits(session, tid)
-            average = await credits_service.average_credits_per_assessment(session, tid)
-            estimate = credits_service.estimated_assessments_remaining(balance, average)
-            stem_note = ""
             dispatch_after_commit(
                 session,
                 "pickready.send_email",
@@ -3046,14 +3082,66 @@ def send_credit_warning_email(tenant_id: str, level: int):
                         "balance_credits": str(
                             credits_service.credits_from_subunits(balance)
                         ),
-                        "estimated_assessments": str(estimate),
-                        "stem_note": stem_note,
                         "billing_url": f"{get_settings().frontend_url}/org/billing",
                     },
                 ],
             )
             await session.commit()
             return {"sent": True, "level": level}
+
+    return _run(_task())
+
+
+@task(
+    name="pickready.send_trial_reminders",
+    queue=Queue.MAIL,
+    rls="bypass",
+    rls_reason="finds every company whose Trial ends within seven days",
+)
+def send_trial_reminders():
+    """The Trial reminders, 7 days and 1 day before it ends (final build
+    document, section 11). Scheduled at both moments when a Trial settles;
+    each reminder is sent once (`credit_packs.due_trial_reminders` stamps it
+    before the email is queued, in the same transaction)."""
+    from app.services import credit_packs
+
+    async def _task():
+        async with _worker_session() as session:
+            sent = 0
+            for due in await credit_packs.due_trial_reminders(session):
+                recipient = (
+                    await session.execute(
+                        text(
+                            "SELECT u.email, t.name FROM users u JOIN tenants t ON t.id = u.tenant_id "
+                            "WHERE u.tenant_id = :tid AND u.role = 'client' "
+                            "AND u.status <> 'disabled' AND u.email IS NOT NULL "
+                            "ORDER BY u.created_at LIMIT 1"
+                        ),
+                        {"tid": str(due.tenant_id)},
+                    )
+                ).mappings().first()
+                if recipient is None:
+                    logger.warning(
+                        "billing.trial_reminder_no_recipient tenant=%s", due.tenant_id
+                    )
+                    continue
+                dispatch_after_commit(
+                    session,
+                    "pickready.send_email",
+                    args=[
+                        str(due.tenant_id),
+                        recipient["email"],
+                        "trial_ending",
+                        {
+                            "company_name": recipient["name"],
+                            "end_date": due.ends_at.strftime("%d %B %Y"),
+                            "billing_url": f"{get_settings().frontend_url}/org/billing",
+                        },
+                    ],
+                )
+                sent += 1
+            await session.commit()
+            return {"sent": sent}
 
     return _run(_task())
 
@@ -3197,10 +3285,10 @@ def send_credit_invoice_email(purchase_id: str):
                         # NULL and keeps saying what it said when it was
                         # issued.
                         "validity_sentence": (
-                            "These reports never expire."
+                            "These credits never expire."
                             if credit_packs.validity_phrase(purchase) is None
                             else (
-                                "These reports are valid for "
+                                "These credits are valid for "
                                 f"{credit_packs.validity_phrase(purchase)} "
                                 "from the date of this invoice."
                             )

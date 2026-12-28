@@ -9,8 +9,8 @@ last absence is the one that matters: FIFO is not reconstructible after the
 fact from deltas alone, so it has to be recorded as it happens.
 
 `credit_lots` is the batch; `credit_lot_draws` is the linkage. A grant creates
-one lot, a consumption draws from the oldest valid lot first, and a consumption
-larger than the oldest lot's remainder spans lots and writes one draw row each.
+one lot, a charge draws from the valid lot that ends first, and a charge
+larger than that lot's remainder spans lots and writes one draw row each.
 
 THE OWNER'S RULING, AND WHY IT IS A NULL RATHER THAN A DATE COMPARISON
 ----------------------------------------------------------------------
@@ -94,7 +94,7 @@ class LotView:
     remaining_subunits: int
 
 
-def expiry_for(issued_at: datetime) -> datetime:
+def expiry_for(issued_at: datetime, months: int = CREDIT_VALIDITY_MONTHS) -> datetime:
     """When a lot issued now stops being spendable.
 
     Calendar months rather than 90 days, because the customer-facing promise is
@@ -103,7 +103,7 @@ def expiry_for(issued_at: datetime) -> datetime:
     clamps a 31st to the last day of a shorter month, so this is done in SQL at
     the point of insert; the Python form exists for the tests and the copy.
     """
-    month_index = issued_at.month - 1 + CREDIT_VALIDITY_MONTHS
+    month_index = issued_at.month - 1 + months
     year = issued_at.year + month_index // 12
     month = month_index % 12 + 1
     day = min(issued_at.day, _days_in_month(year, month))
@@ -124,6 +124,7 @@ async def open_lot(
     subunits: int,
     expires: bool = True,
     validity_days: int | None = None,
+    validity_months: int | None = None,
 ) -> uuid.UUID:
     """Create the lot a grant just paid for. Returns its id.
 
@@ -133,9 +134,10 @@ async def open_lot(
     and a backfill that had to reach around this function would be a second
     implementation of "what a lot is".
 
-    `validity_days` replaces the three calendar months with that many days: the
-    Trial's 30. It changes the date only; the expiry is still the `expiry`
-    ledger row `expire_due` appends, never a delete.
+    `validity_months` replaces the three calendar months (the Trial's one).
+    `validity_days` is only for a purchase sold in days before 2026-12-28 and
+    settled after. Either changes the date only; the expiry is still the
+    `expiry` ledger row `expire_due` appends, never a delete.
 
     The expiry is computed by POSTGRES, from the row's own `issued_at`, so a
     worker whose clock has drifted cannot mint a lot that expires at a
@@ -176,7 +178,7 @@ async def open_lot(
             "tid": str(tenant_id),
             "entry": str(ledger_entry_id),
             "expires": expires,
-            "months": CREDIT_VALIDITY_MONTHS,
+            "months": validity_months or CREDIT_VALIDITY_MONTHS,
             "days": validity_days,
             "units": subunits,
             "source": SOURCE_GRANT,
@@ -279,7 +281,7 @@ async def draw_fifo(
     ledger_entry_id: uuid.UUID,
     subunits: int,
 ) -> int:
-    """Draw `subunits` from the oldest valid lots first. Returns what was drawn.
+    """Draw `subunits` from the lots that end first. Returns what was drawn.
 
     Less than asked means the pool did not cover the charge, which is a normal
     and permitted state: the ledger debit has already been written in full by
@@ -288,12 +290,9 @@ async def draw_fifo(
     raised so the caller can record it; raising here would turn "the customer
     is over their limit" into "the assessment failed".
 
-    A never-expiring lot and an expiring one are ordered by `issued_at` alone,
-    with no preference between them. Spending the expiring one first would
-    arguably serve the customer better, but it would also mean the FIFO order
-    depends on a property of the lot rather than on its age, so two customers
-    with identical purchase histories in a different order would be charged
-    against different batches. The order is age, and it is total.
+    The credits that end first are spent first (final build document,
+    section 11): ordered by expiry, a never-expiring lot last, then by age and
+    id, so the order is total and reproducible.
     """
     if subunits <= 0:
         raise ValueError("A draw must be positive")
@@ -309,7 +308,7 @@ async def draw_fifo(
                     WHERE tenant_id = :tid
                       AND remaining_subunits > 0
                       AND (expires_at IS NULL OR expires_at > now())
-                    ORDER BY issued_at, id
+                    ORDER BY expires_at NULLS LAST, issued_at, id
                     LIMIT 1
                     FOR UPDATE
                     """

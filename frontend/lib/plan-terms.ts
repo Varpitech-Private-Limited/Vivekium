@@ -8,12 +8,15 @@ export const FIRST_TIME_PURCHASE = "First Time Purchase";
 
 /** The line under a plan's price. */
 export function planTerm(plan: { one_time: boolean }): string {
-  return plan.one_time ? FIRST_TIME_PURCHASE : "Reports roll over for three months";
+  return plan.one_time ? FIRST_TIME_PURCHASE : "Unused credits carry forward for three months";
 }
 
-/** How long a plan's reports last, from the term the server publishes. */
-export function planValidity(plan: { validity_days: number | null; validity_months: number | null }): string {
-  return plan.validity_days
-    ? `Valid for ${plan.validity_days} days, then expire.`
-    : `Unused reports stay for ${plan.validity_months} months, then expire.`;
+/** How long a plan's credits last, from the term the server publishes. */
+export function planValidity(plan: { one_time: boolean; validity_months: number }): string {
+  if (plan.one_time) {
+    return plan.validity_months === 1
+      ? "Valid for one month from purchase, then expire."
+      : `Valid for ${plan.validity_months} months from purchase, then expire.`;
+  }
+  return `Unused credits carry forward for ${plan.validity_months} months, then expire.`;
 }
