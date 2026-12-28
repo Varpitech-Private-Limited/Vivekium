@@ -19,7 +19,7 @@ import { UNREADABLE, profileFrom, readUpload, type TakenResume } from "../resume
 import { DemoRefusal, file, refuse, reply, route } from "../router";
 import { sharingOf } from "./candidate-assessment";
 import { photoOf } from "./candidate-profile";
-import { WRITING_FAILED } from "./candidate-misc";
+import { CREDITS_WAITING, WRITING_FAILED } from "./candidate-misc";
 import { integrityHold, invitationRefusal, jobsFor, now, onJob, permissionsOn } from "./jobs-shared";
 import { change, fields, me } from "./workspace-shared";
 
@@ -231,7 +231,9 @@ function rowOf(s: DemoState, job: Job, app: Application) {
           ? ["in_progress", "In progress"]
           : withheld
             ? ["completed", read ?? "This job is closed, so its V-HINT Analysis is no longer available."]
-            : failed
+            : app.assessment.unwritten === "credits"
+              ? ["waiting_credits", CREDITS_WAITING]
+              : failed
               ? ["failed", "Report failed"]
               : ["writing", "Report being written"];
   return {

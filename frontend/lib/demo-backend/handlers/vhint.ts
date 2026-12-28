@@ -21,7 +21,7 @@ import type { ReportStateOut as ReportState, VHintReport, VHintReportOut } from 
 import { refuse, reply, route } from "../router";
 import { signedIn } from "../session";
 import { requireSession } from "./auth";
-import { WRITING_FAILED } from "./candidate-misc";
+import { CREDITS_WAITING, WRITING_FAILED } from "./candidate-misc";
 import { readRuntime, sharingOf } from "./candidate-assessment";
 import { conversationNotes } from "../proctoring";
 import { mayOn } from "./jobs-shared";
@@ -564,6 +564,7 @@ function standing(state: DemoState, id: string): ReportState {
   const { assessment } = shared(employerApplication(state, member, id));
   if (assessment.report) return { state: "ready", message: "The V-HINT Analysis is ready.", waiting_for: [] };
   if (assessment.unwritten === "failed") return { state: "failed", message: WRITING_FAILED, waiting_for: [] };
+  if (assessment.unwritten === "credits") return { state: "waiting_for_credits", message: CREDITS_WAITING, waiting_for: [] };
   if (assessment.status === "complete") {
     // As on the server: no writing run has started while the session's record is still to come.
     if (assessment.unwritten === "session") {

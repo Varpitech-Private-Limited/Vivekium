@@ -280,7 +280,7 @@ describe("reports and plans", () => {
     expect(balance(nw())).toBe(51);
   });
 
-  it("never stops an invitation, asks before a new job, and finishes what was started into the negative", () => {
+  it("never stops an invitation, asks before a new job, and holds a finished report for credits until a plan is bought", () => {
     const { lots } = nw();
     const holds = (reports: number) =>
       Object.assign(nw(), { lots: [{ ...lots[0], left: reports }], ledger: [{ id: "led-one", at: lots[0].at, event: "added", delta: reports, note: "Test" }] });
@@ -293,9 +293,12 @@ describe("reports and plans", () => {
     expect(() => needReportsForNewJob(s, NW)).toThrow("Your credits are used up, so new jobs cannot be created.");
 
     finishAssessment(s, "app-john-backend", reportOf("app-jane-backend")!);
-    expect([balance(nw()), lotsLeft()]).toEqual([-1, 0]);
-    // The next plan pays for it first.
+    // The assessment is complete, its report waits, and nothing is charged below zero (section 11).
+    const { assessment } = s.applications.find((item) => item.id === "app-john-backend")!;
+    expect([assessment.status, assessment.report, assessment.unwritten, balance(nw())]).toEqual(["complete", null, "credits", 0]);
+    // The next plan gives the report out and pays for it.
     buyPlan(s, OWNER, "growth");
+    expect([Boolean(assessment.report), assessment.unwritten, balance(nw())]).toEqual([true, undefined, 109]);
     expect(lotsLeft()).toBe(balance(nw()));
   });
 

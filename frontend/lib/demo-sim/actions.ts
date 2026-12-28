@@ -14,7 +14,7 @@ import {
   type Report,
   type Stage,
 } from "./types";
-import { spendReport } from "./workspace";
+import { canPayReport, spendReport } from "./workspace";
 
 const now = () => new Date().toISOString();
 
@@ -152,8 +152,14 @@ export function finishAssessment(draft: DemoState, applicationId: string, report
   if (!application) return;
   application.assessment.status = "complete";
   const job = findJob(draft, application.jobId);
-  application.assessment.report = report;
-  if (charged) spendReport(draft, job);
+  if (charged && !canPayReport(draft, job)) {
+    // The candidate was never stopped; the report waits for credits (build document section 11).
+    application.assessment.heldReport = report;
+    application.assessment.unwritten = "credits";
+  } else {
+    application.assessment.report = report;
+    if (charged) spendReport(draft, job);
+  }
   moveStage(draft, applicationId, "Decision");
 }
 

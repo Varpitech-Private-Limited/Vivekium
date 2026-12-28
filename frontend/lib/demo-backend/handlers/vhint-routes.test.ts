@@ -4,6 +4,7 @@
 // it waits for, the decision rule, and the access panel with its BGV section.
 import { beforeEach, describe, expect, it } from "vitest";
 import { getState, resetDemo, update } from "@/lib/demo-sim/store";
+import { finishAssessment } from "@/lib/demo-sim/actions";
 import { apiPath, DemoRefusal, DemoReply, match, type Method } from "../router";
 import { DOSSIERS } from "../content/reports";
 import { signIn } from "../session";
@@ -46,6 +47,19 @@ beforeEach(() => {
 });
 
 describe("V-HINT demo routes", () => {
+  it("holds a finished report for credits, in the server's words, and never says it failed", async () => {
+    update((draft) => {
+      Object.assign(draft.workspaces.find((item) => item.companyId === "co-northwind")!, { lots: [], ledger: [] });
+      const report = draft.applications.find((item) => item.id === "app-jane-backend")!.assessment.report!;
+      finishAssessment(draft, "app-john-backend", report);
+    });
+    const WAITING = "Assessment completed. Buy a plan to receive the report.";
+    expect((await call("GET", "/api/v2/vhint/links/app-john-backend/state")).body).toMatchObject({ state: "waiting_for_credits", message: WAITING });
+    const rows = (await call("GET", "/api/v1/jobs/job-backend/candidates?page=1")).body.results;
+    const john = rows.find((row: { link_id: string }) => row.link_id === "app-john-backend") ?? (await call("GET", "/api/v1/jobs/job-backend/candidates?page=2")).body.results.find((row: { link_id: string }) => row.link_id === "app-john-backend");
+    expect([john.progress_state, john.progress]).toEqual(["waiting_credits", WAITING]);
+  });
+
   it("gives the Conversation notes of every complete assessment, and none before", async () => {
     const done = await call("GET", "/api/v2/proctoring/links/app-nitin-backend/report");
     expect(done.status).toBe(200);

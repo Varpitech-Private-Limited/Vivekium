@@ -526,7 +526,7 @@ export function workspaceFor(draft: DemoState, companyId: string): Workspace {
 const move = (workspace: Workspace, event: Ledger["event"], delta: number, note: string, at = now(), kind?: Kind) =>
   workspace.ledger.unshift({ id: newId("led"), at, event, delta, note, kind });
 
-/** Reports available. Below zero when assessments already running finished without one: they are charged all the same. */
+/** Reports available. A finished report that finds none waits for credits (`canPayReport`) rather than taking the balance below zero. */
 export const balance = (workspace: Workspace | undefined, at = now()) =>
   (workspace?.ledger ?? []).reduce((sum, row) => sum + row.delta, 0) -
   (workspace?.lots ?? []).filter((lot) => lot.expiresAt <= at).reduce((sum, lot) => sum + lot.left, 0);
@@ -591,12 +591,34 @@ export function buyPlan(draft: DemoState, actorId: string, planId: string): void
     invoice: `DEMO-${String(count + 1).padStart(4, "0")}`,
   });
   move(workspace, "added", plan.reports, `${plan.name} plan`, at);
+  releaseWaitingReports(draft, actor.companyId);
+}
+
+/** Whether the company has a report's worth left for this job's finished assessment. */
+export function canPayReport(draft: DemoState, job: Job | undefined): boolean {
+  if (!job) return true;
+  const workspace = workspaceFor(draft, job.companyId);
+  expireReports(workspace);
+  return balance(workspace) >= 1;
+}
+
+/** After a purchase, the reports that waited for credits are given out, oldest application first, while the credits last. */
+function releaseWaitingReports(draft: DemoState, companyId: string): void {
+  for (const application of draft.applications) {
+    const job = draft.jobs.find((item) => item.id === application.jobId);
+    const { assessment } = application;
+    if (!assessment.heldReport || assessment.unwritten !== "credits" || job?.companyId !== companyId || !canPayReport(draft, job)) continue;
+    assessment.report = assessment.heldReport;
+    delete assessment.heldReport;
+    delete assessment.unwritten;
+    spendReport(draft, job);
+  }
 }
 
 /** The role type of a job; the statement keeps it with each report used. */
 export const kindOf = (job: Job): Kind => (["engineering", "data"].includes(job.family) ? "STEM" : "NON_STEM");
 
-/** A finished assessment uses one report, even into the negative: the work is done. */
+/** A finished assessment's report uses one, once the company has it (`canPayReport`). */
 export function spendReport(draft: DemoState, job: Job | undefined): void {
   if (!job) return;
   const workspace = workspaceFor(draft, job.companyId);

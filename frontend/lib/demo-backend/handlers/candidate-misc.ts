@@ -137,6 +137,8 @@ route("POST", "/auth/password-reset/complete", ({ body }) => {
 
 /** `gate.WRITING_FAILED`: the candidates list and the report page say the same. */
 export const WRITING_FAILED = "The V-HINT Analysis could not be written after several attempts. Locking the job's V-HINT settings, or changing them with a reason, orders it again.";
+/** A finished report that waits for credits (`vhint/reading.CREDITS_WAITING_MESSAGE`), verbatim. Never "Report failed". */
+export const CREDITS_WAITING = "Assessment completed. Buy a plan to receive the report.";
 
 // ── The employment form a previous employer's HR team opens ─────────────────
 
