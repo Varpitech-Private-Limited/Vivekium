@@ -187,6 +187,7 @@ export function CandidateDashboard() {
     candidate_id: row.candidate_id,
     full_name: row.full_name,
     system_id: row.reference_code ?? "",
+    progress_state: row.progress_state,
   });
   const filtered = Boolean(filters.aiMatch || filters.sourceType);
 

@@ -18,7 +18,9 @@
  * layer cannot invent a verdict during an outage.
  */
 
-/** The four facts a panel needs about the row it was opened from. */
+import type { ProgressState } from "@/lib/types";
+
+/** The facts a panel needs about the row it was opened from. */
 export interface PanelRow {
   job_id: string;
   link_id: string;
@@ -26,6 +28,8 @@ export interface PanelRow {
   full_name: string;
   /** COMPANY-JOB-CANDIDATE. A label; it authorises nothing. */
   system_id: string;
+  /** Where the candidate stands: extra time is offered only before an assessment starts. */
+  progress_state: ProgressState;
 }
 
 export interface ProfileDimension {

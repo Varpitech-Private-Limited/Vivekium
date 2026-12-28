@@ -5,7 +5,8 @@
 // The employer allows it before the start, even beyond 90 minutes. Only the
 // minutes are kept; no reason is asked for, and the report says only "Extra
 // time given". Once the conversation has started the server refuses a change,
-// so the control turns read-only. No assessment yet (404): nothing is shown.
+// so the control turns read-only. The evidence panel mounts it only for an
+// invited candidate who has not started; a 404 (no assessment) shows nothing.
 
 import * as React from "react";
 

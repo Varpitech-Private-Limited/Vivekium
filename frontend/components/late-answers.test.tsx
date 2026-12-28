@@ -45,7 +45,7 @@ import ProviderCustomersPage from "@/app/(super-admin)/admin/page";
 import { AssessmentTranscriptModal } from "./assessment-transcript";
 import { BDCustomersPage } from "./bd/customers";
 import { ReachPage } from "./bd/reach-page";
-import { StageSheet } from "./candidate-dashboard/panels";
+import { ReadyPickProfilePanel, StageSheet } from "./candidate-dashboard/panels";
 import { CandidateRankingTable } from "./candidate-ranking-table";
 import { CandidateTeamReviewModal } from "./candidate-team-review-modal";
 import { SupportProviderQueue } from "./support-provider-queue";
@@ -221,6 +221,7 @@ describe("the stage sheet", () => {
     candidate_id: id,
     full_name: id,
     system_id: "",
+    progress_state: "finished" as const,
   });
   const A = person("a");
   const B = person("b");
@@ -437,5 +438,32 @@ describe("the job board", () => {
     expect(screen.getByText("Designer")).toBeTruthy();
     expect(screen.queryByText("Data Analyst")).toBeNull();
     expect(screen.queryByRole("button", { name: "Show more roles" })).toBeNull();
+  });
+});
+
+describe("extra time in the Candidate evidence panel", () => {
+  const row = (progress_state: "not_invited" | "invited" | "in_progress") => ({
+    job_id: "j1", link_id: "l1", candidate_id: "c1", full_name: "A", system_id: "", progress_state,
+  });
+  // The profile stays loading; extra time answers as the server would before the start.
+  const answer = () =>
+    http.apiGet.mockImplementation((path: string) =>
+      path.endsWith("/assessment/extra-time")
+        ? Promise.resolve({ extra_minutes: 0, extra_time_given: false, label: null, editable: true })
+        : new Promise(() => {}),
+    );
+  const asked = () => http.apiGet.mock.calls.some(([path]) => String(path).endsWith("/assessment/extra-time"));
+
+  it.each(["not_invited", "in_progress"] as const)("is not asked for a candidate who is %s", async (state) => {
+    answer();
+    render(<ReadyPickProfilePanel row={row(state)} can={() => true} open onOpenChange={vi.fn()} />);
+    await waitFor(() => expect(http.apiGet).toHaveBeenCalled());
+    expect(asked()).toBe(false);
+  });
+
+  it("is asked once an invitation is sent and the assessment has not started", async () => {
+    answer();
+    render(<ReadyPickProfilePanel row={row("invited")} can={() => true} open onOpenChange={vi.fn()} />);
+    await waitFor(() => expect(asked()).toBe(true));
   });
 });
