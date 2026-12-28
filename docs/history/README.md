@@ -18,6 +18,7 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [AUDITS.md](AUDITS.md) | Audits, reconciliations, security, performance and readiness reports, with what became of each finding |
 | [2026-12-08-ai-vendor-bedrock-withdrawn.md](2026-12-08-ai-vendor-bedrock-withdrawn.md) | The 2026-11-30 decision that Bedrock replaces OpenAI and Voyage, withdrawn on 2026-12-08 by A-32 |
 | [2026-12-09-superseded-and-resolved.md](2026-12-09-superseded-and-resolved.md) | Superseded decisions and resolved questions removed from the current documents on 2026-12-09, with the commit that still holds each text |
+| [2026-12-28-credit-per-completed-assessment.md](2026-12-28-credit-per-completed-assessment.md) | One credit per completed assessment, the STEM price, the credit gates on invitations and starts, and balances in reports, retired 2026-12-28 |
 | [2026-12-10-lambda-invoke-dispatch.md](2026-12-10-lambda-invoke-dispatch.md) | Dispatch by Lambda invoke, `Route.LAMBDA` and `Route.ECS`, and the trigger and inbound-email zips, retired by rebuild task 3.5 |
 | [2026-12-14-readypick-pilot-operations.md](2026-12-14-readypick-pilot-operations.md) | The pilot runbooks, topology, restore, demo-mode facts and stack rows removed from current documents on 2026-12-14, with the commit that holds each |
 | [removal-analysis-service-2026-12-14.md](removal-analysis-service-2026-12-14.md) | The proctoring analysis service, its compose service, CI job and image builds (register row 10, P-32) |
@@ -34,6 +35,7 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [2026-12-28-join-and-stay-predictions.md](2026-12-28-join-and-stay-predictions.md) | Joining Prediction and Stay Prediction, the eleven free-text questions and the fact counts (replaced by build document section 6, 2026-12-28) |
 | [removal-intelligence-dashboards-2026-12-21.md](removal-intelligence-dashboards-2026-12-21.md) | The 18 intelligence dashboards, replaced by one with seven sections |
 | [removal-swot-2026-12-21.md](removal-swot-2026-12-21.md) | The Job SWOT Analysis, its routes, task, capability and the Bodha agent (replaced by nothing, W-57) |
+| [removal-joining-prediction-accuracy-2026-12-28.md](removal-joining-prediction-accuracy-2026-12-28.md) | Joining prediction accuracy, replaced by Likely to join beside what happened |
 | [removal-bank-slot-2026-12-21.md](removal-bank-slot-2026-12-21.md) | The bank details compliance slot |
 | [removal-demo-sim-pages-2026-12-22.md](removal-demo-sim-pages-2026-12-22.md) | The separate demo pages, replaced by the product's own pages on sample data (W-85) |
 | [removal-shared-staff-login-2026-12-23.md](removal-shared-staff-login-2026-12-23.md) | The staff door on the shared sign-in, and the Provider and Business Development people of the demo (W-97, W-99) |

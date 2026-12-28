@@ -3,10 +3,10 @@
 Six things are worth guarding here, and every one of them is invisible without
 a real database:
 
-  * FIFO ORDER. "Oldest valid lot first" is not observable from a balance. A
-    draw-down that picked the newest lot would produce exactly the same balance
-    and exactly the same statement total, and would quietly expire the wrong
-    credits three months later.
+  * DRAW ORDER. "The credits that end first are spent first" (final build
+    document, section 11) is not observable from a balance. A draw-down that
+    picked the wrong lot would produce exactly the same balance and statement
+    total, and would quietly expire the wrong credits later.
   * SPANNING. A charge larger than the oldest lot's remainder has to consume it
     and continue. An implementation that took `min(cost, lot)` and stopped
     would undercharge, silently, only for customers who have bought twice.
@@ -37,7 +37,6 @@ from sqlalchemy import text
 
 from app.models.billing import (
     CREDIT_VALIDITY_MONTHS,
-    EVENT_COMPLETED,
     EVENT_EXPIRY,
     LEDGER_EVENT_TYPES,
     SUBUNITS_PER_CREDIT,
@@ -65,14 +64,13 @@ def test_a_month_end_issue_date_clamps_rather_than_overflowing() -> None:
     )
 
 
-def test_expiry_is_a_ledger_event_and_not_a_consumption_rate() -> None:
-    """It must be writable to the ledger and must NEVER be chargeable through
-    `consume`, which would deduct a rate for it on top of the lot zeroing."""
-    from app.models.billing import consumption_subunits
+def test_expiry_is_a_ledger_event_and_not_a_report_payment() -> None:
+    """It must be writable to the ledger and must NEVER count as paying for a
+    report, which would let an expired lot settle an application."""
+    from app.models.billing import REPORT_PAYMENT_EVENTS
 
     assert EVENT_EXPIRY in LEDGER_EVENT_TYPES
-    assert consumption_subunits(EVENT_EXPIRY, None) is None
-    assert consumption_subunits(EVENT_EXPIRY, "STEM") is None
+    assert EVENT_EXPIRY not in REPORT_PAYMENT_EVENTS
 
 
 # ── Helpers over a real database ────────────────────────────────────────────
@@ -156,6 +154,36 @@ async def _lot_state(session, lot_id: uuid.UUID) -> tuple[int, bool]:
 # ── FIFO ────────────────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
+async def test_the_lot_that_ends_first_is_spent_first_even_when_newer() -> None:
+    engine, factory = await _factory_or_skip()
+    try:
+        async with factory() as session:
+            await _bypass(session)
+            tenant_id = await _tenant(session)
+            await _seed_balance(session, tenant_id, 2 * SUBUNITS_PER_CREDIT)
+            older_later = await _insert_lot(
+                session, tenant_id, subunits=SUBUNITS_PER_CREDIT,
+                age_days=10, expires_in_days=80,
+            )
+            newer_sooner = await _insert_lot(
+                session, tenant_id, subunits=SUBUNITS_PER_CREDIT,
+                age_days=2, expires_in_days=20,
+            )
+            await session.commit()
+
+            assert await credits.debit(
+                session, tenant_id=tenant_id, subunits=SUBUNITS_PER_CREDIT,
+                idempotency_key=f"ends-first:{tenant_id}",
+            )
+            await session.commit()
+
+            assert await _lot_state(session, newer_sooner) == (0, False)
+            assert await _lot_state(session, older_later) == (SUBUNITS_PER_CREDIT, False)
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_fifo_draws_the_oldest_valid_lot_first() -> None:
     engine, factory = await _factory_or_skip()
     try:
@@ -173,10 +201,8 @@ async def test_fifo_draws_the_oldest_valid_lot_first() -> None:
             )
             await session.commit()
 
-            assert await credits.consume(
-                session,
-                tenant_id=tenant_id,
-                event_type=EVENT_COMPLETED,
+            assert await credits.debit(
+                session, tenant_id=tenant_id, subunits=SUBUNITS_PER_CREDIT,
                 idempotency_key=f"fifo:{tenant_id}",
             )
             await session.commit()
@@ -221,12 +247,9 @@ async def test_a_charge_larger_than_one_lot_spans_two() -> None:
             )
             await session.commit()
 
-            assert await credits.consume(
-                session,
-                tenant_id=tenant_id,
-                event_type=EVENT_COMPLETED,
+            assert await credits.debit(
+                session, tenant_id=tenant_id, subunits=SUBUNITS_PER_CREDIT,
                 idempotency_key=f"span:{tenant_id}",
-                role_classification="STEM",
             )
             await session.commit()
 
@@ -317,10 +340,8 @@ async def test_a_pre_existing_lot_is_never_expired_by_the_sweep() -> None:
                 5 * SUBUNITS_PER_CREDIT, False
             )
             # And it is still SPENDABLE, which is the other half of the promise.
-            assert await credits.consume(
-                session,
-                tenant_id=tenant_id,
-                event_type=EVENT_COMPLETED,
+            assert await credits.debit(
+                session, tenant_id=tenant_id, subunits=SUBUNITS_PER_CREDIT,
                 idempotency_key=f"ancient:{tenant_id}",
             )
             await session.commit()
@@ -439,10 +460,10 @@ async def test_two_concurrent_consumptions_cannot_overspend_one_lot() -> None:
         async def charge(key: str) -> bool:
             async with factory() as own:
                 await _bypass(own)
-                charged = await credits.consume(
+                charged = await credits.debit(
                     own,
                     tenant_id=tenant_id,
-                    event_type=EVENT_COMPLETED,
+                    subunits=SUBUNITS_PER_CREDIT,
                     idempotency_key=key,
                 )
                 await own.commit()
@@ -501,10 +522,8 @@ async def test_a_demo_tenant_bypasses_the_refusal_and_still_gets_its_rows() -> N
             await session.commit()
 
             for tenant_id in (demo_id, paying_id):
-                assert await credits.consume(
-                    session,
-                    tenant_id=tenant_id,
-                    event_type=EVENT_COMPLETED,
+                assert await credits.debit(
+                    session, tenant_id=tenant_id, subunits=SUBUNITS_PER_CREDIT,
                     idempotency_key=f"demo-charge:{tenant_id}",
                 )
             await session.commit()
@@ -564,9 +583,9 @@ async def test_the_balance_equals_the_live_lots_after_every_operation() -> None:
             await session.commit()
             await check()
 
-            await credits.consume(
-                session, tenant_id=tenant_id, event_type=EVENT_COMPLETED,
-                idempotency_key=f"inv-3:{tenant_id}", role_classification="STEM",
+            await credits.debit(
+                session, tenant_id=tenant_id, subunits=SUBUNITS_PER_CREDIT,
+                idempotency_key=f"inv-3:{tenant_id}",
             )
             await session.commit()
             await check()
@@ -599,9 +618,9 @@ async def test_a_top_up_after_a_deficit_does_not_double_charge_at_expiry() -> No
             tenant_id = await _tenant(session)
             await session.commit()
 
-            await credits.consume(
-                session, tenant_id=tenant_id, event_type=EVENT_COMPLETED,
-                idempotency_key=f"def-1:{tenant_id}", role_classification="STEM",
+            await credits.debit(
+                session, tenant_id=tenant_id, subunits=SUBUNITS_PER_CREDIT,
+                idempotency_key=f"def-1:{tenant_id}",
             )
             await credits.grant(
                 session, tenant_id=tenant_id, subunits=10 * SUBUNITS_PER_CREDIT,
@@ -659,11 +678,16 @@ async def test_the_credit_warning_email_goes_through_the_after_commit_outbox(
                 session, tenant_id=tenant_id, subunits=2 * SUBUNITS_PER_CREDIT,
                 idempotency_key=f"warn-1:{tenant_id}",
             )
-            await credits.consume(
-                session, tenant_id=tenant_id, event_type=EVENT_COMPLETED,
-                idempotency_key=f"warn-2:{tenant_id}", role_classification="STEM",
+            await credits.debit(
+                session, tenant_id=tenant_id, subunits=SUBUNITS_PER_CREDIT,
+                idempotency_key=f"warn-2:{tenant_id}",
             )
             await session.commit()
-            assert queued == [("pickready.send_credit_warning_email", [str(tenant_id), 2])]
+            # The grant orders the release of reports waiting for credits;
+            # the charge orders the warning, once.
+            assert queued == [
+                ("pickready.release_held_assessments", [str(tenant_id)]),
+                ("pickready.send_credit_warning_email", [str(tenant_id), 2]),
+            ]
     finally:
         await engine.dispose()

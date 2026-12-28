@@ -47,8 +47,6 @@ from app.models.candidate import (
     Profile,
 )
 from app.models.billing import (
-    CONSUMPTION_SUBUNITS,
-    EVENT_OLD_PROFILE_REVIEW,
     OldProfileReview,
 )
 from app.models.company import Company
@@ -559,7 +557,6 @@ async def create_job(
         classification_confidence=classification_confidence,
         classification_signals=classification_signals,
         classification_tentative=classification_tentative,
-        credit_cost_per_report=stem_classification.credit_cost(role_classification),
         raw_jd_text=raw_jd_text,
         experience_min_years=body.experience_min_years,
         experience_max_years=body.experience_max_years,
@@ -836,8 +833,11 @@ async def publish_job(
     # Only the agreed results stay: the file and text they came from go now.
     await vhint_job_settings.discard_result_sources(await vhint_job_settings.get(session, job.id))
     await invalidate_public_job(job.id)
-    # The credits hook point: a report's credit cost is fixed when the job is
-    # published (the credits lane adds the call here).
+    # The level and its credits per report are fixed at publish (final build
+    # document, section 2). A job activated as new publishes here too and gets
+    # its own fixed cost; reports of the earlier job are never charged again.
+    await credits.fix_job_credit_cost(session, job)
+    await session.flush()
     # Every column in ONE insert (the 2026-09-20 audit_log rule).
     await record_action(
         session,
@@ -1742,16 +1742,10 @@ async def review_profile(
 ) -> ReviewProfileOut:
     """Record that a recruiter opened a candidate's detail view.
 
-    This is the precise trigger the credit spec asks for (§3.2): the FIRST time
-    a recruiter opens an OLD Profile — one carried over from a previous posting
-    window — costs a bulk-rate 3 sub-units (20 reviews per credit). Opening a
-    New Profile costs nothing; opening the same Old Profile again costs nothing,
-    because `old_profile_reviews` is UNIQUE on (link, reviewer) and 20-per-credit
-    only means anything if a re-read is free.
-
-    Moving an Old Profile into a live assessment is NOT this event — that goes
-    through the invitation route and is charged at the standard rate, exactly
-    like a fresh candidate.
+    The first open of an OLD Profile (one carried over from a previous posting
+    window) is recorded once per reviewer (`old_profile_reviews` is UNIQUE on
+    link and reviewer). It uses no credits: credits are used only when a
+    V-HINT report is ready (final build document, section 11).
     """
     job = await _get_visible_job(session, user, job_id)
     row = (
@@ -1781,23 +1775,9 @@ async def review_profile(
         # This reviewer has opened this profile before. Already paid for.
         return ReviewProfileOut(profile_age=age, charged=False, subunits_charged=0)
 
-    # The old-profile rate is FLAT across STEM and non-STEM (Part 5 §2.1 only
-    # differentiates full and partial reports); the classification is passed
-    # for the ledger's audit trail, not the price.
-    charged = await credits.consume(
-        session,
-        tenant_id=user.tenant_id,
-        event_type=EVENT_OLD_PROFILE_REVIEW,
-        idempotency_key=f"old-profile-review:{row.id}:{user.user_id}",
-        job_candidate_link_id=row.id,
-        metadata={"job_id": str(job.id)},
-        role_classification=job.role_classification,
-    )
-    return ReviewProfileOut(
-        profile_age=age,
-        charged=charged,
-        subunits_charged=CONSUMPTION_SUBUNITS[EVENT_OLD_PROFILE_REVIEW] if charged else 0,
-    )
+    # The review is recorded; it uses no credits (credits are used only when a
+    # V-HINT report is ready, final build document, section 11).
+    return ReviewProfileOut(profile_age=age, charged=False, subunits_charged=0)
 
 
 @router.put("/{job_id}/compensation", response_model=JobDetailOut)
@@ -1920,7 +1900,6 @@ async def _record_jd_draft(
         generated_by_ai=bool(generated.get("generated_by_ai", True)),
         jd_draft_id=draft.id,
         role_classification=result.classification,
-        credit_cost_per_report=float(result.credit_cost_per_report),
     )
 
 

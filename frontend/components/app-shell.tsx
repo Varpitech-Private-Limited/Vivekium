@@ -33,6 +33,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { WorkspaceSearch } from "@/components/workspace-search";
+import { CreditChip } from "@/components/billing/credit-chip";
 
 export interface NavItem {
   href: string;
@@ -466,7 +467,13 @@ export function AppShell({
         {/* No search during an assessment: its own clock takes this place. */}
         {pathname.startsWith("/portal/assessments/") ? null : (
           <div className="sticky top-16 z-30 border-b border-border bg-canvas px-4 py-2.5 md:top-0 md:px-10 md:py-3">
-            <WorkspaceSearch nav={nav} searchRecords={searchRecords} />
+            <div className="flex items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <WorkspaceSearch nav={nav} searchRecords={searchRecords} />
+              </div>
+              {/* The company workspace's credit corner (final build document, section 11). */}
+              {searchRecords ? <CreditChip /> : null}
+            </div>
           </div>
         )}
 

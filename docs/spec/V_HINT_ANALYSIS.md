@@ -5,7 +5,7 @@
 
 ## 1. What it is
 
-One report for one candidate and one job, written once and never edited. Every grade is a word, with its proof level beside it. It is written from the stored answers of the assessment ([ASSESSMENT_FLOW.md](ASSESSMENT_FLOW.md)) by Agent D and checked in code. It helps; the hiring team decides. Vivekium does not select or reject anyone.
+One report for one candidate and one job, written once and never edited. Every grade is a word, with its proof level beside it. It is written from the stored answers of the assessment ([ASSESSMENT_FLOW.md](ASSESSMENT_FLOW.md)) by Agent D and checked in code. It uses 1, 2 or 4 credits by job level, charged when it is ready and visible ([BILLING.md](BILLING.md)). It helps; the hiring team decides. Vivekium does not select or reject anyone.
 
 ## 2. Rules that do not reopen
 
@@ -203,14 +203,14 @@ A stored 4.0 analysis, a 3.0 analysis (through `vhint/legacy.py`) and an assessm
 
 ## 18. Join and Stay
 
-**Status:** the manager inputs are released since 2026-12-14 ([record](../history/verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)). The questions, the fourteen checks, private answers and the report block below are built in code on 2026-12-28 from the build document of 27 December 2026 (section 6, section 1 item 4) and are not yet released. A lawyer must approve the start screen and private answers before real candidates use them (build document section 14). The one-credit price is approved (W-49); O-J4 and O-J5 stay open ([../decisions/OPEN.md](../decisions/OPEN.md)). The design before 2026-12-28 is recorded in [../history/2026-12-28-join-and-stay-predictions.md](../history/2026-12-28-join-and-stay-predictions.md).
+**Status:** the manager inputs are released since 2026-12-14 ([record](../history/verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)). The questions, the fourteen checks, private answers and the report block below are built in code on 2026-12-28 from the build document of 27 December 2026 (section 6, section 1 item 4) and are not yet released. A lawyer must approve the start screen and private answers before real candidates use them (build document section 14). Join and Stay is inside the report's credits (W-49); O-J4 and O-J5 stay open ([../decisions/OPEN.md](../decisions/OPEN.md)). The design before 2026-12-28 is recorded in [../history/2026-12-28-join-and-stay-predictions.md](../history/2026-12-28-join-and-stay-predictions.md).
 
 ### 18.1 Purpose
 
 Join and Stay gives the V-HINT Analysis two parts, Likely to join and Likely to stay (for the years the employer sets). Each has a grade, a remark and seven checks. It is a feature for every employer, not a custom build for one (V-53). It informs the decision and never makes it.
 
 - They are not parameters and never change any grade, Overall included.
-- No extra credit: it is inside the same credit (W-49).
+- No extra credit: it is inside the report's credits (W-49).
 - It sits under the existing consent, is made for one job only, and is removed at job closure.
 
 ### 18.2 Wording

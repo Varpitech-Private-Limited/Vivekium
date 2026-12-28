@@ -6,7 +6,7 @@ import { COMPANY_ROLE_LABELS, LEADERSHIP_ROLES, manageableRoles, requiresDepartm
 import type { ComplianceDocumentType, ComplianceSlot, StaffRole, SupportMessage, SupportThreadStatus } from "@/lib/types";
 import { DemoRefusal } from "../demo-backend/router";
 import { sendEmail } from "./actions";
-import { PLANS, ROLLOVER_MONTHS, TRIAL_DAYS, addMonths, blankWorkspace, gstOn, planExpiry } from "./seed-workspace";
+import { PLANS, ROLLOVER_MONTHS, addMonths, blankWorkspace, gstOn, planExpiry } from "./seed-workspace";
 import { getState, newId } from "./store";
 import type { DemoState, Job } from "./types";
 
@@ -533,30 +533,18 @@ export const balance = (workspace: Workspace | undefined, at = now()) =>
 
 const reportsOf = (s: DemoState, companyId: string) => balance(s.workspaces.find((item) => item.companyId === companyId));
 
-/** Open invitations and running assessments: each holds one report until it finishes (`_open_assessment_subunits`). */
-function held(s: DemoState, companyId: string, except?: string): number {
-  const jobs = new Set(s.jobs.filter((job) => job.companyId === companyId).map((job) => job.id));
-  return s.applications.filter(
-    (item) => item.id !== except && jobs.has(item.jobId) && item.stage === "Action needed" && item.assessment.status !== "complete",
-  ).length;
-}
-
-/** Asked when the clock would start. The candidate is told nothing about the employer's balance. */
-export function needReportToStart(s: DemoState, job: Job | undefined, applicationId: string): void {
-  if (!job || reportsOf(s, job.companyId) >= 1 + held(s, job.companyId, applicationId)) return;
-  throw new DemoRefusal(402, "This assessment cannot be started right now. Please try again later, and contact the hiring team if this continues.");
-}
-
+/** Creating a job is the one thing a zero balance refuses (`services/entitlements.py`).
+ *  Sending and starting an assessment never are (final build document, section 11). */
 export function needReportsForNewJob(s: DemoState, companyId: string): void {
   if (reportsOf(s, companyId) > 0) return;
-  throw new DemoRefusal(402, "Your reports are used up, so new jobs cannot be created. Buy a plan to continue creating jobs and assessing candidates.");
+  throw new DemoRefusal(402, "Your credits are used up, so new jobs cannot be created. Buy a plan to continue creating jobs.");
 }
 
 /** Take what is past its term (three months, or 30 days for the Trial) off the balance, with a line in the statement for each. */
 export function expireReports(workspace: Workspace, at = now()): void {
   for (const lot of workspace.lots) {
     if (lot.left === 0 || lot.expiresAt > at) continue;
-    const term = Date.parse(lot.expiresAt) - Date.parse(lot.at) < 60 * 86_400_000 ? `${TRIAL_DAYS} days` : "three months";
+    const term = Date.parse(lot.expiresAt) - Date.parse(lot.at) < 60 * 86_400_000 ? "one month" : "three months";
     move(workspace, "expired", -lot.left, `${lot.name}, unused after ${term}`, lot.expiresAt);
     lot.left = 0;
   }

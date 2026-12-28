@@ -392,14 +392,14 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
         row = rows[0]
         assert row.status == "completed"
         assert row.submit_reason == ("candidate" if by_candidate else "time_up")
-        # THE CREDIT RULE (Terms, section 10): complete when the last question
-        # is answered or the time has run out, so both endings use one report.
-        assert row.credit_event == "completed_assessment"
+        # THE CREDIT RULE (final build document, section 11): completion uses
+        # no credits, however it ends; the ready V-HINT report does.
+        assert row.credit_event is None
         charged = await _rows(
             "SELECT subunits_delta FROM credit_ledger WHERE job_candidate_link_id = :l",
             l=str(state.link),
         )
-        assert [r.subunits_delta for r in charged] == [-60]
+        assert [r.subunits_delta for r in charged] == []
         answers = await _rows(
             "SELECT state, auto_score, question_type FROM assessment_answers "
             "WHERE conversation_id = :c",

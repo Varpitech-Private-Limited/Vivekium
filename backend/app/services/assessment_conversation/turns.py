@@ -73,8 +73,6 @@ from app.services import (
     assessment_consent,
     assessment_contract,
     conversation_guardrails,
-    credit_reconciliation,
-    entitlements,
     hiring_pipeline,
     job_posting,
     locks,
@@ -384,7 +382,7 @@ async def start(iv: Interview) -> tuple[str, str | None]:
     """Start the clock, once, and put the first question on screen. Returns
     the state the interview is in afterwards. A started one is resumed.
 
-    In order: the job is open, the employer can pay, the questions are ready
+    In order: the job is open, the questions are ready
     and written for the job as it is, proctoring runs, the consent is
     recorded, the contract is locked. Nothing is stamped until all of them
     hold.
@@ -395,20 +393,9 @@ async def start(iv: Interview) -> tuple[str, str | None]:
     if conversation.started_at is not None:
         await show(iv)
         return IN_PROGRESS, None
+    # Never refused for credits: only the report waits (final build document,
+    # section 11).
     require_open_job(iv.job, conversation)
-    refused = await entitlements.restriction_reason(
-        iv.session,
-        iv.job.tenant_id,
-        entitlements.ACTION_START_ASSESSMENT,
-        role_classification=iv.job.role_classification,
-        starting_conversation_id=conversation.id,
-    )
-    if refused is not None:
-        logger.warning(
-            "interview_start.refused_credit tenant_id=%s job_id=%s link_id=%s",
-            iv.job.tenant_id, iv.job.id, iv.link.id,
-        )
-        raise HTTPException(status_code=402, detail=refused)
     state, message = await readiness(iv, retry=True)
     if state != READY:
         return state, message
@@ -1292,8 +1279,8 @@ async def finish(iv: Interview, reason: str) -> None:
     are asked for after the commit. Unanswered positions stay unanswered.
 
     One that proctoring ended keeps the `terminated` status proctoring wrote
-    and no `completed_at`, which is what the credit rules read. Every other
-    end completes it and charges the one credit (idempotent on its key).
+    and no `completed_at`. Every other end completes it. No credit is used
+    here: credits are used when the V-HINT report is ready.
     """
     session, conversation = iv.session, iv.conversation
     if conversation.submit_reason is not None:
@@ -1327,12 +1314,6 @@ async def finish(iv: Interview, reason: str) -> None:
             job_candidate_link_id=iv.link.id,
             correlation_id=iv.job.correlation_id,
             payload={"conversation_id": str(conversation.id)},
-        )
-        await credit_reconciliation.charge_completed(
-            session,
-            conversation_id=conversation.id,
-            tenant_id=conversation.tenant_id,
-            job_candidate_link_id=iv.link.id,
         )
     dispatch_after_commit(session, SCORE_TASK, args=[str(iv.link.id)])
     dispatch_after_commit(session, PROCTORING_REPORT_TASK, args=[str(iv.link.id)])

@@ -100,6 +100,16 @@ describe("V-HINT demo routes", () => {
     expect((await call("POST", `${url}/lock`)).status).toBe(409);
     expect((await call("POST", `${url}/suggest-outcomes`)).status).toBe(202);
     expect((await call("POST", `${url}/suggest-join-stay`)).status).toBe(202);
+    // The five agreed results are confirmed with every field, then the grade meanings agreed (build document sections 3 and 7).
+    expect((await call("POST", `${url}/lock`)).body.detail).toBe("Confirm the 5 agreed results before locking.");
+    const suggested = (await call("GET", url)).body.outcomes as { text: string; source: string }[];
+    const bare = await call("PUT", url, { results_confirmed: true });
+    expect(bare.status).toBe(422);
+    expect(bare.body.detail).toMatch(/^Before confirming, give the definition, how it is checked, result type, target, importance of ".+". The company sets each target\.$/);
+    const full = suggested.map((item) => ({ ...item, definition: "What counts as done.", how_checked: "The monthly report.", result_type: "Number", target: "Ten a month", importance: "High" }));
+    expect((await call("PUT", url, { outcomes: full, results_confirmed: true })).body).toMatchObject({ results_confirmed: true, grades_agreed: false });
+    expect((await call("POST", `${url}/lock`)).body.detail).toBe("Agree the meaning of the grades before locking.");
+    expect((await call("PUT", url, { grades_agreed: true })).body).toMatchObject({ grades_agreed: true, grade_meanings: expect.arrayContaining([expect.objectContaining({ grade: "Medium" })]) });
     const refused = await call("POST", `${url}/lock`);
     expect(refused.body.detail).toMatch(/^Answer the Join and Stay questions before locking: the pay range/);
     await call("PUT", url, {

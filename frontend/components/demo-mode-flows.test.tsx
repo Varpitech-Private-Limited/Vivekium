@@ -468,7 +468,6 @@ const OVERVIEW = {
     exhausted: false,
     low_balance: false,
     balance_fraction: 1,
-    low_balance_threshold: 10,
     warning_level: 0,
     alert_message: null,
     unlimited: false,
@@ -486,8 +485,8 @@ function installBilling() {
       return {
         gst_rate_percent: 18,
         plans: [{
-          id: "starter", name: "Starter", reports: 48, price_inr: 1000, gst_inr: 180,
-          total_inr: 1180, one_time: false, popular: false, validity_months: 3, validity_days: null, available: true,
+          id: "starter", name: "Starter", credits: 48, price_inr: 1000, gst_inr: 180,
+          total_inr: 1180, one_time: false, popular: false, validity_months: 3, available: true,
         }],
       };
     }
@@ -526,7 +525,7 @@ describe("demo billing purchase", () => {
     expect(http.apiPost).toHaveBeenCalledWith("/billing/demo/purchase", { plan_id: "starter" });
     expect(paths()).not.toContain("/billing/purchase");
     await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Reports added" })),
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Credits added" })),
     );
     expect(checkout.openOrderCheckout).not.toHaveBeenCalled();
     expect(trace).not.toContain("razorpay-order");

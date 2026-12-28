@@ -97,7 +97,7 @@ describe("company hiring routes", () => {
     expect(invited.body).toMatchObject({ invited: 1 });
   });
 
-  it("sends the assessment email with no reports left, and creates no job at zero", async () => {
+  it("sends the assessment email with no credits left, and creates no job at zero", async () => {
     as("p-owner");
     const leave = (reports: number) =>
       update((draft) => {
@@ -109,7 +109,7 @@ describe("company hiring routes", () => {
     const sent = await call("POST", "/pipeline/jobs/job-backend/select-candidates", { link_ids: ["app-sam-backend"] });
     expect(sent.status).toBe(200);
     for (const path of ["/jobs", "/jobs/generate-jd"]) {
-      expect(await call("POST", path, { title: "Support Engineer", grade: "Junior" })).toMatchObject({ status: 402, body: { detail: expect.stringContaining("reports are used up") } });
+      expect(await call("POST", path, { title: "Support Engineer", grade: "Junior" })).toMatchObject({ status: 402, body: { detail: expect.stringContaining("credits are used up") } });
     }
   });
 
@@ -124,6 +124,11 @@ describe("company hiring routes", () => {
     expect((await call("POST", `/jobs/${id}/publish`)).status).toBe(409);
     const saved = await call("POST", `/api/v2/assessments/jobs/${id}/skills/save`);
     expect(saved.body.saved).toBe(true);
+    const refused = await call("POST", `/jobs/${id}/publish`);
+    expect(refused.body.detail).toMatch(/confirm the 5 agreed results/);
+    update((draft) => {
+      draft.hiring.setups[id].analysis.resultsConfirmed = true;
+    });
     const published = await call("POST", `/jobs/${id}/publish`);
     expect(published.body).toMatchObject({ status: "ratified", posting_status: "active" });
     expect((await call("POST", `/jobs/${id}/archive`)).body.archived_at).not.toBeNull();
@@ -237,5 +242,81 @@ describe("company hiring routes", () => {
     await call("POST", `/bgv/verifications/${waiting.id}/decision`, { verified: true, note: null });
     const after = await call("GET", "/bgv/candidates/cand-nitin");
     expect(after.body.verifications.find((item: { id: string }) => item.id === waiting.id).status).toBe("verified");
+  });
+});
+
+describe("a job's 30 days, extra time and the level suggestion", () => {
+  const DAY = 86_400_000;
+  const JOB = "job-data";
+
+  it("holds, removes the hold and the close within the 30 days, and keeps counting them", async () => {
+    as("p-owner");
+    const held = await call("POST", `/jobs/${JOB}/put-on-hold`);
+    expect(held.body).toMatchObject({ validity_state: "on_hold", validity_sentence: expect.stringMatching(/^\d+ days? left for this job$/) });
+    expect(held.body.held_at).toBeTruthy();
+    expect((await call("POST", `/jobs/${JOB}/put-on-hold`)).body.detail).toBe("This job is already on hold.");
+    const resumed = await call("POST", `/jobs/${JOB}/remove-hold`);
+    expect(resumed.body).toMatchObject({ validity_state: "active", held_at: null, validity_sentence: held.body.validity_sentence });
+    await call("POST", `/jobs/${JOB}/close`, { reason: null });
+    expect((await call("POST", `/jobs/${JOB}/remove-close`)).body).toMatchObject({ validity_state: "active", closed_at: null });
+    expect((await call("POST", `/jobs/${JOB}/activate-as-new`)).body.detail).toBe("This job still has days left. Remove the hold or the close to continue it.");
+  });
+
+  it("after the 30 days, only activates the job as a new one, linked to it and carrying its candidates", async () => {
+    as("p-owner");
+    await call("POST", `/jobs/${JOB}/put-on-hold`);
+    update((draft) => {
+      Object.assign(draft.hiring.setups[JOB], { publishedAt: new Date(Date.now() - 40 * DAY).toISOString(), renewedAt: null });
+    });
+    expect((await call("GET", `/jobs/${JOB}`)).body).toMatchObject({ validity_state: "over", validity_sentence: "30 days are over for this job" });
+    expect((await call("POST", `/jobs/${JOB}/remove-hold`)).body.detail).toMatch(/^30 days are over for this job, so it will be activated as a new job\./);
+    const before = getState().applications.filter((item) => item.jobId === JOB).map((item) => item.candidateId);
+    const created = await call("POST", `/jobs/${JOB}/activate-as-new`);
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ status: "draft", previous_job_id: JOB, title: (await call("GET", `/jobs/${JOB}`)).body.title, validity_state: "draft" });
+    const carried = getState().applications.filter((item) => item.jobId === created.body.id);
+    expect(carried.map((item) => item.candidateId).sort()).toEqual([...before].sort());
+    expect(carried.every((item) => item.stage === "Applied" && item.history[0].note === "From the earlier job" && item.assessment.report === null)).toBe(true);
+  });
+
+  it("records only the extra minutes before the start, and says Extra time given", async () => {
+    as("p-owner");
+    const invited = getState().applications.find((item) => item.assessment.status === "invited" && getState().jobs.find((job) => job.id === item.jobId)?.companyId === "co-northwind")!;
+    const path = `/pipeline/applications/${invited.id}/assessment/extra-time`;
+    expect((await call("GET", path)).body).toEqual({ extra_minutes: 0, extra_time_given: false, label: null, editable: true });
+    expect((await call("PUT", path, { extra_minutes: 30 })).body).toEqual({ extra_minutes: 30, extra_time_given: true, label: "Extra time given", editable: true });
+    expect((await call("PUT", path, { extra_minutes: 999 })).status).toBe(422);
+    update((draft) => {
+      draft.applications.find((item) => item.id === invited.id)!.assessment.status = "in progress";
+    });
+    expect((await call("PUT", path, { extra_minutes: 0 })).body.detail).toBe("The conversation has started, so its time can no longer change.");
+    expect((await call("GET", path)).body).toMatchObject({ extra_minutes: 30, editable: false });
+    const notInvited = getState().applications.find((item) => item.assessment.status === "not invited" && getState().jobs.find((job) => job.id === item.jobId)?.companyId === "co-northwind")!;
+    expect((await call("GET", `/pipeline/applications/${notInvited.id}/assessment/extra-time`)).status).toBe(404);
+  });
+
+  it("suggests a level from the title, duties and reporting line by the fixed rules", async () => {
+    as("p-owner");
+    const said = await call("POST", "/api/v2/vhint/level-suggestion", { title: "Engineering Manager", duties: "", reporting_to: "" });
+    expect(said.body).toEqual({ suggested_level: "Managerial", definition: "Manages a team, or is responsible for a sub-function or specialised area" });
+    expect((await call("POST", "/api/v2/vhint/level-suggestion", { title: "Programme lead", duties: "", reporting_to: "" })).body).toEqual({ suggested_level: null, definition: null });
+  });
+});
+
+describe("no new invitation on a held, closed or expired job", () => {
+  it.each([
+    [{ heldAt: new Date().toISOString() }, "This job is on hold, so nobody can be sent the assessment until the hold is removed."],
+    [{ closedAt: new Date().toISOString() }, "This job is closed, so nobody new can be invited to its assessment. Its assessment records are no longer available to the team, and a report written now could not be read."],
+    [{ publishedAt: new Date(Date.now() - 40 * 86_400_000).toISOString(), renewedAt: null }, "30 days are over for this job, so no new assessment can be sent. Activate it as a new job to send more."],
+  ])("refuses with the server's sentence", async (change, sentence) => {
+    as("p-owner");
+    const applied = getState().applications.find((item) => item.jobId === "job-backend" && item.stage === "Applied")!;
+    update((draft) => {
+      Object.assign(draft.hiring.setups["job-backend"], change);
+    });
+    const sent = await call("POST", "/pipeline/jobs/job-backend/select-candidates", { link_ids: [applied.id] });
+    expect(sent).toMatchObject({ status: 409, body: { detail: sentence } });
+    const moved = await call("POST", `/pipeline/applications/${applied.id}/change-status`, { status: "assessment_invited", remarks: null });
+    expect(moved).toMatchObject({ status: 409, body: { detail: sentence } });
   });
 });
