@@ -21,7 +21,8 @@
  *     leaders' profiles.
  *
  * The header and footer are checked against the owner brief (2026-12-24,
- * "Navigation, footer and pages to hide"), label for label.
+ * "Navigation, footer and pages to hide"), label for label, with Insights
+ * added to the header on the owner's order of 2026-12-28 (W-125).
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -273,6 +274,7 @@ describe("the header and footer", () => {
       ["V-HINT Analysis", "/report"],
       ["Humalligence Lab", "/humalligence"],
       ["Pricing", "/pricing"],
+      ["Insights", "/insights"],
       ["Company", "/company"],
       ["Login", "/login"],
       ["Book Demo", "/demo"],
