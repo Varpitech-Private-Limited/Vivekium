@@ -1,7 +1,7 @@
 # Database rules
 
 **Status:** current. **Reviewed:** 2026-12-22. Loaded on demand by `.claude/rules/database.md`.
-**Scope:** `backend/app/models/`, `backend/alembic/versions/` (head `0177_voice_deletion`; linear chain, `alembic heads` is one; `0127` was never used), RLS, grants.
+**Scope:** `backend/app/models/`, `backend/alembic/versions/` (head `0177_voice_deletion`; 0173 to 0181 were built in parallel and chained in merge order, so the file numbers are not the apply order; linear chain, `alembic heads` is one; `0127` was never used), RLS, grants.
 
 ## Tenant isolation
 
