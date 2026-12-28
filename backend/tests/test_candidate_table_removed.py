@@ -6,8 +6,8 @@ credit question at invitation and no assessment reminder. Record:
 `docs/history/removal-candidate-table-2026-12-28.md`.
 
 Kept on purpose: `assessment_reminder` as a LOGGED email type (rows sent before
-this rule stay readable), and `yukti.ranking.rank_score_sql`, which the
-Candidate Dashboard still reads.
+this rule stay readable). The Candidate Dashboard's blend (`rank_score_sql`)
+is gone too: it reads the list's AI Match key.
 """
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ GONE = re.compile(
     r"|order_by_sql|header_sentence|weight_word|reminder_key|reminder_stage_for"
     r"|send_assessment_reminder|REMINDER_SCHEDULE_HOURS|queue_reminder"
     r"|EmailCompositionModal|email-composition-modal|InvitationBar|CandidateToolbar"
+    r"|rank_score_sql|BASIS_WITH_ASSESSMENT|BASIS_ASSESSMENT_ONLY|MUST_HAVE_CAPPED_NOTE"
 )
 #: The candidate menu's old name (item 10), on the frontend only: the runbook's
 #: "Integrity review" band is a different thing and stays.

@@ -23,7 +23,7 @@ from pypdf import PdfReader
 from app.schemas.proctoring import ProctoringReportOut, ProctoringStateOut
 from app.schemas.vhint_report_v14 import VHintReport, VHintReportOut
 from app.services import assessment_report_status as report_status
-from app.services import audit, bgv_workflow, report_access
+from app.services import audit, bgv_workflow, job_candidates, report_access
 from app.services.proctoring import phrasing
 from app.services.vhint import gate, generation, reading, spec
 from app.workers import schedule, tasks
@@ -229,7 +229,8 @@ def _leaves(value: object) -> set[str]:
 #: receive. A key in neither this list nor `reading._WITHOUT_DETAIL` fails the
 #: test below until somebody decides.
 CLOSED_WITHOUT_DETAIL = {
-    "parts.quote", "parts.items.source", "parts.items.remark",
+    "parts.quote", "parts.questions", "join_stay.questions",
+    "parts.items.source", "parts.items.remark",
     "parts.resume_claims.claim", "parts.resume_claims.answers", "parts.resume_claims.result",
     "parts.after_joining.source", "parts.after_joining.remark",
     "join_stay.join.checks.reason", "join_stay.stay.checks.reason",
@@ -496,8 +497,9 @@ def test_the_state_says_what_the_report_waits_for(world: World) -> None:  # noqa
 
 
 def _row(world: World) -> tuple:  # noqa: F811
+    """The Candidates list row's report facts (build document section 10)."""
     [found] = world.call("owner", "GET", f"{API}/jobs/{world.job}/candidates").json()["results"]
-    return found["has_report"], found["vhint_report_status"], found["vhint_report_detail"]
+    return found["has_report"], found["progress_state"], found["progress"]
 
 
 def _dashboard_word(world: World) -> str:  # noqa: F811
@@ -549,10 +551,9 @@ def test_a_row_offers_the_report_exactly_when_the_route_opens_it(
 
 
 def test_a_paper_ended_by_monitoring_counts_as_finished(world: World) -> None:  # noqa: F811
-    _conversation(world, mode="'paper'", status="'terminated'", submit_reason="'session_ended'")
-    assert _row(world) == (
-        False, "Processing", "The assessment is finished. The V-HINT Analysis is being written."
-    )
+    _conversation(world, mode="'paper'", status="'terminated'", submit_reason="'session_ended'",
+                  invitation_sent_at="now()")
+    assert _row(world) == (False, job_candidates.STATE_WRITING, job_candidates.PROGRESS_WRITING)
     assert _dashboard_word(world) == "Processing"
 
 
@@ -569,7 +570,7 @@ def test_the_job_list_says_an_analysis_is_being_written_or_failed(world: World) 
     sql("DELETE FROM assessment_conversations WHERE job_candidate_link_id = :l", l=world.link)
     graded(world, days_ago=0, mode="paper")
     consent(world, "consented")
-    assert _listed(world) == [_row(world)[1:] + (None,)] == [
+    assert _listed(world) == [
         ("Processing", report_status.VHINT_STATUS_DETAIL["Processing"], None)
     ]
     # One failed run is a failed report: never "being written" after failure.
@@ -801,7 +802,7 @@ def test_a_refusal_of_the_earlier_download_text_leaves_the_report_to_read(world:
 def test_no_message_after_a_refusal_says_the_result_can_be_opened_here() -> None:
     now = datetime.now(timezone.utc)
     for word in (report_access.DECLINED, report_access.WITHDRAWN):
-        for version in (1, report_access.VIDEO_VERSION):
+        for version in (1, report_access.VIEWING_VERSION):
             for request in (None, report_access.REQUEST_PENDING, report_access.REQUEST_DECLINED):
                 shared = report_access.sharing(
                     report_access.AccessFacts(
@@ -811,10 +812,11 @@ def test_no_message_after_a_refusal_says_the_result_can_be_opened_here() -> None
                 )
                 said = [
                     refusal[1]
-                    for refusal in (shared.read, shared.download, shared.watch, shared.keep_video)
+                    for refusal in (shared.read, shared.download)
                     if refusal is not None
                 ]
-                assert len(said) >= 3
+                # The earliest text named the download only; a later one viewing too.
+                assert len(said) == (2 if version >= report_access.VIEWING_VERSION else 1)
                 for sentence in said:
                     assert "no current consent" in sentence
                     assert not re.search(r"\b(view|read|watch|open|candidate)", sentence, re.IGNORECASE), sentence
@@ -908,19 +910,19 @@ def test_the_table_offers_no_report_that_may_not_be_opened(world: World) -> None
     store(world)
     consent(world, "consented")
 
-    assert _row(world) == (True, "Available", None)
+    assert _row(world)[0] is True
     sql("UPDATE assessment_consents SET report_download = 'withdrawn' "
         "WHERE job_candidate_link_id = :l", l=world.link)
-    assert _row(world) == (False, "Not available", report_access.REPORT_NOT_SHARED)
+    assert _row(world)[0] is False
 
 
 def test_the_consent_recorded_today_is_the_one_that_opens_both() -> None:
     from app.models.dual_mode import AssessmentConsent
     from app.services import assessment_consent
 
-    # The AI interview's text (3) opens the report and the transcript, and
-    # names no video; the video text (2) opened both and is no longer taken.
-    assert assessment_consent.SHARING_VERSION == report_access.VIDEO_VERSION + 1
+    # The AI interview's text (3) opens the report and the transcript; there
+    # is no video any more (owner, 2026-12-28).
+    assert assessment_consent.SHARING_VERSION > report_access.VIEWING_VERSION
     for word in ("consented", "declined", "withdrawn"):
         for version in (1, 2, 3):
             row = AssessmentConsent(report_download=word, report_download_version=version)
@@ -929,11 +931,10 @@ def test_the_consent_recorded_today_is_the_one_that_opens_both() -> None:
             if version == assessment_consent.SHARING_VERSION:
                 opened = (shared.read, shared.download) == (None, None)
                 assert opened is assessment_consent.covers_sharing(row), (word, version)
-            assert (shared.watch is None) is (word == "consented" and version in (1, 2))
 
 
 def test_no_sentence_about_sharing_blames_the_candidate() -> None:
-    for said in (report_access.REPORT_NOT_SHARED, report_access.VIDEO_NOT_SHARED):
+    for said in (report_access.REPORT_NOT_SHARED,):
         assert not re.search("candidate|refused|declined|withdr", said, re.IGNORECASE)
 
 

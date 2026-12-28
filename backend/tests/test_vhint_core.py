@@ -278,7 +278,8 @@ async def test_lock_then_generate(world, monkeypatch) -> None:
         assert js and js[0]["ref"] == "J1" and items[-len(js):] == js
         heard = next(i for i in js if i["question"].startswith("What have you heard"))
         assert heard["answer"] is None
-        assert heard["private_topic"] == "Private answer. Topic for discussion: work hours and load."
+        # The bare topic: the page and the PDF print the sentence around it once.
+        assert heard["private_topic"] == "work hours and load"
         assert PRIVATE not in json.dumps(content) and "Kavitha" not in json.dumps(content)
         # Step 5: no employer account reads the words, on any route that shows answers.
         for path in (f"/api/v2/vhint/links/{link}", f"/api/v2/assessments/transcripts/links/{link}"):

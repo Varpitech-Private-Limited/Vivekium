@@ -284,6 +284,18 @@ describe("the clock", () => {
 });
 
 describe("the end", () => {
+  it("never stops a candidate for credits: with none left the interview starts and finishes", async () => {
+    update((draft) => {
+      const pool = draft.workspaces.find((item) => item.companyId === "co-northwind")!;
+      Object.assign(pool, { lots: [], ledger: [{ id: "led-none", at: "2026-12-01T00:00:00.000Z", event: "added", delta: 0, note: "Test" }] });
+    });
+    expect(left()).toBe(0);
+    const out = await begin();
+    expect(out.status).toBe("active");
+    // The candidate is never stopped (build document section 11).
+    expect((await finishAll(out)).status).toBe("completed");
+  });
+
   it.each([["Junior"], ["CXO"]])("a %s interview ends once every need is covered, uses one report, and reads in words", async (level) => {
     const before = left();
     let out = await begin(level);

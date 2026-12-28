@@ -208,9 +208,6 @@ DESKTOP_CHROME = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
-#: The main questions of an Entry Level interview.
-QUESTIONS = 25
-
 #: The per-job answer an application posts (owner 2026-12-21).
 VALIDATION = {
     "role_interest": (
@@ -480,25 +477,46 @@ def _apply(
 
 # ── The interview ───────────────────────────────────────────────────────────
 
-#: Every main answer is long enough to move on; the questions here get one
-#: short answer first, so each is followed up once.
-FOLLOWED_UP = (3, 11)
+#: Every main answer is long enough to cover what it was asked; the questions
+#: here get one short answer first, so each is followed up once.
+FOLLOWED_UP = (2, 3)
 SHORT_ANSWER = "I am not sure."
 
 
 def _answer_for(number: int) -> str:
     return (
-        f"For question {number} I reconciled the settlement files against the ledger, "
-        "found the breaks, fixed the matching rule and added an alert for the next run."
+        f"For question {number} I reconciled the settlement files against the ledger "
+        "myself, found the breaks between the partner bank totals and our entries, "
+        "fixed the matching rule that dropped late files, added an alert for the next "
+        "run, and the open breaks fell to none within the week."
     )
 
 
+#: On the clock's ending, the candidate answers this many questions and leaves
+#: the rest to the clock (past the follow-ups, short of closing the coverage).
+ANSWERED_BEFORE_THE_CLOCK = max(FOLLOWED_UP) + 1
+
+
+def _ready(client: Client, view: dict[str, Any]) -> dict[str, Any]:
+    """Press Ready when the turn on screen waits for it: the question opens and
+    its time starts (build document section 5)."""
+    if not view.get("awaiting_ready"):
+        return view
+    status, opened = client.call(
+        "ready", "POST", f"{ASSESS}/conversations/{view['conversation_id']}/ready",
+        json={"turn_seq": view["turn_seq"]},
+    )
+    _expect("ready", status, opened, 200)
+    return opened
+
+
 def _interview(client: Client, state: JourneyState, view: dict[str, Any], *, finish: bool) -> None:
-    """Answer the interview in order. `finish=False` leaves the last question
-    unanswered, so the clock ends it."""
+    """Answer the interview in order until the coverage closes it (there is no
+    fixed number of questions). `finish=False` answers
+    `ANSWERED_BEFORE_THE_CLOCK` and leaves the rest, so the clock ends it."""
     url = f"{ASSESS}/conversations/{view['conversation_id']}/respond"
-    last = QUESTIONS if finish else QUESTIONS - 1
-    for number in range(1, last + 1):
+    number = 0
+    while view["status"] == "active":
         if view["waiting"]:
             # The question was not written yet: the worker writes it, and the
             # browser's poll of the start shows it.
@@ -507,9 +525,14 @@ def _interview(client: Client, state: JourneyState, view: dict[str, Any], *, fin
                 "poll", "POST", f"{ASSESS}/conversations/links/{state.link}/start"
             )
             _expect("poll", status, view, 200)
-        if view["question_number"] != number or view["turn_kind"] != "main" or view["waiting"]:
+            continue
+        if not finish and number == ANSWERED_BEFORE_THE_CLOCK:
+            return
+        number += 1
+        if view["question_number"] != number or view["turn_kind"] != "main":
             raise JourneyError(f"question {number} is not on screen: {view['progress_label']}")
         if number in FOLLOWED_UP:
+            view = _ready(client, view)
             status, view = client.call(
                 "answer", "POST", url, json={"turn_seq": view["turn_seq"], "answer": SHORT_ANSWER},
             )
@@ -517,13 +540,16 @@ def _interview(client: Client, state: JourneyState, view: dict[str, Any], *, fin
             if view["turn_kind"] != "follow_up":
                 raise JourneyError(f"a short answer to question {number} was not followed up")
         answer = _answer_for(number)
+        view = _ready(client, view)
         status, view = client.call(
             "answer", "POST", url, json={"turn_seq": view["turn_seq"], "answer": answer},
         )
         _expect("answer", status, view, 200)
         state.answered[number] = (answer, None)
     if finish and view["status"] != "completed":
-        raise JourneyError(f"the interview did not end after the last question: {view['status']}")
+        raise JourneyError(f"the interview did not end when the coverage closed: {view['status']}")
+    if finish and len(state.answered) <= max(FOLLOWED_UP):
+        raise JourneyError(f"the interview ended after {len(state.answered)} questions")
 
 
 def drive(
@@ -533,7 +559,7 @@ def drive(
     """The journey, from an empty funded tenant to the recruiter reading words.
 
     `expire` moves the interview past its deadline: given, the candidate
-    leaves the last question unanswered and the clock ends it."""
+    answers a few questions, leaves the rest, and the clock ends it."""
     # ── Leadership Intelligence: the CEO and the department's head save ───
     client.as_leader("ceo")
     status, body = client.call(
@@ -687,11 +713,25 @@ def drive(
     _expect("accept_consent", status, body, 200)
     gate("proctoring_opened", state)
 
+    # Join and Stay comes first, in its own step (build document section 6):
+    # the first option of every question, so its checks are asked.
+    join_stay_url = f"{ASSESS}/conversations/links/{state.link}/join-stay"
+    status, body = client.call("join_stay", "GET", join_stay_url)
+    _expect("join_stay", status, body, 200)
+    for question in body["questions"]:
+        status, saved = client.call(
+            "join_stay_answer", "PUT", join_stay_url,
+            json={"key": question["key"], "answer": {"choices": [question["options"][0]]}},
+        )
+        _expect("join_stay_answer", status, saved, 200)
+    status, body = client.call("join_stay_finish", "POST", f"{join_stay_url}/finish")
+    _expect("join_stay_finish", status, body, 200)
+
     status, opened = client.call(
         "start", "POST", f"{ASSESS}/conversations/links/{state.link}/start"
     )
     _expect("start", status, opened, 200)
-    if opened["status"] != "active" or opened["total_questions"] != QUESTIONS:
+    if opened["status"] != "active" or opened["question_number"] != 1:
         raise JourneyError(f"the start did not open the interview: {opened['progress_label']}")
     gate("started", state)
 

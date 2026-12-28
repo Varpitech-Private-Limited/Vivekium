@@ -1,6 +1,7 @@
 """Video playback and download are gone (owner, 2026-12-28: "NO video recording
 any more, only audio"). The `/videos` routes, their schemas, the access module,
-the delivery-URL settings and the list words are removed; stored recordings are
+the delivery-URL settings, the list words and the video verbs of the sharing
+decision are removed; stored recordings are
 only deleted (`pickready.purge_assessment_media`)."""
 from __future__ import annotations
 
@@ -14,6 +15,9 @@ GONE = re.compile(
     r"|video_(?:preview|download)_url_ttl_seconds\b"
     r"|VIDEO_(?:PREVIEW|DOWNLOAD)_URL_TTL_SECONDS\b"
     r"|video_status_detail\b|video_recording_status\b"
+    # The video verbs of the sharing decision (`report_access`).
+    r"|VIDEO_NOT_SHARED\b|VIDEO_VIEW_ONLY\b|VIDEO_VERSION\b|video_consented\b"
+    r"|keeps_video\b|keep_video\b|video_download_allowed\b"
 )
 
 ROOTS = (
@@ -30,6 +34,8 @@ def test_the_pattern_matches_a_sample() -> None:
     assert GONE.search("from app.services import assessment_video_access as v")
     assert GONE.search("VIDEO_PREVIEW_URL_TTL_SECONDS=300")
     assert GONE.search("settings.video_download_url_ttl_seconds")
+    assert GONE.search("report_access.VIDEO_NOT_SHARED")
+    assert GONE.search("retention_consent.video_download_allowed(candidate)")
     assert not GONE.search("app.services.assessment_report_status")
 
 

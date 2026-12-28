@@ -12,9 +12,9 @@ import pathlib
 
 from pypdf import PdfReader
 
-from app.schemas.vhint_report import VHintReport
-from app.services.vhint import join_stay, likely, pdf, reading
-from tests.vhint_report_fixture import payload
+from app.schemas.vhint_report_v14 import VHintReport
+from app.services.vhint import join_stay, likely, pdf, reading, sections
+from tests.vhint_v14_fixture import payload
 
 #: Distinct words a candidate might type; none may be shown anywhere.
 SECRETS = ("Zubeida", "scandal", "embezzled", "quietly", "Thornbury")
@@ -46,13 +46,12 @@ def _answers() -> dict:
 
 
 def _report(answers: dict) -> dict:
-    report = payload(4)
-    readings = likely.readings(answers, INPUTS, STATED)
-    remark = " ".join(["The candidate shared what matters to them in this move."] * 8)
-    written = {"remark": remark, "questions": ["What would help you decide?"] * 3}
-    for one in readings:
-        report[one.key] = likely.block(one, written)
-    report["transcript"] = join_stay.with_transcript(report["transcript"], answers, 3)
+    """The Version 14 report with the Join and Stay answers as the writer adds
+    them (`generation`: `sections.join_stay_answers`)."""
+    report = payload()
+    report["questions_answers"]["items"] += sections.join_stay_answers(
+        join_stay.employer_items(answers, 3)
+    )
     return VHintReport.model_validate(report).model_dump()
 
 
@@ -74,18 +73,18 @@ def test_no_private_word_in_the_report_its_pdf_or_the_view_without_detail() -> N
     report = _report(answers)
     _absent(json.dumps(report), "the report")
     reader = PdfReader(io.BytesIO(pdf.render(VHintReport.model_validate(report))))
-    _absent(" ".join(page.extract_text() for page in reader.pages), "the PDF")
+    printed = " ".join(page.extract_text() for page in reader.pages)
+    _absent(printed, "the PDF")
     _absent(json.dumps(reading.without_detail(report)), "the view without detail")
-    # The topic is what every employer reads instead.
-    section = report["transcript"]["sections"][-1]
-    assert section["key"] == join_stay.TRANSCRIPT_KEY
-    shown = {item["question"]: item["answer"] for item in section["items"]}
-    assert shown[join_stay._BY_KEY["heard"].text] == (
-        "Private answer. Topic for discussion: work culture."
-    )
-    assert join_stay.PRIVATE_NOTE in report["transcript"]["note"]
+    # The topic is what every employer reads instead, once, in one sentence.
+    items = {item["question"]: item for item in report["questions_answers"]["items"]}
+    heard = items[join_stay._BY_KEY["heard"].text]
+    assert (heard["answer"], heard["private_topic"]) == (None, "work culture")
+    assert "Topic for discussion: work culture." in " ".join(printed.split())
+    assert "Topic for discussion: Private answer" not in " ".join(printed.split())
+    assert join_stay.PRIVATE_NOTE in report["questions_answers"]["note"]
     # A shared answer keeps its exact words.
-    assert shown[join_stay._BY_KEY["urgency"].text] == 'I need to move soon. "My lease ends soon."'
+    assert items[join_stay._BY_KEY["urgency"].text]["answer"] == 'I need to move soon. "My lease ends soon."'
 
 
 def test_the_model_is_never_given_a_private_word() -> None:

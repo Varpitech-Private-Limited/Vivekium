@@ -299,9 +299,15 @@ def test_no_candidate_route_serves_the_v_hint_report():
 
 
 def test_many_items_never_asked_do_not_read_as_repeated_paragraphs():
+    from app.services.assessment_conversation import coverage
+
+    # The time-up reason has two sentences; the second must not repeat on every
+    # item the clock left unasked, or the report could never be written.
     lines = {f"parts[0].items[{n}].remark": analysis.not_graded_line(name, reason)
              for n, (name, reason) in enumerate([("Depth", grades.NOT_ASKED), ("Influence", grades.NOT_ASKED),
-                                                 ("Sector", grades.NO_FOLLOW_UP), ("Stage", grades.NO_FOLLOW_UP)])}
+                                                 ("Sector", grades.NO_FOLLOW_UP), ("Stage", grades.NO_FOLLOW_UP),
+                                                 ("Python", coverage.NOT_ASKED_SYSTEM_REASON),
+                                                 ("SQL", coverage.NOT_ASKED_SYSTEM_REASON)])}
     assert text_rules.said_twice(lines) == []
 
 

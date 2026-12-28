@@ -32,7 +32,8 @@ def test_what_the_migration_copied_still_says_what_the_code_says() -> None:
     module = _migration()
     content = {"origin": "before_cycles", "contract": {"version": 2, "digest": "d"}, "é": [1, None]}
     assert module._digest(content) == evaluation_cycles.digest_of(content)
-    assert (*module.SOURCES_BEFORE, "cycle") == SNAPSHOT_SOURCES
+    # Migration 0175 added "publish": a job locks at publication (section 9).
+    assert (*module.SOURCES_BEFORE, "cycle", "publish") == SNAPSHOT_SOURCES
     assert {**spec.LEGACY_JOB_GRADES, **module.OLD_LEVELS} == spec.LEGACY_JOB_GRADES
     assert all(
         old == new for old, new in spec.LEGACY_JOB_GRADES.items() if old not in module.OLD_LEVELS

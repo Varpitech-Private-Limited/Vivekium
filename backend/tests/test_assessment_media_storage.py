@@ -266,20 +266,3 @@ def test_the_retention_module_reaches_no_proctoring_and_no_scorer() -> None:
 
 
 # ── Consent and authorization are unchanged and still enforced ───────────────
-
-
-def test_download_still_refuses_a_never_asked_consent() -> None:
-    """NULL means the candidate was never asked, and absence of consent is
-    never consent. Restated here because the set of artifacts this rule
-    governs grew on 2026-09-22 while the rule itself did not."""
-    from app.services import retention_consent
-
-    class _Candidate:
-        retain_video_consent = None
-
-    candidate = _Candidate()
-    assert not retention_consent.video_download_allowed(candidate)
-    candidate.retain_video_consent = False
-    assert not retention_consent.video_download_allowed(candidate)
-    candidate.retain_video_consent = True
-    assert retention_consent.video_download_allowed(candidate)

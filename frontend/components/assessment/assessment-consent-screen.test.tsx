@@ -36,7 +36,7 @@ function terms(overrides: Partial<AssessmentConsentTerms> = {}): AssessmentConse
     checkbox_label: LABEL,
     consent_version: "2026-12-28.2",
     privacy_policy_version: "2026-12-28",
-    terms_version: "2026-12-28",
+    terms_version: "2026-12-28.2",
     ...overrides,
   };
 }

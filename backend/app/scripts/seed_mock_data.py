@@ -2206,7 +2206,8 @@ async def fill_email_log(session: AsyncSession, dry_run: bool) -> dict[str, int]
         if bucket < 9:
             email_type = "application_confirmation"
         elif bucket < 14:
-            email_type = "assessment_reminder"
+            # One assessment email per candidate per job, no reminder (section 10).
+            email_type = "assessment_invitation"
         elif not row["has_report"]:
             # Never tell someone they are shortlisted or rejected before their
             # assessment exists  -  the two screens would contradict each other.

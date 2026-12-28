@@ -442,12 +442,13 @@ def test_the_analysis_without_detail_carries_no_answer_and_no_evidence(world: Wo
     # The names of the skills and the job's own outcomes keep their match words;
     # nothing else is there.
     assert set(re.findall("PRIVATE [a-z]+", short.text)) == {"PRIVATE sub", "PRIVATE outcome"}
-    # What the page reads is still there.
-    assert [block["grade"] for block in body["parameters"]] == ["Matching"] * 4
-    assert body["overall"]["grade"] == "Matching"
-    assert {"label": "Current pay, as stated", "value": "x"} in body["candidate"]["facts"]
-    assert body["stay"]["signals"] == []
-    assert body["transcript"]["sections"] == []
+    # What the page reads is still there: every grade, as the full view has it
+    # (the Version 14 shape, build document section 8); no answer is.
+    whole = full.json()
+    assert body["summary"]["overall"] == whole["summary"]["overall"]
+    assert [part["grade"] for part in body["parts"]] == [part["grade"] for part in whole["parts"]]
+    assert body["join_stay"]["join"]["grade"] == whole["join_stay"]["join"]["grade"]
+    assert body["questions_answers"]["items"] == []
     # The rest of the detail stays closed to the Recruiter.
     for path in (
         f"{V2}/assessments/reports/links/{world.link}",
@@ -469,14 +470,18 @@ def test_a_recommendation_does_not_answer_with_the_report(world: World) -> None:
     assert given.status_code == 200, given.text
     assert set(given.json()) == {"job_id", "decision", "can_decide"}
     assert given.json()["decision"]["choice"] == "Hold"
-    # Whatever they choose, the refusal is the same: it must not say which word agrees.
+    # There is no V-HINT recommendation to agree with (build document section
+    # 10): the answer depends on the word alone and carries nothing of the report.
     said = {
-        (answer.status_code, answer.text)
-        for answer in (
-            world.call("cxo", "POST", f"{path}/manager-decision", json={"decision": word}) for word in spec.DECISIONS
-        )
+        word: world.call("cxo", "POST", f"{path}/manager-decision", json={"decision": word})
+        for word in spec.DECISIONS
     }
-    assert len(said) == 1 and said.pop()[0] == 422
+    assert {word: answer.status_code for word, answer in said.items()} == {
+        spec.DECISION_SHORTLIST: 200, spec.DECISION_HOLD: 200, spec.DECISION_NOT_SHORTLISTED: 422,
+    }
+    assert said[spec.DECISION_NOT_SHORTLISTED].json()["detail"] == "Give a short reason for Not shortlisted."
+    for word in (spec.DECISION_SHORTLIST, spec.DECISION_HOLD):
+        assert set(said[word].json()) == {"job_id", "decision", "can_decide"}
 
 
 def test_downloading_the_analysis_takes_the_right_to_read_it(world: World) -> None:

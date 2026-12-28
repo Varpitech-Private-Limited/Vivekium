@@ -659,7 +659,7 @@ export default function CreateJobPage() {
               </div>
               {lowerThanSuggested ? (
                 <p className="text-sm">
-                  This level is lower than suggested. The V-HINT report will say
+                  This level is lower than suggested. The V-HINT Analysis will say
                   &ldquo;Assessed at {form.grade} level&rdquo;.
                 </p>
               ) : null}

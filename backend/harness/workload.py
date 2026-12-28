@@ -1024,8 +1024,18 @@ def _answer_every_question(app_client: Application, ctx: ScenarioContext) -> Non
     if turn_seq < 1:
         return
     conversation = ctx.world.id("conversation")
+    # Ready opens the question on screen and starts its time (build document
+    # section 5); the browser presses it whenever the turn waits for it. A
+    # fresh start shows a question that waits.
+    awaiting = True
     for turn in range(_MAX_TURNS):
         ctx.facts["assessment_last_turn"] = turn_seq
+        if awaiting:
+            app_client.request(
+                ctx, "answer_every_question", "POST",
+                f"{V2}/assessments/conversations/{conversation}/ready",
+                json={"turn_seq": turn_seq}, note=f"ready {turn + 1}",
+            )
         observed = app_client.request(
             ctx,
             "answer_every_question",
@@ -1044,6 +1054,7 @@ def _answer_every_question(app_client: Application, ctx: ScenarioContext) -> Non
             ctx.stage("assessment_completed")
             return
         turn_seq = int(observed.body.get("turn_seq") or 0)
+        awaiting = bool(observed.body.get("awaiting_ready"))
     ctx.facts["assessment_turns"] = _MAX_TURNS
     ctx.stage("assessment_did_not_complete")
 

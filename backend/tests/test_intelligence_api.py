@@ -323,13 +323,21 @@ def test_create_publish_and_change_a_requisition(api: Api, co: Company) -> None:
 
 
 def test_editing_the_job_itself_records_the_change(api: Api, co: Company) -> None:
-    job = co.job()
-    # The band, level, pay and location are locked once published (build
-    # document section 9); the department is not.
-    api("PATCH", f"{V1}/jobs/{job}", json={
-        "department": "Platform", "requisition": {"change_reason": "Team moved"}})
-    rows = co.sql("SELECT field, old_value, new_value, reason FROM requisition_changes WHERE job_id = :j", j=job)
-    assert [tuple(r.values()) for r in rows] == [("department", "Engineering", "Platform", "Team moved")]
+    """Build document section 15: how often a job was changed before
+    publishing, what and by whom. Once published it is locked (section 9): an
+    edit of a locked field is refused and records nothing."""
+    events = ("SELECT kind, field, old_value, new_value, actor_user_id FROM job_lifecycle_events "
+              "WHERE job_id = :j ORDER BY occurred_at, id")
+    draft = co.job(approved=None)
+    api("PATCH", f"{V1}/jobs/{draft}", json={"department": "Platform"})
+    assert [tuple(r.values()) for r in co.sql(events, j=draft)] == [
+        ("changed_before_publish", "department", "Engineering", "Platform", co.owner.user_id)
+    ]
+    published = co.job()
+    before = (co.sql(events, j=published), co.sql("SELECT id FROM requisition_changes WHERE job_id = :j", j=published))
+    api("PATCH", f"{V1}/jobs/{published}", 409, json={"title": "Staff Engineer"})
+    after = (co.sql(events, j=published), co.sql("SELECT id FROM requisition_changes WHERE job_id = :j", j=published))
+    assert after == before
 
 
 def test_an_approval_date_is_typed_only_for_an_imported_job(api: Api, co: Company) -> None:

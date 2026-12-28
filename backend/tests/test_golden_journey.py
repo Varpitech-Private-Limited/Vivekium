@@ -4,7 +4,7 @@ One customer, one job, two applicants (one assessed, one rival who only
 applies), from an empty funded tenant to the recruiter reading the executive
 profile, over the real routes, in CONTRACT v10's order (JD, skills drafted
 from it, Save Skills, the Final Job Posting
-preview, publish, and the first application freezing the JD and skills), with exactly one service faked at its
+preview, and publish freezing the JD and skills), with exactly one service faked at its
 boundary: the model (at the router), plus the in-memory object store standing in
 for S3 as infrastructure. The sequence lives in `harness.golden_journey` so
 this module and the harness scenario drive the same journey.
@@ -58,6 +58,7 @@ from app.core.security import AUDIENCE_CANDIDATE, AUDIENCE_ORG
 from app.main import app
 from app.models.user import User
 from app.services import rating
+from app.services.assessment_conversation import clock
 from app.services.vhint import analysis, spec, text_rules
 from app.services.vhint import grades as vhint_grades
 from app.workers import dispatch as dispatch_mod
@@ -269,14 +270,14 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
             "SELECT id FROM assessment_conversations WHERE job_candidate_link_id = :l",
             l=str(state.link),
         ), "applying created an assessment"
-        # CONTRACT v10: the FIRST genuine application froze the job, in its own
-        # transaction; the rival's added nothing.
+        # Build document section 9: publication froze the job; the two
+        # applications added nothing.
         snapshots = await _rows(
             "SELECT id, source, locked_by_link_id FROM job_skill_snapshots WHERE job_id = :j",
             j=job,
         )
         assert [(row.source, row.locked_by_link_id) for row in snapshots] == [
-            ("application", state.link)
+            ("publish", None)
         ], snapshots
         state.responses["frozen_snapshot"] = snapshots[0].id
         frozen_context = await _rows(
@@ -333,11 +334,11 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
             l=str(state.link),
         )
         composition = record[0].composition_json
-        assert composition["format"] == "ai_interview_v1"
-        assert composition["total"] == journey.QUESTIONS, composition["total"]
-        prepared = {s["position"] for s in composition["slots"] if s["phase"] == "prepared"}
-        # The prepared positions and the two reserves are written; the rest live.
-        assert {row.ordinal for row in rows} == prepared | {1001, 1002}, rows
+        # The coverage conversation: a prepared pool that covers every
+        # sub-parameter, no fixed count (build document section 13).
+        assert (composition["format"], composition["engine"]) == ("ai_interview_v1", "coverage")
+        assert composition["pool"], composition
+        assert {row.ordinal for row in rows} == {q["ordinal"] for q in composition["pool"]}, rows
     elif name == "proctoring_opened":
         rows = await _rows(
             "SELECT outcome, face_descriptor_baseline IS NOT NULL AS has_baseline "
@@ -361,7 +362,7 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
         )
         row = rows[0]
         assert row.started_at is not None
-        # The start BINDS the snapshot the application took; it writes none.
+        # The start BINDS the snapshot publication took; it writes none.
         assert row.skill_snapshot_id == state.responses["frozen_snapshot"]
         assert len(await _rows(
             "SELECT id FROM job_skill_snapshots WHERE job_id = :j", j=job
@@ -377,9 +378,12 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
             "JOIN candidate_questions q ON q.id = a.question_id WHERE a.conversation_id = :c",
             c=str(state.conversation),
         )
-        assert sorted(row.ordinal for row in rows) == sorted(state.answered), rows
-        extra = {row.ordinal for row in rows if row.answer_json.get("extra_kind") == "follow_up"}
-        assert extra == {n for n in journey.FOLLOWED_UP if n in state.answered}
+        # One row per question answered; a follow-up is kept on its question's
+        # row as the extra turn.
+        followed = [n for n in journey.FOLLOWED_UP if n in state.answered]
+        assert len(rows) == len(state.answered), rows
+        extra = [row for row in rows if row.answer_json.get("extra_kind") == "follow_up"]
+        assert len(extra) == len(followed), rows
     elif name == "completed":
         rows = await _rows(
             "SELECT status, submit_reason, started_at, completed_at, deadline_at, credit_event "
@@ -427,7 +431,14 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
             "WHERE report_id = :r",
             r=str(report.id),
         )
-        assert dimensions and all(row.assessment_status != "not_assessed" for row in dimensions)
+        assessed = [row for row in dimensions if row.assessment_status != "not_assessed"]
+        if by_candidate:
+            # The coverage closed the interview: every skill was asked.
+            assert dimensions and assessed == dimensions
+        else:
+            # The clock ended it early: what was never asked says so, with its
+            # reason, and is never a weakness (build document section 5).
+            assert assessed and all(row.remark for row in dimensions)
         conversation = await _rows(
             "SELECT contract_digest FROM assessment_conversations WHERE id = :c",
             c=str(state.conversation),
@@ -493,7 +504,13 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
         assert profile["overall_grade"] in rating.GRADES, profile["overall_grade"]
         items = profile["must_have"] + profile["nice_to_have"] + profile["behavioural"]
         assert profile["must_have"] and profile["behavioural"], "a V-HINT section is empty"
-        assert all(item["grade"] in rating.GRADES for item in items), [i["grade"] for i in items]
+        grades_shown = [item["grade"] for item in items]
+        if by_candidate:
+            assert all(grade in rating.GRADES for grade in grades_shown), grades_shown
+        else:
+            # The clock left some skills unasked: they say so, never a grade.
+            assert set(grades_shown) <= {*rating.GRADES, "Not assessed"}, grades_shown
+            assert set(grades_shown) & set(rating.GRADES), grades_shown
         assert all(item["remark"].strip() for item in items)
         proctoring = profile["proctoring"]
         assert proctoring, "the executive profile carries no proctoring section"
@@ -513,7 +530,8 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
 
 
 async def _expire(state: journey.JourneyState) -> None:
-    """Move the paper past its deadline, as an hour would."""
+    """Move the interview past its deadline (ninety minutes, build document
+    section 5), as the whole allowance and more would."""
     factory = _sessions()
     async with factory() as session:
         async with session.begin():
@@ -521,10 +539,10 @@ async def _expire(state: journey.JourneyState) -> None:
                 await session.execute(
                     text(
                         "UPDATE assessment_conversations SET started_at = started_at - "
-                        "interval '75 minutes', deadline_at = deadline_at - interval '75 minutes' "
+                        "make_interval(mins => :m), deadline_at = deadline_at - make_interval(mins => :m) "
                         "WHERE id = :c"
                     ),
-                    {"c": state.conversation},
+                    {"c": state.conversation, "m": clock.INTERVIEW_MINUTES + 15},
                 )
 
 

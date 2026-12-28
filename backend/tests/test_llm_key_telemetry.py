@@ -92,7 +92,7 @@ async def test_usage_accumulates_across_calls_and_models(monkeypatch) -> None:
     monkeypatch.setattr(llm_router, "_call_openai", _usage(100, 50))
     await llm_router.invoke_llm("extraction", [{"role": "user", "content": "a"}])
     await llm_router.invoke_llm("extraction", [{"role": "user", "content": "b"}])
-    await llm_router.invoke_llm("report_synthesis", [{"role": "user", "content": "c"}])
+    await llm_router.invoke_llm("dimension_evaluation", [{"role": "user", "content": "c"}])
 
     models = llm_router.model_stats()
     assert models[llm_providers.MODEL_LUNA]["prompt_tokens"] == 200

@@ -271,7 +271,7 @@ function SummaryPage({ report }: { report: VHintReport }) {
       <header className="flex flex-wrap items-center gap-5 rounded-[20px] bg-ink p-5 text-white roomy:px-6">
         <div className="min-w-0 flex-1 basis-60">
           <p className="text-body-sm font-semibold text-white/80">{header.title}</p>
-          <h1 id="vhint-summary-title" className="break-words font-display text-title leading-tight text-white">
+          <h1 id="vhint-summary-title" className="break-words font-display text-title font-semibold leading-tight text-white">
             {candidate.name}
           </h1>
           <p className="mt-0.5 text-base">{candidate.headline}</p>

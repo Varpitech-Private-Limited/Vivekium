@@ -217,8 +217,8 @@ def test_a_trial_invoice_states_its_thirty_day_term_and_the_indian_date(monkeypa
         billing_address="9 Lake Road, Chennai", billing_state_code="33", gstin="33ABCDE1234F1Z5",
     )
     text = _pdf_text(credit_packs.render_invoice_pdf(_purchase(), tenant, "Trial"))
-    assert "Unused reports are valid for 30 days from the date of this invoice." in text
-    assert "Vivekium reports: Trial" in text and "499.95" in text
+    assert "Unused credits are valid for 30 days from the date of this invoice." in text
+    assert "Vivekium credits: Trial" in text and "499.95" in text
     assert "Name: Acme Private Limited" in text and "Place of supply: Tamil Nadu (33)" in text
     assert "1,799.82" in text and "Round off 0.18" in text
     # 20:00 UTC on 21 December is 01:30 on the 22nd in India.

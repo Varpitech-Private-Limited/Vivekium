@@ -186,12 +186,13 @@ JOIN_STAY_KIND = "Join and Stay"
 
 def join_stay_answers(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """The Join and Stay questions (`join_stay.employer_items`) as J1, J2 and
-    so on. A private answer is its topic only, never its words."""
+    so on. A private answer is its topic only, never its words; the page and
+    the PDF print the sentence around it. A skipped one says it was skipped."""
     return [
         {"ref": f"J{item['number']}", "kind": JOIN_STAY_KIND, "mode": "Typed",
          "question": str(item["question"]),
-         "answer": None if item["private"] else str(item["answer"]),
-         "private_topic": str(item["answer"]) if item["private"] else None}
+         "answer": None if item.get("topic") else str(item["answer"]),
+         "private_topic": item.get("topic")}
         for item in items
     ]
 

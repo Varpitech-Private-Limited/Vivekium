@@ -213,47 +213,24 @@ def test_a_diverged_vocabulary_raises_rather_than_rendering(overrides):
 # ── Column 4: the Vivekium Grade ─────────────────────────────────────────────
 
 
-def test_column_4_is_the_word_for_the_rank_the_ranked_table_sorts_by():
-    """ONE rank expression (`yukti.ranking`), so the dashboard and the job page
-    can never order one job's candidates two ways. The word is the scale's."""
+def test_column_4_is_the_resume_only_ai_match():
+    """Item 8 (build document 2026-12-27): the same resume shows the same AI
+    Match everywhere, so column 4 is column 3's word, never a blend with the
+    assessment or a Must-have cap."""
     assembled = dashboard.assemble_row(
-        row(**_scored(80), ready_pick_rank=91.0, has_assessment_grade=True)
+        row(**_scored(80), ready_pick_rank=80.0, has_assessment_grade=True, must_have_failed=True)
     )
-    assert assembled.ranking_label == rating.GRADE_HIGHLY
-    assert assembled.ranking_state == dashboard.STATE_HIGHLY
-    assert dashboard.BASIS_WITH_ASSESSMENT in assembled.ranking_note
-
-
-def test_a_resume_only_grade_says_so():
-    assembled = dashboard.assemble_row(row(**_scored(80), ready_pick_rank=80.0))
-    assert assembled.ranking_label == rating.GRADE_MATCHING
-    assert assembled.ranking_note.startswith(dashboard.BASIS_RESUME_ONLY)
-
-
-def test_an_assessment_over_an_unread_resume_says_the_assessment_alone_decided():
-    assembled = dashboard.assemble_row(
-        row(
-            ai_match_status=yukti_config.STATUS_NOT_ASSESSED,
-            ai_match_failure_reason=yukti_config.FAILURE_NO_RESUME_TEXT,
-            ready_pick_rank=66.0,
-            has_assessment_grade=True,
-        )
+    assert (assembled.ranking_label, assembled.ranking_state) == (
+        rating.GRADE_MATCHING, dashboard.STATE_MATCHING
     )
-    assert assembled.ranking_label == rating.GRADE_PARTLY
-    assert assembled.ranking_note.startswith(dashboard.BASIS_ASSESSMENT_ONLY)
+    assert assembled.ranking_label == assembled.ai_match_label
+    assert assembled.ranking_note == assembled.ai_match_note
 
 
-def test_a_failed_must_have_is_named_beside_the_capped_grade():
-    assembled = dashboard.assemble_row(
-        row(
-            **_scored(100),
-            ready_pick_rank=float(yukti_ranking.must_have_ceiling()),
-            has_assessment_grade=True,
-            must_have_failed=True,
-        )
-    )
-    assert assembled.ranking_label == rating.GRADE_PARTLY
-    assert dashboard.MUST_HAVE_CAPPED_NOTE in assembled.ranking_note
+def test_the_dashboard_reads_the_lists_ai_match_key():
+    """One key: `yukti.ranking.pre_score_sql`, never the old blend."""
+    assert dashboard._AI_MATCH_RANK_SQL == yukti_ranking.pre_score_sql("link")
+    assert yukti_ranking.pre_score_sql("link") in dashboard._ready_pick_rank_sql()
 
 
 def test_no_rank_repeats_column_3s_reason_rather_than_inventing_a_grade():
@@ -340,27 +317,13 @@ def test_the_confidence_dot_is_always_accompanied_by_words():
 # ── The AI Match filter and the scale's cut-points ───────────────────────────
 
 
-def test_the_filter_ranges_agree_with_the_scale_everywhere():
-    """The filter's SQL ranges are read off `rating.grade_for_percent`, never
-    retyped. Swept on a fine grid so a cut-point moved off a whole number, or
-    a range that overlaps its neighbour, fails here rather than filtering one
-    candidate into two grades."""
-    for step in range(0, 10001, 5):
-        value = step / 100
-        inside = []
-        for grade in rating.GRADES:
-            floor, ceiling = dashboard.grade_range(grade)
-            if floor <= value and (ceiling is None or value < ceiling):
-                inside.append(grade)
-        assert inside == [rating.grade_for_percent(value)], value
-
-
-def test_the_filter_sql_carries_no_caller_text():
-    """Only bounds travel, as bound parameters; the word never reaches SQL."""
-    clause, params = dashboard._ai_match_clause([rating.GRADE_MATCHING])
-    assert rating.GRADE_MATCHING not in clause
-    floor, ceiling = dashboard.grade_range(rating.GRADE_MATCHING)
-    assert sorted(params.values()) == [floor, ceiling]
+def test_the_filter_is_the_candidates_lists_own():
+    """One implementation (build document item 8): the dashboard's AI Match
+    filter is `yukti.ranking.grade_filter_sql`, and the word never reaches SQL."""
+    clause, params = dashboard._ai_match_clause([rating.GRADE_MATCHING, rating.GRADE_HIGHLY])
+    assert rating.GRADE_MATCHING not in clause and params == {}
+    for grade in (rating.GRADE_MATCHING, rating.GRADE_HIGHLY):
+        assert yukti_ranking.grade_filter_sql(grade, "link") in clause
 
 
 # ── Nothing numeric leaves the row ───────────────────────────────────────────

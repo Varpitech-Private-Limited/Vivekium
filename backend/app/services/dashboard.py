@@ -27,11 +27,11 @@ no exception (D3), and spec v4 had already forbidden letter grades. So:
   * Column 3, AI MATCH, is Yukti's reading of the RESUME alone: one of the
     four `services/rating` words, or a status word when Yukti has not read the
     resume or could not. It is an early signal and renders muted.
-  * Column 4, VIVEKIUM GRADE, is the word for the ONE rank the recruiter's
-    ranked table also sorts by: `yukti.ranking.rank_score_sql`, the resume
-    check blended with the Tatva Assessment and capped by a failed Must-have.
-    Reading the same expression is what keeps the dashboard and the job page
-    from ever ordering one job's candidates two different ways.
+  * Column 4, VIVEKIUM GRADE, is the same resume-only AI Match the Candidates
+    list shows, read from the same key (`yukti.ranking.pre_score_sql`): the
+    same resume shows the same AI Match everywhere, never blended with the
+    assessment (build document 2026-12-27, item 8). The V-HINT Analysis stands
+    beside it.
 
 Both words are chosen HERE from the internal score, server-side, and the score
 itself never leaves this module: `DashboardRow` has no numeric assessment
@@ -179,10 +179,7 @@ AI_MATCH_GRADES: tuple[str, ...] = rating.GRADES
 #: link ranked by the retired matcher before Yukti existed (WP-B's migration
 #: carries its old score across so no live table goes unordered on deploy
 #: day); it reads as a grade with a note saying so.
-_READ_STATUSES: tuple[str, ...] = (
-    yukti_config.STATUS_SCORED,
-    yukti_config.STATUS_LEGACY,
-)
+_READ_STATUSES: tuple[str, ...] = yukti_ranking.RANKED_STATUSES
 
 #: The status words and the sentences under them are the ranked table's own,
 #: read from `yukti.projection` and `yukti.ranking` rather than retyped, so the
@@ -203,12 +200,6 @@ LEGACY_NOTE = yukti_projection.LINE_LEGACY
 #: that has no sentence for it.
 NOT_ASSESSED_NOTES: dict[str, str] = dict(yukti_projection.FAILURE_LINES)
 
-BASIS_RESUME_ONLY = "Resume check only"
-BASIS_WITH_ASSESSMENT = "Tatva Assessment and resume check"
-BASIS_ASSESSMENT_ONLY = "Tatva Assessment only"
-MUST_HAVE_CAPPED_NOTE = (
-    "Capped: a Must-have skill was not demonstrated in the assessment."
-)
 
 
 @dataclass(frozen=True)
@@ -271,22 +262,9 @@ def ai_match_word(
     )
 
 
-def ranking_word(
-    rank_score: float | None,
-    *,
-    under_review: bool,
-    has_assessment_grade: bool,
-    must_have_failed: bool,
-    ai_match: MatchWord,
-) -> MatchWord:
-    """Column 4: the word for the ONE rank the ranked table also sorts by.
-
-    `rank_score` is `yukti.ranking.rank_score_sql` read from the database, so
-    the grade here and the order on the job page cannot disagree. When there
-    is no rank at all (no usable resume reading and no graded assessment) the
-    cell says why in column 3's own words rather than inventing a pending
-    grade: "not checked" and "not assessed" are different sentences.
-    """
+def ranking_word(*, under_review: bool, ai_match: MatchWord) -> MatchWord:
+    """Column 4: the AI Match word, withheld while an integrity finding awaits
+    a human disposition."""
     if under_review:
         return MatchWord(
             state=STATE_UNDER_REVIEW,
@@ -297,30 +275,7 @@ def ranking_word(
                 "human disposition."
             ),
         )
-    word = yukti_ranking.grade_word(rank_score)
-    if word is None:
-        return MatchWord(
-            state=ai_match.state,
-            label=ai_match.label,
-            screen_reader_label=ai_match.screen_reader_label,
-            note=ai_match.note,
-        )
-    resume_read = ai_match.state in GRADE_STATES.values()
-    if not has_assessment_grade:
-        basis = BASIS_RESUME_ONLY
-    elif resume_read:
-        basis = BASIS_WITH_ASSESSMENT
-    else:
-        basis = BASIS_ASSESSMENT_ONLY
-    note = basis + "."
-    if has_assessment_grade and must_have_failed:
-        note = f"{note} {MUST_HAVE_CAPPED_NOTE}"
-    return MatchWord(
-        state=GRADE_STATES[word],
-        label=word,
-        screen_reader_label=f"{word}, {basis.lower()}.",
-        note=note,
-    )
+    return ai_match
 
 
 #: The confidence dot beside column 4. The specification gives four visual
@@ -507,36 +462,6 @@ def _order_by(sort: str | None, direction: str | None) -> str:
     return f"{expression} {order.upper()} NULLS LAST, link.created_at DESC, link.id"
 
 
-def _grade_floors() -> dict[str, int]:
-    """The inclusive lower bound of each grade, READ OFF `rating`, not retyped.
-
-    `rating.grade_for_percent` is the one place the cut-points live. The AI
-    Match filter needs them as SQL ranges, so they are recovered here by
-    asking that function at every whole percent, and
-    `test_dashboard_columns` sweeps a fine grid to prove the ranges and the
-    function agree everywhere, which also catches a cut-point moved off a whole
-    number.
-    """
-    floors: dict[str, int] = {}
-    for percent in range(0, 101):
-        word = rating.grade_for_percent(percent)
-        floors.setdefault(word, percent)
-    missing = set(rating.GRADES) - set(floors)
-    if missing:
-        raise RuntimeError(f"grades with no whole-percent floor: {sorted(missing)}")
-    return floors
-
-
-_GRADE_FLOORS = _grade_floors()
-
-
-def grade_range(grade: str) -> tuple[int, int | None]:
-    """[floor, ceiling) of a grade on the 0-100 line; ceiling None at the top."""
-    floor = _GRADE_FLOORS[grade]
-    above = [value for value in _GRADE_FLOORS.values() if value > floor]
-    return floor, (min(above) if above else None)
-
-
 # ── The two artefacts, as two types (spec-doc6 C10) ──────────────────────────
 #
 # "Candidate Evidence" is the dashboard's evidence panel over an `Evaluation`.
@@ -683,12 +608,9 @@ _LATEST_EVALUATION = """
     ) eval ON """ + report_access.MAY_READ_SQL + "\n"
 
 #: The delivered report (`uq_functional_report_link`: at most one per link, so
-#: this join never multiplies a row) and the tenant, whose assessment weight
-#: the rank expression reads. Aliased `rep` and `t` because those are the
-#: names `yukti.ranking.rank_score_sql` is called with below. The consent comes
-#: first: a result that may not be read is not joined.
+#: this join never multiplies a row). The consent comes first: a result that
+#: may not be read is not joined.
 _RANK_JOINS = f"""
-    JOIN tenants t ON t.id = link.tenant_id
     {report_access.CONSENT_JOIN.format(link="link")}
     LEFT JOIN functional_skills_reports rep
            ON rep.job_candidate_link_id = link.id AND {report_access.MAY_READ_SQL}
@@ -763,19 +685,13 @@ _ASSESSMENT_JOINS = """
     ) conv ON true
 """
 
-#: `yukti_status IN (<the read statuses>)`, from `yukti.config`, never retyped.
-_READ_STATUS_SQL = "link.yukti_status IN ({})".format(
-    ", ".join(f"'{status}'" for status in _READ_STATUSES)
-)
-
-#: Column 3's sort key: the resume-only score, NULL when there is no reading.
-_AI_MATCH_RANK_SQL = (
-    f"CASE WHEN {_READ_STATUS_SQL} THEN link.yukti_pre_score END"
-)
+#: Column 3's key: the Candidates list's own AI Match key, NULL when there is
+#: no reading (one implementation, `yukti.ranking.pre_score_sql`).
+_AI_MATCH_RANK_SQL = yukti_ranking.pre_score_sql("link")
 
 
 def _ready_pick_rank_sql() -> str:
-    """Column 4's sort key: THE rank, or NULL while the row is under review.
+    """Column 4's sort key: the AI Match key, or NULL while the row is under review.
 
     THE SORT KEY IS WHAT THE READER CAN SEE. A row under integrity review
     withholds its grade, so sorting it by the hidden rank would drop a
@@ -783,8 +699,7 @@ def _ready_pick_rank_sql() -> str:
     its position. Nulled here instead, so it sorts with the other rows that
     show no grade, and `NULLS LAST` puts them at the end in both directions.
     """
-    rank = yukti_ranking.rank_score_sql(link="link", report="rep", tenant="t")
-    return f"CASE WHEN {_UNDER_REVIEW_SQL} THEN NULL ELSE {rank} END"
+    return f"CASE WHEN {_UNDER_REVIEW_SQL} THEN NULL ELSE {_AI_MATCH_RANK_SQL} END"
 
 
 def _stage_rank_sql() -> str:
@@ -808,23 +723,12 @@ def _stage_rank_sql() -> str:
 
 
 def _ai_match_clause(grades: Sequence[str]) -> tuple[str, dict[str, Any]]:
-    """The AI Match filter: each word to its range on the resume-only score.
-
-    A caller's word never reaches the SQL text. It is looked up in
-    `_GRADE_FLOORS` (an unknown one is a KeyError the route has already
-    refused with a 422), and only the bounds travel, as bound parameters.
-    """
-    ranges: list[str] = []
-    params: dict[str, Any] = {}
-    for index, grade in enumerate(dict.fromkeys(grades)):
-        floor, ceiling = grade_range(grade)
-        params[f"ai_match_lo_{index}"] = floor
-        clause = f"link.yukti_pre_score >= :ai_match_lo_{index}"
-        if ceiling is not None:
-            params[f"ai_match_hi_{index}"] = ceiling
-            clause += f" AND link.yukti_pre_score < :ai_match_hi_{index}"
-        ranges.append(f"({clause})")
-    return f"({_READ_STATUS_SQL} AND ({' OR '.join(ranges)}))", params
+    """The AI Match filter: the Candidates list's own grade filter
+    (`yukti.ranking.grade_filter_sql`), one word or several. A caller's word
+    never reaches the SQL text: it must be one of `rating.GRADES` (the route
+    refuses anything else with a 422), and only module bounds are written."""
+    ranges = [yukti_ranking.grade_filter_sql(grade, "link") for grade in dict.fromkeys(grades)]
+    return f"({' OR '.join(ranges)})", {}
 
 
 def _scope_clause(
@@ -963,14 +867,9 @@ async def candidates_page(
                     -- Column 3's inputs. The score is read to choose a word
                     -- and never leaves `assemble_row`.
                     link.yukti_status          AS ai_match_status,
-                    link.yukti_pre_score       AS ai_match_score,
+                    {_AI_MATCH_RANK_SQL}       AS ai_match_score,
                     link.yukti_failure_reason  AS ai_match_failure_reason,
                     {_AI_MATCH_RANK_SQL}       AS ai_match_rank,
-                    -- Column 4's inputs, and the rank the ranked table sorts by.
-                    (rep.id IS NOT NULL AND rep.overall_score IS NOT NULL)
-                                           AS has_assessment_grade,
-                    COALESCE(rep.must_have_failed, false)
-                                           AS must_have_failed,
                     {_ready_pick_rank_sql()} AS ready_pick_rank,
                     eval.id                AS evaluation_id,
                     eval.confidence        AS confidence,
@@ -1045,13 +944,7 @@ def assemble_row(row: Mapping[str, Any]) -> DashboardRow:
         row.get("ai_match_score"),
         row.get("ai_match_failure_reason"),
     )
-    ranking = ranking_word(
-        row.get("ready_pick_rank"),
-        under_review=under_review,
-        has_assessment_grade=bool(row.get("has_assessment_grade")),
-        must_have_failed=bool(row.get("must_have_failed")),
-        ai_match=ai_match,
-    )
+    ranking = ranking_word(under_review=under_review, ai_match=ai_match)
 
     confidence = row.get("confidence")
     if under_review:

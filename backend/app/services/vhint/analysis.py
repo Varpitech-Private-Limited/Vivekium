@@ -385,7 +385,11 @@ def not_graded_line(name: str, reason: str) -> str:
     line may close every such item."""
     if reason == grades.NOT_ASKED:
         return f"{name} was not asked in the conversation, so it has no grade. Not a negative finding."
-    return f"{name} has no grade: {reason[0].lower()}{reason[1:].rstrip('.')}. Not a negative finding."
+    # Only the reason's first sentence: a second one (the time-up reason says
+    # "It is not a weakness of the candidate.") would repeat on every such
+    # item, and the closing words already say it. The item keeps its full reason.
+    first = reason.split(". ")[0]
+    return f"{name} has no grade: {first[0].lower()}{first[1:].rstrip('.')}. Not a negative finding."
 
 
 def settle_item(spec: Spec, entry: Mapping[str, Any], known: Mapping[str, Asked]) -> dict[str, Any]:

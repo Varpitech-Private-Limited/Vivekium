@@ -42,7 +42,6 @@ def test_null_consent_is_view_only() -> None:
         retain_assessment_consent=None, retain_video_consent=None
     )
     assert retention_consent.assessment_download_allowed(candidate) is False
-    assert retention_consent.video_download_allowed(candidate) is False
 
 
 def test_explicit_false_is_view_only() -> None:
@@ -50,7 +49,6 @@ def test_explicit_false_is_view_only() -> None:
         retain_assessment_consent=False, retain_video_consent=False
     )
     assert retention_consent.assessment_download_allowed(candidate) is False
-    assert retention_consent.video_download_allowed(candidate) is False
 
 
 def test_explicit_true_enables_download() -> None:
@@ -58,23 +56,12 @@ def test_explicit_true_enables_download() -> None:
         retain_assessment_consent=True, retain_video_consent=True
     )
     assert retention_consent.assessment_download_allowed(candidate) is True
-    assert retention_consent.video_download_allowed(candidate) is True
-
-
-def test_the_two_consents_are_independent() -> None:
-    """Consenting to one retention must not leak into the other."""
-    candidate = SimpleNamespace(
-        retain_assessment_consent=True, retain_video_consent=False
-    )
-    assert retention_consent.assessment_download_allowed(candidate) is True
-    assert retention_consent.video_download_allowed(candidate) is False
 
 
 def test_a_missing_candidate_is_view_only() -> None:
     """A report can outlive its candidate row; a record that cannot answer
     "did they consent?" must answer no."""
     assert retention_consent.assessment_download_allowed(None) is False
-    assert retention_consent.video_download_allowed(None) is False
 
 
 def test_truthy_non_boolean_values_do_not_count_as_consent() -> None:
@@ -83,7 +70,6 @@ def test_truthy_non_boolean_values_do_not_count_as_consent() -> None:
         retain_assessment_consent="yes", retain_video_consent=1
     )
     assert retention_consent.assessment_download_allowed(candidate) is False
-    assert retention_consent.video_download_allowed(candidate) is False
 
 
 # ── Integration: the portal API and the PDF route ────────────────────────────
