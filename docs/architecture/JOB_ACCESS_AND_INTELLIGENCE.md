@@ -74,7 +74,7 @@ Filters on every read: `since, until, department_id, location, level, role_famil
 | Route | Answer |
 |---|---|
 | `GET /overview` | `{sections:[{key,number,title,question,metrics:[MetricCard]}], filters_applied, conventions:{day_basis,currency,timezone,tax_basis,financial_year_start}, computed_at}`; exactly seven sections |
-| `GET /metrics/{metric_id}` | `MetricCard` + `{definition, purpose, formula, required_inputs:[{label,source,entered_by,present}], calculation_rules:[str], evidence:{numerator,denominator,sample_size}, segments:[{label,value,display,numerator,denominator,sample_size}], records:[{job_id,job_title,label,detail,at}], records_total, target:{value,source,effective_from}\|null, calculation_version}` |
+| `GET /metrics/{metric_id}?segment_by=&word=` | `MetricCard` + `{definition, purpose, formula, required_inputs:[{label,source,entered_by,present}], calculation_rules:[str], evidence:{numerator,denominator,sample_size}, segments:[{label,value,display,numerator,denominator,sample_size,word?,job_id?}], records:[{job_id?,job_title?,label,detail,at}], records_total, target:{value,source,effective_from}\|null, calculation_version}`. A segment's `word` and `job_id` open its records: `?word=` keeps one word of a words measure, `?job_id=` one job. A words measure groups by `word` or `job` |
 | `GET /filters` | the choices for each filter |
 | `GET, POST /configuration`, `POST /configuration/{id}/end` | Central HR Configuration items by kind, each kind with its field schema and what is missing |
 | `GET, POST /expenses`, `POST /expenses/{id}/void` | recruitment expenses |
@@ -86,7 +86,9 @@ Filters on every read: `since, until, department_id, location, level, role_famil
 
 Reads need `view_intelligence_dashboards`; stakeholder and record drilldown is filtered by section 2. Writes need `manage_intelligence_configuration` (Company Owner, Company Admin, HR Head, Head HR roles). There is no Finance or department data entry.
 
-No V-HINT score is shown: Parameter 5 counts the engine's own grade words. Prediction accuracy waits for HR to state which grade words count as a positive prediction. Demographic, competitor and market metrics are statused, never inferred.
+No V-HINT score is shown: Parameter 5 counts the engine's own grade words, in today's words (Very High, High, Medium, Low, Not enough information; a grade stored earlier is read in today's word). Stay prediction accuracy waits for HR to state which Likely to stay grades count as positive; Likely to join is shown beside what happened (Offer, Joined, Withdrew), not scored. Demographic, competitor and market metrics are statused, never inferred.
+
+The section 15 rows of the build document of 2026-12-27 are measures of the same seven sections, read from these relations in `services/intelligence_engine.py`: `people` (every candidate on a visible job, archived left out: AI Match word from the Candidates list's key and floors, the assessment email and its AI Match at send, the assessment's state, the latest readable V-HINT Analysis, the first decision after the report, the latest Not shortlisted reason, the Compensation word, Offer, Joined or Withdrew), `reached` (each agreed result's Reached, Not reached or Not clear), `measures` (each job's agreed results and where they came from), `job_changes` (job edits saved before publishing, from `audit_log`: `job_patched`, `job_settings_saved`, `job_skills_saved`, `job_compensation_set`, `job_jd_document_edited`), `jobs` (Active, Closed or Past 30 days, and the 30th day), `charges` (credit ledger `report_ready` and `report_refund`) and `lots` (credits left and their end dates, company-wide). Two facts are read in Python by their one implementation before the statement runs and passed as bound arrays: report failed (`vhint.gate.given_up`) and the Compensation word (`recruiter_columns.compensation_word`).
 
 ## 4. Website
 

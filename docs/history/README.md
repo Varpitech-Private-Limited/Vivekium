@@ -35,6 +35,7 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [2026-12-28-join-and-stay-predictions.md](2026-12-28-join-and-stay-predictions.md) | Joining Prediction and Stay Prediction, the eleven free-text questions and the fact counts (replaced by build document section 6, 2026-12-28) |
 | [removal-intelligence-dashboards-2026-12-21.md](removal-intelligence-dashboards-2026-12-21.md) | The 18 intelligence dashboards, replaced by one with seven sections |
 | [removal-swot-2026-12-21.md](removal-swot-2026-12-21.md) | The Job SWOT Analysis, its routes, task, capability and the Bodha agent (replaced by nothing, W-57) |
+| [removal-joining-prediction-accuracy-2026-12-28.md](removal-joining-prediction-accuracy-2026-12-28.md) | Joining prediction accuracy, replaced by Likely to join beside what happened |
 | [removal-bank-slot-2026-12-21.md](removal-bank-slot-2026-12-21.md) | The bank details compliance slot |
 | [removal-demo-sim-pages-2026-12-22.md](removal-demo-sim-pages-2026-12-22.md) | The separate demo pages, replaced by the product's own pages on sample data (W-85) |
 | [removal-shared-staff-login-2026-12-23.md](removal-shared-staff-login-2026-12-23.md) | The staff door on the shared sign-in, and the Provider and Business Development people of the demo (W-97, W-99) |

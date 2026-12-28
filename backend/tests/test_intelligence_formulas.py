@@ -328,30 +328,15 @@ def test_vhint_is_counted_in_its_own_words(co: Company) -> None:
                             ("Not assessed", False)):
         co.analysis(job, co.application(job), phrase, earlier=earlier)
     card = co.cards()["vhint_overall_result"]
-    assert (card["value"], card["display"], card["sample_size"]) == ("Matching", "Matching (2 of 4)", 4)
+    assert (card["value"], card["display"], card["sample_size"]) == (4, "4 analysed", 4)
     detail = co.detail("vhint_overall_result")
+    # Stored before the Final Build words; counted in today's (section 15).
     assert [(s["label"], s["value"]) for s in detail["segments"]] == [
-        ("Matching", 2), ("Not Matching", 1), ("Not assessed", 1),
+        ("High", 2), ("Low", 1), ("Not enough information", 1),
     ]
     parameters = co.detail("vhint_parameter_result")
-    # An earlier report's High is today's Matching: one count, one vocabulary.
-    assert {s["label"]: s["value"] for s in parameters["segments"]}["Business match: Matching"] == 4
-
-
-def test_prediction_accuracy_waits_for_hr_then_counts_known_outcomes(co: Company) -> None:
-    job = co.job(positions=5)
-    joined = co.application(job, sent=at("2026-11-12"), accepted="2026-11-14", joined="2026-12-01")
-    declined = co.application(job, sent=at("2026-11-12"), declined="2026-11-14")
-    pending = co.application(job, sent=at("2026-11-12"))
-    for link in (joined, declined, pending):
-        co.analysis(job, link, "Matching", join="High", stay="High", earlier=link == joined)
-    before = co.cards()["joining_prediction_accuracy"]
-    assert (before["status"], before["value"], before["missing_inputs"]) == (
-        "needs_hr_input", None, ["Prediction words"])
-    co.configure("prediction_rule", prediction="joining", positive_words=["Very High", "High"])
-    after = co.cards()["joining_prediction_accuracy"]
-    # Predicted yes for all three; one joined, one declined, one is not known yet.
-    assert (after["numerator"], after["denominator"], after["value"]) == (1, 2, 50.0)
+    # An earlier report's Matching is today's High: one count, one vocabulary.
+    assert {s["label"]: s["value"] for s in parameters["segments"]}["Business match: High"] == 4
 
 
 def test_early_attrition_counts_only_matured_joiners(co: Company) -> None:
@@ -577,7 +562,6 @@ def world() -> Company:
     company.assign(job, asha, "recruiter")
     company.configure("action_sla", action_type="profile_review", hours=48)
     company.configure("outcome_window", days="5")
-    company.configure("prediction_rule", prediction="joining", positive_words=["High"])
     company.configure("prediction_rule", prediction="stay", positive_words=["High"])
     _funnel(company, job)
     link = company.application(job)

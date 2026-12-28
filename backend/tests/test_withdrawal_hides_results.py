@@ -119,7 +119,7 @@ def _paths(world: World) -> list[str]:  # noqa: F811
     found += [f"{API}/dashboard/candidates?sort={key}&direction=desc" for key in SORT_KEYS]
     found += [
         f"{API}/intelligence/metrics/{metric.id}" for metric in METRICS.values()
-        if metric.relation in ("analyses", "parameters", "predictions")
+        if metric.relation in ("analyses", "parameters", "predictions", "people", "reached")
     ]
     return found
 

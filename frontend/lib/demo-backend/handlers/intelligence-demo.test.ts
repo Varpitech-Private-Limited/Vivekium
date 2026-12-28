@@ -47,7 +47,7 @@ describe("the demo Intelligence Dashboard", () => {
     const ctx = context(state, me);
     for (const metric of METRICS) expect(detail(ctx, metric.id, null).definition, metric.id).toBeTruthy();
     const words = detail(ctx, "vhint_overall_result", null);
-    expect(words.segments.every((segment) => ["Highly Matching", "Matching", "Partly Matching", "Not Matching"].includes(segment.label))).toBe(true);
+    expect(words.segments.every((segment) => ["Very High", "High", "Medium", "Low", "Not enough information"].includes(segment.label))).toBe(true);
     expect(detail(ctx, "time_to_shortlist", "channel").segment_by).toBe("channel");
     expect(detail(ctx, "offer_acceptance_rate", null).target?.value).toBe(85);
     expect(filterChoices(ctx).jobs.map((job) => job.value)).toContain("job-backend");
