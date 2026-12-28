@@ -51,10 +51,6 @@ from tests.dashboard_world import (  # noqa: F401 - fixtures used by name
 )
 from harness.tenant_cleanup import purge_tenants_sql
 
-#: The tenant weight the migration seeds for every tenant: the assessment
-#: counts for 70 of the blended rank. Read by `yukti.ranking` from the row.
-WEIGHT_PCT = 70
-
 SCORED = yukti_config.STATUS_SCORED
 PENDING = yukti_config.STATUS_PENDING
 NOT_ASSESSED = yukti_config.STATUS_NOT_ASSESSED
@@ -81,15 +77,14 @@ class Seeded:
         self.reason = reason
         #: Miti's adjusted composite on the EVALUATION (profile, note, dot).
         self.evaluation = evaluation
-        #: The delivered report's `overall_score`, which the rank blends.
+        #: The delivered report's `overall_score`. Never read by AI Match.
         self.report = report
         self.must_have_failed = must_have_failed
         self.flagged = flagged
 
     def expected_rank(self):
-        return yukti_ranking.rank_score(
-            self.pre, self.status, self.report, self.must_have_failed, WEIGHT_PCT
-        )
+        """The resume-only AI Match key (build document item 8)."""
+        return self.pre if self.status in yukti_ranking.RANKED_STATUSES else None
 
 
 #: One job, eight candidates, deliberately spread across every state the two
@@ -352,8 +347,8 @@ def test_workflow_one_fast_triage(caller: Caller, world: World) -> None:
     The specification's own five steps, in order. What each assertion is
     defending:
 
-      * the sort runs in SQL on THE rank (the same expression the ranked table
-        sorts by) and puts every gradeless row LAST, which an ascending or a
+      * the sort runs in SQL on the resume-only AI Match key (the Candidates
+        list's own) and puts every gradeless row LAST, which an ascending or a
         NULLS FIRST order would not;
       * the flagged candidate does not present a grade to be triaged on;
       * the move is made through the server's own transition list, so the UI
@@ -381,7 +376,8 @@ def test_workflow_one_fast_triage(caller: Caller, world: World) -> None:
     assert set(labels[len(graded):]) == {
         "Flagged Assessed", "Unread Applicant", "Failed Read Applicant"
     }
-    assert labels[0] == "Strong Assessed"
+    # The resume reads strongest; the assessment never moves it (item 8).
+    assert labels[0] == "Capped Assessed"
 
     # 3. Skim the "why" on the top candidate.
     top = page["rows"][0]
@@ -495,16 +491,14 @@ def _label(world: World, row: dict) -> str:
     return next(label for label, link in world.links.items() if str(link) == row["link_id"])
 
 
-def test_column_4_is_the_word_for_the_ranked_tables_rank(
+def test_column_4_is_the_resume_only_ai_match(
     caller: Caller, world: World
 ) -> None:
-    """The dashboard and the job page order one job's candidates ONE way.
-
-    Every row's Vivekium Grade is the word for `yukti.ranking.rank_score` over
-    that row's seeded inputs: the resume check blended 30/70 with the Tatva
-    Assessment, a failed Must-have capping it at Partly Matching, and the
-    resume check alone where there is no graded report. A dashboard that read
-    anything else (the evaluation's composite, the old score) fails here.
+    """The same resume shows the same AI Match everywhere (build document
+    2026-12-27, item 8): every row's Vivekium Grade is the word for the
+    resume-only key, never blended with the Tatva Assessment or capped by it.
+    A dashboard that read anything else (the old blend, the evaluation's
+    composite) fails here.
     """
     _as(caller, world, Role.hr_manager)
     page = caller.http.get(
@@ -522,16 +516,13 @@ def test_column_4_is_the_word_for_the_ranked_tables_rank(
             assert row["ranking_label"] == expected, seeded.label
             assert row["ranking_state"] == dashboard.GRADE_STATES[expected]
 
+    # A failed Must-have in the assessment does not move the resume's word.
     capped = rows["Capped Assessed"]
-    assert capped["ranking_label"] == rating.GRADE_PARTLY
-    assert dashboard.MUST_HAVE_CAPPED_NOTE in capped["ranking_note"]
-    # The resume said Highly Matching; column 3 keeps saying so, because the
-    # cap is the ASSESSMENT's finding and column 3 is the resume's.
-    assert capped["ai_match_label"] == rating.GRADE_HIGHLY
+    assert capped["ranking_label"] == capped["ai_match_label"] == rating.GRADE_HIGHLY
 
     resume_only = rows["Resume Only Applicant"]
     assert resume_only["ranking_label"] == rating.GRADE_MATCHING
-    assert resume_only["ranking_note"].startswith(dashboard.BASIS_RESUME_ONLY)
+    assert resume_only["ranking_note"] == resume_only["ai_match_note"]
     assert resume_only["confidence_label"] == dashboard.CONFIDENCE_NOT_ASSESSED_LABEL
 
     unread = rows["Unread Applicant"]
@@ -787,14 +778,15 @@ def test_workflow_three_team_calibration(caller: Caller, world: World) -> None:
     """
     link_id = world.links["Ready Assessed"]
 
-    # 1 and 2. A recruiter sees a candidate the machine graded Matching and
-    #    records a contrary verdict.
+    # 1 and 2. A recruiter sees a candidate the machine graded and records
+    #    a contrary verdict.
     _as(caller, world, Role.recruiter)
     page = caller.http.get(
         f"{BASE}/candidates", params={"job_id": str(world.job)}
     ).json()
     row = next(r for r in page["rows"] if r["link_id"] == str(link_id))
-    assert row["ranking_label"] == rating.GRADE_MATCHING
+    # The grade column is the resume-only AI Match (build document item 8).
+    assert row["ranking_label"] == rating.grade_for_percent(BY_LABEL["Ready Assessed"].pre)
 
     written = caller.http.put(
         f"{BASE}/jobs/{world.job}/candidates/{link_id}/team-review",

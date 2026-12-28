@@ -7,12 +7,10 @@ WHY A SECOND EVAL
 This measures
 the two paths whose bad output is most expensive and least visible:
 
-  * **The ranked order**, which decides the order a recruiter reads applicants
-    in. Nobody sees a wrong ordering; they see a shortlist and assume it is
-    right. Since the Vivekium release that order is ONE key,
-    `yukti.ranking.rank_score` (its SQL twin orders every page), so this eval
-    measures the blend and the Must-have cap rather than the retired matcher's
-    four parameters and their 25-30 word comments.
+  * **The blended order**, `yukti.ranking.rank_score`: the assessment blended
+    with the resume check and capped by a failed Must-have. No list reads it
+    any more (the lists read the resume-only AI Match, build document item 8);
+    this eval still measures it offline.
   * **The PPI Assessment Report**, which is the product's deliverable. A remark
     that is 38 words instead of 40 to 60, a stray number, or a borrowed
     third-party instrument name is a defect a client reads before we do.

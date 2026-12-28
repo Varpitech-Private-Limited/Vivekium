@@ -190,8 +190,8 @@ Build document 2026-12-27, section 10 (`services/job_candidates.py`).
   process, then those not invited by AI Match, then name and id.
 - **AI Match is the resume check alone** (`yukti.ranking.pre_score_sql`): never
   blended with the assessment and never moved by notice period, pay or
-  documents (item 8). The Candidate Dashboard (`services/dashboard.py`) still
-  reads the blended `rank_score_sql`.
+  documents (item 8). The Candidate Dashboard (`services/dashboard.py`) reads
+  the same key for its AI Match and its Vivekium Grade, and the same filter.
 - **One row per person per job** (item 18): links of the same email address are
   merged at read time; migration 0181 archived duplicate sourced links.
 - **Decisions:** Shortlist, Hold and Not shortlisted are taken only on a

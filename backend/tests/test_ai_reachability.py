@@ -299,9 +299,6 @@ REQUIRED_CALLERS: dict[tuple[str, str], str] = {
     ("app/services/yukti/ranking.py", "pre_score_sql"): (
         "app/services/job_candidates.py, the Candidates list's AI Match and order."
     ),
-    ("app/services/yukti/ranking.py", "rank_score_sql"): (
-        "app/services/dashboard.py: the Candidate Dashboard's key."
-    ),
     ("app/services/rag/sources.py", "pending"): (
         "app/workers/tasks.py, from pickready.reconcile_context_index. This is "
         "the sweep that asks the TABLE which documents have no chunks. Without "
