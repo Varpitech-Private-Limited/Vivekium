@@ -619,6 +619,22 @@ def _listed(words: list[str]) -> str:
     return ", ".join([words[0], *(_lower_first(w) for w in words[1:])]) if words else ""
 
 
+#: The topic of a private answer that raised none.
+NO_TOPIC = "no topic raised"
+
+
+def topic(key: str, answer: Mapping[str, Any] | None) -> str | None:
+    """The topic of a private answer ("work culture"), the one thing an employer
+    reads of it; None for a skipped or a shared answer. The report and its PDF
+    print it as "Private answer. Topic for discussion: <topic>."."""
+    question = _BY_KEY[key]
+    if question.shows != SHOW_TOPIC or not isinstance(answer, Mapping) or not answer.get("choices"):
+        return None
+    phrases = dict(question.phrases)
+    words = [phrases.get(choice, choice) for choice in answer["choices"]]
+    return NO_TOPIC if words == [_NOTHING_HEARD] else _lower_first(_listed(words))
+
+
 def shown(key: str, answer: Mapping[str, Any] | None) -> str:
     """What every employer account reads for one answer. A private answer is
     its topic only; its explanation never leaves the candidate's record."""
@@ -628,9 +644,10 @@ def shown(key: str, answer: Mapping[str, Any] | None) -> str:
     phrases = dict(question.phrases)
     words = [phrases.get(choice, choice) for choice in answer["choices"]]
     if question.shows == SHOW_TOPIC:
-        if words == [_NOTHING_HEARD]:
+        found = topic(key, answer)
+        if found == NO_TOPIC:
             return "Private answer. No topic raised."
-        return f"Private answer. Topic for discussion: {_lower_first(_listed(words))}."
+        return f"Private answer. Topic for discussion: {found}."
     said = f"{_listed(words)}."
     explanation = answer.get("explanation")
     if question.shows == SHOW_ANSWER and explanation:
@@ -646,7 +663,8 @@ def employer_items(
     reached: an answer or a stored skip."""
     return [
         {"number": number, "key": q.key, "question": question_text(q, horizon_years),
-         "answer": shown(q.key, (answers or {}).get(q.key)), "private": q.private}
+         "answer": shown(q.key, (answers or {}).get(q.key)), "private": q.private,
+         "topic": topic(q.key, (answers or {}).get(q.key))}
         for number, q in enumerate(
             (q for q in QUESTIONS if q.key in (answers or {})), 1
         )

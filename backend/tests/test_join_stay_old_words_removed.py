@@ -22,7 +22,9 @@ THIS_FILE = BACKEND / "tests" / "test_join_stay_old_words_removed.py"
 
 GONE = re.compile(
     r"Joining Prediction|Stay Prediction|Joining and Stay Predictions"
-    r"|vhint\.predictions\b|vhint import[^\n]*\bpredictions\b|predictions\.(?:joining|stay|block)\b"
+    # One import statement only: the sweep collapses whitespace, so `[^\n]*` would
+    # run to the end of the file.
+    r"|vhint\.predictions\b|vhint import [\w, (]*\bpredictions\b|predictions\.(?:joining|stay|block)\b"
     r"|\bPredictionSection\b|type Prediction\b|\bPrediction\[\"signals\"\]"
 )
 
@@ -38,6 +40,7 @@ def test_the_sweep_pattern_matches_a_sample() -> None:
     assert GONE.search("from app.services.vhint import likely, predictions")
     assert GONE.search("type Prediction = {")
     assert not GONE.search("Likely to join")
+    assert not GONE.search('vhint import gate from x import y; relation in ("predictions",)')
 
 
 def test_the_old_module_is_gone() -> None:
