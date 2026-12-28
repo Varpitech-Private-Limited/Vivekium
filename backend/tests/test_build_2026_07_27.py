@@ -105,8 +105,9 @@ def test_normalize_page_clamps_instead_of_rejecting() -> None:
     assert jc.normalize_page(1, 0) == (1, 1)
 
 
-def test_page_size_is_25_per_the_spec() -> None:
-    assert jc.PAGE_SIZE == 25
+def test_page_size_is_ten_per_the_build_document() -> None:
+    # Build document 2026-12-27, section 10: ten rows fit a 1366 by 768 laptop.
+    assert jc.PAGE_SIZE == 10
 
 
 def _page(total: int, page: int, rows: int) -> jc.RankedPage:
