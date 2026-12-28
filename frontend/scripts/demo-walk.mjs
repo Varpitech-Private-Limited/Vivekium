@@ -35,9 +35,9 @@
  *   - a control that is shown and cannot be pressed;
  *   - a word about the provider side of the product or the staff host;
  *   - a number shown as a candidate's score or percentage;
- *   - an interview that does not end with every need covered, a counter that
- *     changes its total or goes back, a short answer with no follow-up, a report
- *     whose conversation is not every answer sent, or a microphone shown in the demo;
+ *   - an interview that does not ask every need once and end there, a counter
+ *     that changes its total or goes back, a short answer with no follow-up, a
+ *     report whose conversation is not every answer sent, or a microphone shown in the demo;
  *   - a page that scrolls sideways at 1440 or 360 px.
  *
  * Usage: start `next dev -p <port>`, then
@@ -448,8 +448,8 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
     fault("project", `the assessment did not say ${words.source} but "${(await page.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 200)}"`);
   };
   /** Sit the interview that is open: the screens before it, then every question in the
-   *  chat. There is no fixed number of questions (several may serve one need): the page
-   *  counts the needs covered, and the interview ends when every need is covered. */
+   *  chat. There is no fixed number of questions: the page counts the needs covered (one
+   *  line for the Must-haves, one for the rest), and the interview ends when every need is covered. */
   let answersSent = 0;
   const converse = async () => {
     const main = () => page.locator("main").innerText({ timeout: 2000 }).catch(() => "");
@@ -462,7 +462,7 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
     const end = Date.now() + 20 * 60_000;
     while (Date.now() < end && idle < 200) {
       const text = await main();
-      const at = /Must-have needs: (\d+) of (\d+) covered(?:\. Other needs: (\d+) of (\d+) covered)?/.exec(text);
+      const at = /Must-have needs: (\d+) of (\d+) covered(?:\.?\s+Other needs: (\d+) of (\d+) covered)?/.exec(text);
       if (at) {
         const needs = Number(at[2]) + Number(at[4] ?? 0);
         expected ??= needs;
@@ -473,9 +473,10 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
       }
       if (/your interview is complete/i.test(text)) {
         await shot(`${interview ? "" : where}_done`);
-        if (covered !== expected) fault("interview not whole", `ended with ${covered} of ${expected} needs covered`);
-        // Every need at least once, and the short first answer once more: its follow-up.
-        if (sent < expected + 1) fault("interview not whole", `${sent} answers sent for ${expected} needs and one follow-up`);
+        // The counter shows the needs covered before the question on screen, so the last question is need covered + 1.
+        if (covered + 1 < expected) fault("interview not whole", `ended at need ${covered + 1} of ${expected}`);
+        // Every need once, and the short first answer once more: its follow-up. Full answers leave nothing to ask again.
+        if (sent !== expected + 1) fault("interview not whole", `${sent} answers sent for ${expected} needs and one follow-up`);
         if (!followed) fault("interview not whole", "the short first answer earned no follow-up");
         if (process.env.VERBOSE) console.log(`  ${person.id} ${where}: ${sent} answers, ${steps} presses`);
         answersSent = sent;
