@@ -813,7 +813,7 @@ export function createSeed(now: Date = new Date()): DemoState {
       {
         id: "thread-backend", candidateId: JOHN, companyId: "co-northwind", subject: role, unreadByCandidate: true, unreadByCompany: false,
         messages: [
-          { from: "company", name: "Arjun Sample", at: daysAgo(0, 4), body: "Hello John, thank you for applying. Your assessment is ready. It is an AI interview of up to an hour, and you can take it when it suits you this week." },
+          { from: "company", name: "Arjun Sample", at: daysAgo(0, 4), body: "Hello John, thank you for applying. Your assessment is ready. It is an AI interview of up to ninety minutes, and you can take it when it suits you this week." },
         ],
       },
       {

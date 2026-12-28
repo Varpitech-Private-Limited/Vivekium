@@ -176,6 +176,30 @@ export function validityOf(setup: JobSetup, at = Date.now()): { state: "draft" |
   return { state: setup.closedAt ? "closed" : setup.heldAt ? "on_hold" : "active", left, sentence };
 }
 
+// What may not begin on a held, closed or expired job (`job_posting.py`,
+// `assessment_invitations.py`, `assessment_conversation/turns.py`), verbatim.
+export const START_CLOSED_DETAIL = "This job has closed, so this interview can no longer be started.";
+export const START_ON_HOLD_DETAIL = "This job is on hold, so this assessment cannot be started now. You can start it once the hiring team takes the job off hold.";
+export const START_OVER_DETAIL = "The 30 days for this job are over, so this assessment can no longer be started.";
+export const INVITE_CLOSED_DETAIL =
+  "This job is closed, so nobody new can be invited to its assessment. Its assessment records are no longer available to the team, and a report written now could not be read.";
+export const INVITE_ON_HOLD_DETAIL = "This job is on hold, so nobody can be sent the assessment until the hold is removed.";
+export const INVITE_OVER_DETAIL = "30 days are over for this job, so no new assessment can be sent. Activate it as a new job to send more.";
+
+/** Why a candidate who has not started may not start, or null. One already started may finish. */
+export function startRefusal(setup: JobSetup): string | null {
+  if (setup.closedAt || setup.archivedAt) return START_CLOSED_DETAIL;
+  const { state } = validityOf(setup);
+  return state === "on_hold" ? START_ON_HOLD_DETAIL : state === "over" ? START_OVER_DETAIL : null;
+}
+
+/** Why no new assessment may be sent for this job, or null. */
+export function invitationRefusal(setup: JobSetup): string | null {
+  if (setup.closedAt) return INVITE_CLOSED_DETAIL;
+  const { state } = validityOf(setup);
+  return state === "on_hold" ? INVITE_ON_HOLD_DETAIL : state === "over" ? INVITE_OVER_DETAIL : null;
+}
+
 export const isPublished = (setup: JobSetup) => jobStatus(setup) === "Published";
 export const applyUrl = (jobId: string) => `${origin()}/apply/${jobId}`;
 

@@ -13,12 +13,14 @@ import { inputsFor, setupOf } from "@/lib/demo-sim/hiring";
 import {
   inspect,
   interviewRecord,
+  partlyQuestion,
   MINUTES,
   readInterview,
   SAYS,
   writeInterview,
   type AnswerRecord,
   type DemoInterview,
+  type InterviewQuestion,
   type Label,
 } from "@/lib/demo-sim/interview";
 import { getState, update } from "@/lib/demo-sim/store";
@@ -30,6 +32,7 @@ import { refuse, reply, route } from "../router";
 import { ENDINGS, fastAnswer, isAttempt, MAX_WARNINGS, quickAnswer, SAME_ACT_MS, SILENCE_MS, uniformAnswer, WARNING_HOLD_MS, warningFor, warningsUsed, type Ending, type MonitoringEvent } from "../proctoring";
 import { CONFIG, conversationId, linkOf, NO_PAUSE, PROCTORING, readRuntime, ready, restartIfOlder, runtimeOf, type Runtime } from "./candidate-assessment";
 import { change, me, myApplication, now } from "./candidate-common";
+import { startRefusal } from "./jobs-shared";
 
 type Speaker = "ai" | "candidate";
 type Kind = "question" | "follow_up" | "redirect" | "warning" | "answer" | "notice";
@@ -128,18 +131,32 @@ function nextQuestion(run: InterviewRun): void {
 }
 
 /**
- * How much of what the job needs the questions answered so far covered, one
- * line per kind of need, as "Must-have needs: 3 of 5 covered". There is no
- * fixed number of questions: a need counts once its question has an answer.
+ * How much of what the job needs the answers so far covered, one line for the
+ * Must-haves and one for the rest, as "Must-have needs: 3 of 5 covered". A need
+ * counts once its question has an answer.
  */
-export function coverageOf(run: InterviewRun, must: string[], done: boolean): { label: string; covered: number; total: number }[] {
-  const answered = new Set(run.interview.questions.filter(({ position }) => done || run.answers[position]).map(({ skill }) => skill));
-  const asked = [...new Set(run.interview.questions.map(({ skill }) => skill).filter((skill): skill is string => Boolean(skill)))];
-  const lines: [string, string[]][] = [
-    ["Must-have needs", asked.filter((skill) => must.includes(skill))],
-    ["Other needs", asked.filter((skill) => !must.includes(skill))],
-  ];
-  return lines.filter(([, needs]) => needs.length).map(([label, needs]) => ({ label, covered: needs.filter((skill) => answered.has(skill)).length, total: needs.length }));
+export function coverageOf(run: InterviewRun, done: boolean): { label: string; covered: number; total: number }[] {
+  const needs = new Map(run.interview.questions.map((question) => [question.need, question.must]));
+  const answered = new Set(run.interview.questions.filter(({ position }) => done || run.answers[position]).map(({ need }) => need));
+  const line = (label: string, must: boolean) => {
+    const own = [...needs].filter(([, isMust]) => isMust === must).map(([need]) => need);
+    return { label, covered: own.filter((need) => answered.has(need)).length, total: own.length };
+  };
+  return [line("Must-have needs", true), line("Other needs", false)].filter(({ total }) => total > 0);
+}
+
+/**
+ * After every need has had its question: one more question for each need whose
+ * answer was only partly there (it needed the extra turn and still came short
+ * or off the point). Each need gets at most one. None left: the interview ends.
+ */
+function partlyNeeds(run: InterviewRun): InterviewQuestion[] {
+  const asked = new Set(run.interview.questions.filter(({ slot }) => slot === "partly").map(({ need }) => need));
+  return run.interview.questions.filter((question) => {
+    const said = run.answers[question.position];
+    if (question.slot === "partly" || asked.has(question.need) || !said?.extra) return false;
+    return inspect(said.extra, question) !== "substantive";
+  });
 }
 
 function view(state: DemoState, application: Application) {
@@ -147,8 +164,8 @@ function view(state: DemoState, application: Application) {
   if (!run) throw refuse(409, SAID.preparing);
   const runtime = readRuntime(application);
   const done = application.assessment.status === "complete";
-  const number = Math.min(run.position, run.interview.total);
-  const coverage = coverageOf(run, setupOf(state, application.jobId).skills.must, done);
+  const number = Math.min(run.position, run.interview.questions.length);
+  const coverage = coverageOf(run, done);
   const paused = Boolean(run.waiting) || (Boolean(runtime.warning?.open) && heldMs(run, runtime) < WARNING_HOLD_MS);
   const deadline = run.deadlineAt ? deadlineOf(run, runtime) : null;
   return {
@@ -284,6 +301,9 @@ route("POST", `${LINKS}/start`, ({ params }) =>
     const now_ = readiness(draft, application);
     if (now_.state !== "ready") throw refuse(409, now_.message);
     const runtime = runtimeOf(application);
+    // Nothing begins on a held, closed or expired job; an interview already started may finish.
+    const refused = startRefusal(setupOf(draft, application.jobId));
+    if (refused) throw refuse(409, refused);
     if (!runtime.sessionId) throw refuse(409, SAID.noCheck);
     const started = runtime.interview as InterviewRun;
     started.startedAt = now();
@@ -363,7 +383,10 @@ route("POST", `${CONVERSATION}/respond`, ({ params, body }) =>
     }
     if (moveOn) {
       run.position += 1;
-      if (run.position > run.interview.total) finish(draft, application, "completed");
+      if (run.position > run.interview.questions.length) {
+        for (const need of partlyNeeds(run)) run.interview.questions.push(partlyQuestion(need, run.interview.questions.length + 1));
+      }
+      if (run.position > run.interview.questions.length) finish(draft, application, "completed");
       else nextQuestion(run);
     }
     return view(draft, application);
