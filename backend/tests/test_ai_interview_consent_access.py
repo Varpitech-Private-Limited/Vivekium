@@ -98,21 +98,19 @@ async def test_an_old_tick_is_asked_again_and_the_row_is_updated_in_place(candid
         await cw.cleanup(factory, world)
 
 
-def _facts(word: str, version: int, video: bool = False) -> report_access.AccessFacts:
-    return report_access.AccessFacts(word, None, None, None, version=version, video_consented=video)
+def _facts(word: str, version: int) -> report_access.AccessFacts:
+    return report_access.AccessFacts(word, None, None, None, version=version)
 
 
-def test_the_ai_interview_consent_opens_the_report_and_never_a_video() -> None:
+def test_the_ai_interview_consent_opens_the_report_and_its_refusal_closes_it() -> None:
     now = datetime.now(timezone.utc)
     shared = report_access.sharing(_facts("consented", 3), now)
-    no_video = (403, report_access.VIDEO_NOT_SHARED)
     assert (shared.read, shared.download) == (None, None)
-    assert (shared.watch, shared.keep_video) == (no_video, no_video)
-    video = report_access.sharing(_facts("consented", 2), now)
-    assert (video.watch, video.keep_video) == (None, None)
+    # There is no video any more (owner, 2026-12-28): the decision has no video verb.
+    assert set(vars(shared)) == {"read", "download"}
     for word in ("declined", "withdrawn"):
-        closed = report_access.sharing(_facts(word, 3, video=True), now)
-        assert closed.read is not None and closed.watch == no_video
+        closed = report_access.sharing(_facts(word, 3), now)
+        assert closed.read is not None and closed.download is not None
 
 
 async def test_support_records_a_withdrawal_and_the_candidate_has_no_route(candidate) -> None:
@@ -250,8 +248,6 @@ async def test_a_withdrawal_closes_the_consent_and_a_new_tick_never_reopens_vide
             assert [tuple(row) for row in words] == [("withdrawn", True)]
             assert http.post(url, json={"agreed": True}).status_code == 200
         shared = await in_scope(lambda s: report_access.load_sharing(s, world.link))
-        no_video = (403, report_access.VIDEO_NOT_SHARED)
         assert (shared.read, shared.download) == (None, None)
-        assert (shared.watch, shared.keep_video) == (no_video, no_video)
     finally:
         await cw.cleanup(factory, world)

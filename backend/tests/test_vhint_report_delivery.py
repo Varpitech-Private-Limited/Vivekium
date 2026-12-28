@@ -802,7 +802,7 @@ def test_a_refusal_of_the_earlier_download_text_leaves_the_report_to_read(world:
 def test_no_message_after_a_refusal_says_the_result_can_be_opened_here() -> None:
     now = datetime.now(timezone.utc)
     for word in (report_access.DECLINED, report_access.WITHDRAWN):
-        for version in (1, report_access.VIDEO_VERSION):
+        for version in (1, report_access.VIEWING_VERSION):
             for request in (None, report_access.REQUEST_PENDING, report_access.REQUEST_DECLINED):
                 shared = report_access.sharing(
                     report_access.AccessFacts(
@@ -812,10 +812,11 @@ def test_no_message_after_a_refusal_says_the_result_can_be_opened_here() -> None
                 )
                 said = [
                     refusal[1]
-                    for refusal in (shared.read, shared.download, shared.watch, shared.keep_video)
+                    for refusal in (shared.read, shared.download)
                     if refusal is not None
                 ]
-                assert len(said) >= 3
+                # The earliest text named the download only; a later one viewing too.
+                assert len(said) == (2 if version >= report_access.VIEWING_VERSION else 1)
                 for sentence in said:
                     assert "no current consent" in sentence
                     assert not re.search(r"\b(view|read|watch|open|candidate)", sentence, re.IGNORECASE), sentence
@@ -919,9 +920,9 @@ def test_the_consent_recorded_today_is_the_one_that_opens_both() -> None:
     from app.models.dual_mode import AssessmentConsent
     from app.services import assessment_consent
 
-    # The AI interview's text (3) opens the report and the transcript, and
-    # names no video; the video text (2) opened both and is no longer taken.
-    assert assessment_consent.SHARING_VERSION == report_access.VIDEO_VERSION + 1
+    # The AI interview's text (3) opens the report and the transcript; there
+    # is no video any more (owner, 2026-12-28).
+    assert assessment_consent.SHARING_VERSION > report_access.VIEWING_VERSION
     for word in ("consented", "declined", "withdrawn"):
         for version in (1, 2, 3):
             row = AssessmentConsent(report_download=word, report_download_version=version)
@@ -930,11 +931,10 @@ def test_the_consent_recorded_today_is_the_one_that_opens_both() -> None:
             if version == assessment_consent.SHARING_VERSION:
                 opened = (shared.read, shared.download) == (None, None)
                 assert opened is assessment_consent.covers_sharing(row), (word, version)
-            assert (shared.watch is None) is (word == "consented" and version in (1, 2))
 
 
 def test_no_sentence_about_sharing_blames_the_candidate() -> None:
-    for said in (report_access.REPORT_NOT_SHARED, report_access.VIDEO_NOT_SHARED):
+    for said in (report_access.REPORT_NOT_SHARED,):
         assert not re.search("candidate|refused|declined|withdr", said, re.IGNORECASE)
 
 
