@@ -3,7 +3,6 @@
 // The job's V-HINT settings (review, then a one-way lock) and the candidate
 // list in words. The server decides who may edit; `can_edit` only hides.
 import * as React from "react";
-import Link from "next/link";
 
 import { VivekiumAiMark } from "@/components/brand";
 import { InlineError, LoadingFields } from "@/components/page-primitives";
@@ -16,6 +15,7 @@ import { api } from "@/lib/api";
 import { uploadDirect } from "@/lib/direct-upload";
 import { CAP } from "@/lib/permissions";
 import { useJobAccess } from "@/lib/use-job-access";
+import { reportTabUrl } from "@/lib/vhint-report";
 import { AgreedResultsFields, RESULT_COUNT, resultDrafts, resultsBody } from "./agreed-results";
 import { JoinStayFields, joinStayBody, joinStayForm } from "./join-stay-fields";
 import type { VHintListRow, VHintSettings } from "./types";
@@ -512,9 +512,15 @@ function CandidateList({ jobId, rows }: { jobId: string; rows: VHintListRow[] })
       {rows.map((row) => (
         <li key={row.link_id} className="space-y-1 rounded-md border p-3">
           <p className="flex flex-wrap items-center gap-2">
-            <Link className="font-semibold underline" href={`/org/jobs/${jobId}/vhint/${row.link_id}`}>
+            <a
+              className="font-semibold underline"
+              href={reportTabUrl(jobId, row.link_id)}
+              target="_blank"
+              rel="noopener"
+              aria-label={`The report of ${row.candidate_name ?? "this candidate"}, opens in a new tab`}
+            >
               {row.candidate_name ?? "Candidate"}
-            </Link>
+            </a>
             {row.phrase ? <RatingLabel label={row.phrase} /> : null}
           </p>
           {row.grades ? (

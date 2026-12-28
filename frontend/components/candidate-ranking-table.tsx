@@ -50,6 +50,7 @@ import { EmptyState, ErrorState } from "@/components/page-primitives";
 import { RatingLabel } from "@/components/rating-label";
 import { AiMatchDialog } from "@/components/ai-match-dialog";
 import { resumeTabUrl } from "@/components/resume-viewer";
+import { reportTabUrl } from "@/lib/vhint-report";
 import { CandidateTeamReviewModal } from "@/components/candidate-team-review-modal";
 import {
   DecisionCell,
@@ -179,13 +180,15 @@ function ValidationAnswersDialog({ row, onClose }: { row: RankedCandidate | null
 
 /** V-HINT's View: the Overall Analysis remark, with the full report a click away. */
 function RemarksDialog({
+  jobId,
   row,
   onClose,
-  onOpenReport,
+  canOpenReport,
 }: {
+  jobId: string;
   row: RankedCandidate | null;
   onClose: () => void;
-  onOpenReport?: OnRow;
+  canOpenReport?: boolean;
 }) {
   const [remark, setRemark] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -220,15 +223,18 @@ function RemarksDialog({
         ) : (
           <p className="whitespace-pre-wrap text-sm leading-relaxed">{remark}</p>
         )}
-        {onOpenReport && row ? (
+        {canOpenReport && row ? (
           <DialogFooter>
-            <Button
-              onClick={() => {
-                onClose();
-                onOpenReport(row);
-              }}
-            >
-              Open full report
+            <Button asChild>
+              <a
+                href={reportTabUrl(jobId, row.link_id, row.report_link_id)}
+                target="_blank"
+                rel="noopener"
+                aria-label={`Open the full report of ${row.full_name}, opens in a new tab`}
+                onClick={onClose}
+              >
+                Open full report
+              </a>
             </Button>
           </DialogFooter>
         ) : null}
@@ -240,13 +246,15 @@ function RemarksDialog({
 /** Compare candidates: name, Overall Analysis grade, the main reason, Open
  *  report. No total, no rank, no "best candidate". */
 function CompareDialog({
+  jobId,
   rows,
   onClose,
-  onOpenReport,
+  canOpenReport,
 }: {
+  jobId: string;
   rows: CompareRow[] | null;
   onClose: () => void;
-  onOpenReport?: (row: CompareRow) => void;
+  canOpenReport?: boolean;
 }) {
   return (
     <Dialog open={rows !== null} onOpenChange={(open) => !open && onClose()}>
@@ -265,9 +273,16 @@ function CompareDialog({
                 </div>
                 <p className="mt-1 line-clamp-2 text-sm">{row.reason}</p>
               </div>
-              {onOpenReport ? (
-                <Button size="sm" variant="outline" onClick={() => onOpenReport(row)}>
-                  Open report
+              {canOpenReport ? (
+                <Button size="sm" variant="outline" asChild>
+                  <a
+                    href={reportTabUrl(jobId, row.link_id, row.report_link_id)}
+                    target="_blank"
+                    rel="noopener"
+                    aria-label={`Open the report of ${row.full_name}, opens in a new tab`}
+                  >
+                    Open report
+                  </a>
                 </Button>
               ) : null}
             </li>
@@ -314,7 +329,7 @@ export function CandidateRankingTable({
   jobId,
   filters,
   reloadKey = 0,
-  onOpenReport,
+  canOpenReport,
   onOpenTranscript,
   onOpenEvidence,
   onOpenConversationNotes,
@@ -332,7 +347,8 @@ export function CandidateRankingTable({
   /** Bump to re-read, e.g. after a matching run or an upload. */
   reloadKey?: number;
   /** Each handler is omitted when the reader may not use it on this job. */
-  onOpenReport?: OnRow;
+  /** The V-HINT report opens in a new tab, like the resume (owner, 2026-12-28). */
+  canOpenReport?: boolean;
   onOpenTranscript?: OnRow;
   onOpenEvidence?: OnRow;
   onOpenConversationNotes?: OnRow;
@@ -546,7 +562,7 @@ export function CandidateRankingTable({
             From the earlier job
           </span>
         ) : null}
-        {onOpenReport ? (
+        {canOpenReport ? (
           <button
             type="button"
             onClick={() => setRemarksRow(row)}
@@ -557,10 +573,16 @@ export function CandidateRankingTable({
           </button>
         ) : null}
       </span>
-    ) : row.progress_state === "completed" && row.has_report && onOpenReport ? (
-      <button type="button" onClick={() => onOpenReport(row)} className="text-xs font-semibold underline underline-offset-4">
+    ) : row.progress_state === "completed" && row.has_report && canOpenReport ? (
+      <a
+        href={reportTabUrl(jobId, row.link_id, row.report_link_id)}
+        target="_blank"
+        rel="noopener"
+        aria-label={`${row.progress}: the report of ${row.full_name}, opens in a new tab`}
+        className="text-xs font-semibold underline underline-offset-4"
+      >
         {row.progress}
-      </button>
+      </a>
     ) : (
       <ProgressCell row={row} canSend={canSend} onChanged={reload} />
     );
@@ -796,22 +818,8 @@ export function CandidateRankingTable({
       ) : null}
 
       <Confirm text={confirm} busy={busy} onCancel={() => setConfirm(null)} onOk={() => void go()} />
-      <CompareDialog
-        rows={compared}
-        onClose={() => setCompared(null)}
-        onOpenReport={
-          onOpenReport
-            ? (picked) => {
-                const row = rows.find((r) => r.link_id === picked.link_id);
-                setCompared(null);
-                onOpenReport(
-                  row ?? ({ link_id: picked.link_id, report_link_id: picked.report_link_id, full_name: picked.full_name } as RankedCandidate),
-                );
-              }
-            : undefined
-        }
-      />
-      <RemarksDialog row={remarksRow} onClose={() => setRemarksRow(null)} onOpenReport={onOpenReport} />
+      <CompareDialog jobId={jobId} rows={compared} onClose={() => setCompared(null)} canOpenReport={canOpenReport} />
+      <RemarksDialog jobId={jobId} row={remarksRow} onClose={() => setRemarksRow(null)} canOpenReport={canOpenReport} />
       <ProfileDialog row={profileRow} onClose={() => setProfileRow(null)} />
       <ValidationAnswersDialog row={validationRow} onClose={() => setValidationRow(null)} />
       <AiMatchDialog row={aiMatchRow} open={aiMatchRow !== null} onOpenChange={(open) => !open && setAiMatchRow(null)} />

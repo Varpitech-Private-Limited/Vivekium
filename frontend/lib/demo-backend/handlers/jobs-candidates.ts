@@ -5,6 +5,7 @@ import { findCandidate, findJob, moveStage, notify, sendEmail } from "@/lib/demo
 import { isMatched, readinessOf, refusalOf, runMatching } from "@/lib/demo-sim/evaluation";
 import { referenceCode } from "@/lib/demo-sim/format";
 import { aiMatch, employersToAsk, inputsFor, reaches, setupOf } from "@/lib/demo-sim/hiring";
+import { buildReport } from "@/lib/demo-sim/hiring-report";
 import { textPdf } from "@/lib/demo-sim/pdf";
 import { JOHN, blankProfile } from "@/lib/demo-sim/seed";
 import type { EmploymentCheck, TeamReview } from "@/lib/demo-sim/seed-hiring";
@@ -256,7 +257,8 @@ function rowOf(s: DemoState, job: Job, app: Application) {
     profile_age_label: old ? "Old Profile" : "New Profile",
     review_charged: true,
     vhint_grade: finished && report ? report.overall : null,
-    join_grade: null,
+    // Likely to join, from the finished report, as the server reads its join word.
+    join_grade: finished && report ? (buildReport(s, app)?.joining.grade ?? null) : null,
     compensation_label: profile?.preferences.expectedSalary ? "Matching" : "Not stated",
     progress_state: progress[0],
     progress: progress[1],

@@ -147,6 +147,7 @@ Dated measurements from earlier releases are in [history/README.md](history/READ
 | [STAFF_HOST_AND_CANDIDATES_RELEASE_2026-12-23.md](verification/STAFF_HOST_AND_CANDIDATES_RELEASE_2026-12-23.md) | Staff host, two-way sign-in, demo scope and the candidates page: release and live check, 2026-12-23 |
 | [DEMO_WALK_2026-12-23.md](verification/DEMO_WALK_2026-12-23.md) | Every page and control of the demo walked in CI as every sample person: 0 faults |
 | [ASSESSMENT_RELEASE_2026-12-24.md](verification/ASSESSMENT_RELEASE_2026-12-24.md) | The 30 question paper, readiness, projects, V-HINT report 4.0 and the demo (W-89 to W-99): release and live check, 2026-12-24 |
+| [FINAL_BUILD_RELEASE_2026-12-28.md](verification/FINAL_BUILD_RELEASE_2026-12-28.md) | The Final Build Document release (W-115 to W-125, PR 229): release, live checks and what was not checked, 2026-12-28 |
 | [SITE_EDITS_RELEASE_2026-12-26.md](verification/SITE_EDITS_RELEASE_2026-12-26.md) | Insights, office-only demo booking, film v2 and the stage table in Intelligence (W-108 to W-112): release and live checks, 2026-12-26 |
 | [AI_VISIBLE_RELEASE_2026-12-26.md](verification/AI_VISIBLE_RELEASE_2026-12-26.md) | AI work shown as it happens and the V-HINT delay fixed (PRs 225, 227): cause from logs, release, the stuck report rerun live, 2026-12-26 |
 | [HUMALLIGENCE_RELEASE_2026-12-26.md](verification/HUMALLIGENCE_RELEASE_2026-12-26.md) | Humalligence release (PR 222): digests, settings, schedules, alarms and pages checked live, and what was not checked, 2026-12-26 |

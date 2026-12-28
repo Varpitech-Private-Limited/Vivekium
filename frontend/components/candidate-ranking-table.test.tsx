@@ -138,7 +138,7 @@ describe("the rows", () => {
     api.apiGet.mockResolvedValue(
       page([row({ link_id: "a", full_name: "Asha" }), unfinished("Ravi", { progress_state: "invited", progress: "Invitation sent 28 Dec 2026" })]),
     );
-    const { container } = render(<CandidateRankingTable jobId="j1" onOpenReport={vi.fn()} canMoveTo={ALL} />);
+    const { container } = render(<CandidateRankingTable jobId="j1" canOpenReport canMoveTo={ALL} />);
     await screen.findByText("Asha");
     const names = Array.from(container.querySelectorAll("[data-candidate-name]")).map((n) => n.textContent);
     expect(names).toEqual(["Asha", "Ravi"]);
@@ -163,14 +163,26 @@ describe("the rows", () => {
     api.apiGet.mockResolvedValue(
       page([row({ full_name: "Carried", earlier_report: true, report_link_id: "old-link", progress_state: "not_invited", progress: "Not invited" })]),
     );
-    const onOpenReport = vi.fn();
-    render(<CandidateRankingTable jobId="j1" onOpenReport={onOpenReport} />);
+    render(<CandidateRankingTable jobId="j1" canOpenReport />);
     const carried = (await screen.findByText("Carried")).closest("tr") as HTMLElement;
     expect(within(carried).getByText("From the earlier job")).toBeTruthy();
     api.apiGet.mockResolvedValueOnce({ overall: { narrative: "Shipped the ledger move." } });
     fireEvent.click(within(carried).getByRole("button", { name: /View the Overall Analysis/ }));
     await screen.findByText("Shipped the ledger move.");
     expect(api.apiGet).toHaveBeenLastCalledWith("/api/v2/vhint/links/old-link");
+    // The full report opens in a new tab, like the resume, reading the earlier job's report.
+    const full = screen.getByRole("link", { name: /Open the full report of Carried/ });
+    expect(full.getAttribute("target")).toBe("_blank");
+    expect(full.getAttribute("rel")).toBe("noopener");
+    expect(full.getAttribute("href")).toBe("/org/jobs/j1/vhint/link?report=old-link");
+  });
+
+  it("opens a finished report in a new tab, like the resume", async () => {
+    api.apiGet.mockResolvedValue(page([unfinished("Mira", { progress_state: "completed", progress: "Report ready", has_report: true })]));
+    render(<CandidateRankingTable jobId="j1" canOpenReport />);
+    const link = await screen.findByRole("link", { name: /the report of Mira, opens in a new tab/ });
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("href")).toBe("/org/jobs/j1/vhint/l-Mira");
   });
 
   it("asks for the report again from a failed one", async () => {
@@ -249,7 +261,7 @@ describe("Compare candidates", () => {
   it("takes 2 to 10 finished candidates and an eleventh cannot be ticked", async () => {
     const rows = Array.from({ length: 11 }, (_, i) => row({ link_id: `c${i}`, full_name: `Cand ${String.fromCharCode(65 + i)}` }));
     api.apiGet.mockResolvedValue(page(rows));
-    render(<CandidateRankingTable jobId="j1" canCompare onOpenReport={vi.fn()} />);
+    render(<CandidateRankingTable jobId="j1" canCompare canOpenReport />);
     await screen.findByText("Cand A");
     fireEvent.click(screen.getByRole("button", { name: "Compare candidates" }));
     fireEvent.click(screen.getByLabelText("Tick Cand A"));
@@ -264,7 +276,9 @@ describe("Compare candidates", () => {
     fireEvent.click(screen.getByRole("button", { name: "OK" }));
     await screen.findByText("Led the move.");
     expect(String(api.apiGet.mock.calls.at(-1)?.[0])).toMatch(/^\/jobs\/j1\/candidates\/compare\?link_ids=c0/);
-    expect(screen.getByRole("button", { name: "Open report" })).toBeTruthy();
+    const open = screen.getByRole("link", { name: /Open the report of Cand B, opens in a new tab/ });
+    expect(open.getAttribute("target")).toBe("_blank");
+    expect(open.getAttribute("href")).toBe("/org/jobs/j1/vhint/c1");
   });
 });
 

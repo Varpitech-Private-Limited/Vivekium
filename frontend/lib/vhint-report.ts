@@ -194,3 +194,13 @@ export const paragraphs = (text: string): string[] =>
     .split(/\n\s*\n/)
     .map((part) => part.trim())
     .filter(Boolean);
+
+/** The V-HINT report's own page, which the hiring team opens in a new tab
+ *  like the resume (owner, 2026-12-28). `reportLinkId` is the application whose
+ *  report is read when it differs from this job's application, for a report
+ *  carried from the earlier job; the page keeps this job's application for
+ *  its approvals. */
+export function reportTabUrl(jobId: string, linkId: string, reportLinkId?: string | null): string {
+  const path = `/org/jobs/${encodeURIComponent(jobId)}/vhint/${encodeURIComponent(linkId)}`;
+  return reportLinkId && reportLinkId !== linkId ? `${path}?report=${encodeURIComponent(reportLinkId)}` : path;
+}
