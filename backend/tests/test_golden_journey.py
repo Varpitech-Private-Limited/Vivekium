@@ -389,14 +389,14 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
         row = rows[0]
         assert row.status == "completed"
         assert row.submit_reason == ("candidate" if by_candidate else "time_up")
-        # THE CREDIT RULE (Terms, section 10): complete when the last question
-        # is answered or the time has run out, so both endings use one report.
-        assert row.credit_event == "completed_assessment"
+        # THE CREDIT RULE (final build document, section 11): completion uses
+        # no credits, however it ends; the ready V-HINT report does.
+        assert row.credit_event is None
         charged = await _rows(
             "SELECT subunits_delta FROM credit_ledger WHERE job_candidate_link_id = :l",
             l=str(state.link),
         )
-        assert [r.subunits_delta for r in charged] == [-60]
+        assert [r.subunits_delta for r in charged] == []
         answers = await _rows(
             "SELECT state, auto_score, question_type FROM assessment_answers "
             "WHERE conversation_id = :c",
@@ -475,13 +475,11 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
         assert opened["report_version"] == "5.0" and not opened["earlier_format"]
         assert [p["grade"] for p in opened["parts"]] == [b["grade"] for b in blocks]
     elif name == "reranked":
-        before = state.responses["ranked_before"]
         after = state.responses["ranked_after"]
-        # YUKTI RE-RANKS ON THE ASSESSMENT: the assessed candidate's overall is
-        # blended over their resume reading and now lists them above the rival,
-        # who still ranks on the resume alone. Nothing was stored to do it.
+        # THE ASSESSED CANDIDATE LEADS THE LIST (build document 2026-12-27,
+        # section 10): finished or under process before anyone not invited,
+        # whatever the rival's resume reads. Nothing was stored to do it.
         assert _order(after) == [state.link, state.rival_link], after["results"]
-        assert before["ranking_header"] != after["ranking_header"]
         rival = await _rows(
             "SELECT status FROM job_candidate_links WHERE id = :l", l=str(state.rival_link)
         )

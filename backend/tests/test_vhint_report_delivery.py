@@ -646,6 +646,9 @@ def test_a_failed_run_orders_nothing_by_itself(world: World, monkeypatch) -> Non
 
     monkeypatch.setattr(generation, "generate", fails)
     graded(world, days_ago=0, mode="paper")
+    # The writer reserves the report's credits before its model call; a
+    # demonstration tenant is never refused, so the run reaches the failure.
+    sql("UPDATE tenants SET is_demo = true WHERE id = :t", t=world.tenant)
     schedule.clear_recorded()
     for attempt in (1, 2):
         ctx = TaskContext(run_id="", name=gate.TASK, attempt=attempt, max_attempts=2)
@@ -735,7 +738,7 @@ def test_the_file_opens_as_soon_as_the_report_is_ready(world: World, mode: str) 
     today = f"{datetime.now(timezone.utc):%Y%m%d}"
     assert names.startswith('attachment; filename="Vivekium_VHINT_')
     assert unquote(names.split("filename*=UTF-8''")[1]) == (
-        f"Vivekium_VHINT_Kavya-Raghunathan_NRP-BKE_{today}.pdf"
+        f"Vivekium_VHINT_Priya-N_AAAA-BBBB_{today}.pdf"
     )
     [row] = world.audit(audit.VHINT_PDF_DOWNLOADED)
     assert (row["actor_user_id"], row["application_id"], row["candidate_id"], row["job_id"]) == (
@@ -863,6 +866,8 @@ def test_another_company_and_another_department_find_nothing(world: World) -> No
         assert world.status("stranger", "POST", url(world, "/retry")) == 404
     finally:
         del SEATS[head]
+    # Try again is no way in either: another company cannot order, or learn of, the report.
+    assert world.status("stranger", "POST", url(world, "/retry")) == 404
     assert world.audit(audit.VHINT_PDF_DOWNLOADED) == []
 
 
@@ -893,7 +898,7 @@ def test_a_name_in_another_script_still_makes_a_file_name(world: World) -> None:
     store(world, candidate=person)
     consent(world, "consented")
     names = world.call("owner", "GET", url(world, "/pdf")).headers["content-disposition"]
-    assert 'filename="Vivekium_VHINT_NRP-BKE-K7Q2_NRP-BKE_' in names
+    assert 'filename="Vivekium_VHINT_AAAA-BBBB-CCCC_AAAA-BBBB_' in names
     spelled = unquote(names.split("filename*=UTF-8''")[1])
     assert spelled.startswith("Vivekium_VHINT_క") and not set('/\\"\r\n ') & set(spelled)
 

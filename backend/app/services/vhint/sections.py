@@ -98,7 +98,7 @@ NOTES_NOTE = (
 )
 IDENTITY = "Identity: to be checked by the employer at the first meeting"
 _LEFT = frozenset({"FULLSCREEN_EXITED", "WINDOW_FOCUS_LOST"})
-_WHOLE = frozenset({"FAST_TEXT_ENTRY"})
+_WHOLE = frozenset({"WHOLE_ANSWER_AT_ONCE"})
 
 
 def _times(count: int) -> str:

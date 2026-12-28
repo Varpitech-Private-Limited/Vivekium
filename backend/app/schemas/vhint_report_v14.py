@@ -311,7 +311,7 @@ class VHintReportOut(VHintReport, DecisionOut):
     """`GET /vhint/links/{link_id}`."""
 
 
-ReportState = Literal["ready", "being_written", "waiting", "failed"]
+ReportState = Literal["ready", "being_written", "waiting", "failed", "waiting_for_credits"]
 
 
 class ReportStateOut(_Strict):

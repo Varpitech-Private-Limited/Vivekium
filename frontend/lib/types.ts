@@ -643,118 +643,82 @@ export interface EvidenceTag {
  *  from the retired matcher until AI Matching runs again. */
 export type AiMatchStatus = "pending" | "scored" | "not_assessed" | "legacy" | "withheld";
 
-/** One row of the job page's inline candidate table. Carries no numbers:
- *  mirrors `schemas/ranking.RankedCandidateOut`, which forbids extra keys. */
+/** Where an unfinished candidate stands on the Candidates list. */
+export type ProgressState =
+  | "not_invited"
+  | "invited"
+  | "not_started"
+  | "in_progress"
+  | "stopped"
+  | "writing"
+  | "waiting_credits"
+  | "failed"
+  | "completed"
+  | "finished";
+
+/** One row of the Candidates list (build document 2026-12-27, section 10).
+ *  Carries no numbers: mirrors `schemas/ranking.RankedCandidateOut`, which
+ *  forbids extra keys. Every word is the server's. */
 export interface RankedCandidate {
   link_id: string;
   candidate_id: string;
   full_name: string;
-  /**
-   * COMPANY-JOB-CANDIDATE, e.g. "K7QP-2M4X-9TB1". Rendered under the name.
-   * One readable handle for this application, stable everywhere it appears.
-   * Derived server-side and one-way; it identifies a row without disclosing
-   * anything about it, and it is never an authorisation input.
-   */
+  /** COMPANY-JOB-CANDIDATE. A label; it authorises nothing. */
   reference_code?: string;
   email?: string | null;
   source?: CandidateSource | null;
   archived_at?: string | null;
-  /** The application's Profile. Resumes live in private storage, so this is
-   *  the handle the viewer and the download endpoint are keyed on. */
+  /** The handle the resume viewer reads through; never a storage URI. */
   profile_id?: string | null;
-  /**
-   * Whether a resume exists, and NOT where it is.
-   *
-   * This replaced `resume_url`, which carried the raw `s3://bucket/key`
-   * object reference. A browser cannot fetch that, so the only thing this
-   * screen ever did with it was ask whether it was truthy, while it handed
-   * every recruiter's browser the bucket name and the object key for nothing.
-   * The resume itself is read through the authorized proxy route, built by
-   * `resumeTabUrl` from `profile_id` plus the two descriptive fields below.
-   */
   has_resume?: boolean;
   resume_filename?: string | null;
   resume_mime_type?: string | null;
+  /** Whether the V-HINT Analysis (or an earlier report) can be opened. */
   has_report: boolean;
-  report_ready_at?: string | null;
-  /** Where this applicant came from (spec §1.1). */
-  application_source?: "direct" | "sourced" | "external_link" | null;
-  /** How this candidate was procured. Applied means they came through
-   *  ReadyPick themselves, sourced means a third-party link, databank means
-   *  the recruitment team uploaded them in bulk. All three are parsed,
-   *  matched and assessed identically; this is display and filtering only. */
+  /** The application whose report opens: this one, or the earlier job's. */
+  report_link_id?: string | null;
+  /** The grade shown is the earlier job's report: "From the earlier job". */
+  earlier_report?: boolean;
   source_type: CandidateProcurement;
-  /** Server-rendered display text for `source_type`. */
   source_type_label: string;
-  /** "Databank, not an applicant" / "Sourced, not an applicant" while the
-   *  candidate has not applied, null once they have. Server-worded. */
   applicant_label?: string | null;
-  /** `old` when this application arrived BEFORE the job's current 30-day
-   *  posting window, i.e. the job has since been renewed. Presentation and
-   *  billing only: an Old Profile is ranked, listed and openable exactly like
-   *  a new one. */
   profile_age: ProfileAge;
-  /** "Old Profile" / "New Profile", so the UI never renders a raw enum. */
   profile_age_label: string;
-  /** Applied after the last assessment round on this job, so nobody has
-   *  considered them yet (workflow section 32). Presentation only: it changes
-   *  no score, no ranking and no access. */
-  is_new_candidate: boolean;
-  /** True once someone on the team has already paid the bulk review rate for
-   *  this profile, so reopening it costs nothing. */
   review_charged: boolean;
+  /** V-HINT: the Overall Analysis grade, once the analysis is finished. */
+  vhint_grade: string | null;
+  /** Join: the Likely to join grade, beside a finished analysis. */
+  join_grade: string | null;
+  /** Matching, Marginally matching, Not matching or Not stated; null when the
+   *  job has no budget to compare with. */
+  compensation_label: string | null;
+  progress_state: ProgressState;
+  /** The exact words for an unfinished candidate; null once finished. */
+  progress: string | null;
+  can_send_assessment: boolean;
+  can_correct_address: boolean;
+  can_compare: boolean;
   status: PipelineStage;
-  stage_label: string;
-  status_updated_at?: string | null;
-  /** Legal moves from here, the UI renders exactly these, so no button can
-   *  appear that would 409. */
-  allowed_transitions: PipelineStage[];
-  /** The same legal moves, each with the label to show. Prefer this over
-   *  `allowed_transitions`: the labels come from the server, so the UI never
-   *  has to hardcode a stage name it might get wrong. */
-  allowed_transition_options: TransitionOption[];
-  /** AI Match (Yukti), words only. The grade word is blended with the Tatva
-   *  Assessment once there is one; null when there is no grade at all, in
-   *  which case `ai_match_status_word` says why ("Not checked yet" /
-   *  "Not assessed"). No score, percentage or rank ever arrives here. */
+  /** Shortlisted, On hold, Not shortlisted, Interview, Offer, Joined. */
+  decision_label: string | null;
+  /** What the Action control offers now; empty while unfinished. */
+  decision_options: TransitionOption[];
+  /** From the form first, then the resume; null only when not stated. */
+  expected_pay: string | null;
+  notice_period: string | null;
+  education: string | null;
+  validation_answers: ValidationAnswer[];
+  /** AI Match: the resume check alone, as a word. */
   ai_match_status: AiMatchStatus;
   ai_match_label: RatingGrade | null;
   ai_match_status_word: string | null;
-  /** Positives first, in the server's order. */
   evidence_tags: EvidenceTag[];
-  /** Where the grade came from, as server-written sentences. */
   provenance: string[];
-  /** The skills or the resume changed after the check: a rerun refreshes it. */
   ai_match_stale: boolean;
-  validation_answers: ValidationAnswer[];
-  /** V-HINT Analysis availability word: Available / Processing / Not available. */
-  vhint_report_status?: string;
-  /** Why there is no report to open yet, in one sentence; null once there is. */
-  vhint_report_detail?: string | null;
-  /** Proctoring Report availability word, same vocabulary. */
-  proctoring_report_status?: string;
-  /** "Within range" / "Above range" / "Below range", or null for "Not
-   *  stated". Derived server-side; nothing here computes a comparison. */
-  ctc_match_label?: string | null;
-  /** The brief's notice bucket ("Immediate", "Within 30 days", ...), or
-   *  null when the candidate stated none. */
-  notice_period_label?: string | null;
-  /** "Match" / "Partial match" / "No match", or null when either the JD or
-   *  the candidate is silent about education. */
-  education_match_label?: string | null;
-  /** Raw derived BGV status ('verified' | 'pending' | ...), for logic. */
-  bgv_status?: string | null;
-  /** "Done" / "Pending" / "Not Started" / "Not Required" / "Not Confirmed",
-   *  server-worded; detail lives inside the candidate's profile only. */
-  bgv_status_label?: string;
 }
 
 export interface RankedCandidatesResponse {
   job_id: string;
-  /** The assessment budget grade code (internal). */
-  grade: string;
-  /** The one line above the table, written by the server. */
-  ranking_header: string;
   results: RankedCandidate[];
   total: number;
   page: number;
@@ -764,10 +728,18 @@ export interface RankedCandidatesResponse {
   has_previous: boolean;
   range_start: number;
   range_end: number;
-  /** How many candidates on this JOB arrived after the last assessment round.
-   *  Counted over the whole job and never narrowed by the page filters, so it
-   *  still reads correctly while the supplement is filtered out of the view. */
-  new_candidate_count: number;
+  /** Candidates sent the assessment with no finished report, over the job. */
+  under_process: number;
+}
+
+/** One candidate in Compare candidates: no total, no rank. */
+export interface CompareRow {
+  link_id: string;
+  /** The application whose report Open report opens. */
+  report_link_id: string;
+  full_name: string;
+  vhint_grade: string;
+  reason: string;
 }
 
 /**
@@ -833,45 +805,6 @@ export interface CompanyProfile extends CompanyFacts {
   about_company?: string | null;
   work_life?: string | null;
   benefits?: string | null;
-}
-
-// ── Lifecycle emails (spec §6) ───────────────────────────────────────────────
-
-export const EMAIL_TYPES = [
-  "application_confirmation",
-  "assessment_reminder",
-  "shortlist",
-  "rejected",
-  "hold",
-  "question_bank_reminder",
-] as const;
-export type EmailType = (typeof EMAIL_TYPES)[number];
-
-export const EMAIL_TYPE_LABELS: Record<EmailType, string> = {
-  application_confirmation: "Application received",
-  assessment_reminder: "Assessment reminder",
-  shortlist: "Shortlisted, moving forward",
-  rejected: "Not proceeding",
-  hold: "On hold",
-  question_bank_reminder: "Internal: job needs review",
-};
-
-export interface EmailDraft {
-  link_id: string;
-  candidate_id?: string | null;
-  recipient_email?: string | null;
-  candidate_name?: string | null;
-  email_type: string;
-  subject: string;
-  body: string;
-  /** False when a provider outage forced the deterministic template. */
-  generated_by_ai: boolean;
-}
-
-export interface EmailDraftsResponse {
-  email_type: string;
-  drafts: EmailDraft[];
-  skipped: { link_id: string; name?: string; reason: string }[];
 }
 
 /** Per-user permission matrix (spec §7.1). */
@@ -1049,6 +982,10 @@ export type CreditEventType =
 
 export interface UsageBreakdown {
   completed_assessment: number;
+  /** V-HINT reports that became ready this month: the one charge. */
+  report_ready?: number;
+  /** Credits returned for reports that failed or never became ready. */
+  report_refund?: number;
   incomplete_assessment: number;
   no_show: number;
   old_profile_review: number;
@@ -1069,19 +1006,30 @@ export interface CreditSummary {
   exhausted: boolean;
   low_balance: boolean;
   balance_fraction: number;
-  low_balance_threshold: number;
   /** Directive Part 5 §4: 0 none, 1 LOW (≤20 credits), 2 CRITICAL (≤10). */
   warning_level?: number;
   warning_1_threshold_credits?: number;
   warning_2_threshold_credits?: number;
-  /** §4.2 estimate: balance ÷ 30-day average credits per report. */
-  estimated_assessments_remaining?: number;
-  average_credits_per_assessment?: number;
+  /** Finished assessments whose V-HINT report waits for credits. */
+  reports_waiting_for_credits?: number;
+  /** Credits held by reports being prepared, and what can still be spent. */
+  reserved_credits: string;
+  available_credits: string;
+  /** Candidates added this month: free uploads, fair use, no limit. */
+  uploads_this_month?: number;
   alert_message: string | null;
   unlimited: boolean;
   /** How long a NEW grant stays spendable. Credits granted before expiry
    *  was introduced carry no expiry at all (change request 25). */
   credit_validity_months: number;
+  /** Every batch with credits still on it; a null expiry never ends. */
+  lots?: {
+    lot_id: string;
+    issued_at: string;
+    expires_at: string | null;
+    remaining_subunits: number;
+    remaining_credits: string;
+  }[];
 }
 
 export interface CreditLedgerEntry {
@@ -1408,4 +1356,24 @@ export interface EvaluationReadiness {
   changed: string[];
   /** Invited candidates whose questions wait for a run, as a sentence. */
   waiting: string | null;
+}
+
+/** GET /billing/credit-chip: the top-right corner of every company page. */
+export interface CreditChip {
+  balance_credits: string;
+  /** Whole days to the nearest expiry; null when no credit expires. */
+  days_left: number | null;
+  expiries: { expires_at: string; credits: string }[];
+  reports_waiting_for_credits: number;
+  unlimited: boolean;
+}
+
+/** GET /billing/credit-hint?level=: credits for one report at a level. */
+export interface CreditHint {
+  level: string;
+  credits_per_report: number;
+  balance_credits: string;
+  reports_allowed: number;
+  unlimited: boolean;
+  levels: { level: string; credits_per_report: number }[];
 }

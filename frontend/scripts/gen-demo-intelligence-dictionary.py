@@ -22,6 +22,7 @@ for m in d.METRICS.values():
         rules=list(m.rules), shape=m.shape, segment=m.segment, empty=m.empty, empty_reason=m.empty_reason,
         words=list(m.words), needs=list(m.needs), status=m.status or None, reason=m.reason or None,
         missing_label=m.missing_label or None, relation=m.relation or None, measurable=m.measurable,
+        total=m.total or None,
     ))
 kinds = []
 for kind in c.KINDS.values():
@@ -45,6 +46,7 @@ out = [
     "  definition: string; purpose: string; formula: string; inputs: DictInput[]; rules: string[];",
     "  shape: string; segment: string; empty: string; empty_reason: string; words: string[]; needs: string[];",
     "  status: string | null; reason: string | null; missing_label: string | null; relation: string | null; measurable: boolean;",
+    "  total: string | null;",
     "}",
     "export interface DictKind { kind: string; label: string; description: string; fields: FormFieldSpec[]; period_required: boolean; missing_reason: string; scope: string[]; unlocks: string[] }",
     "",

@@ -101,6 +101,14 @@ class Metric:
     #: fixed shape: the status and why.
     status: str = ""
     reason: str = ""
+    #: words shape: what one counted row is, for the card ("12 candidates").
+    total: str = ""
+    #: What one counted row is, as SQL, so a row counts once.
+    key: str = "x.link_id"
+    #: Days are calendar days whatever HR's convention, as the job page counts them.
+    calendar: bool = False
+    #: words shape: what a record says, as SQL; the word itself when empty.
+    detail: str = ""
 
     @property
     def measurable(self) -> bool:
@@ -158,7 +166,7 @@ R_CTC = "Budgeted CTC is compensation and is never part of recruitment cost."
 R_SHARED = "A shared cost is divided once, by its one method, across every job of the company, then filtered."
 R_PERIOD_COST = "Costs and joiners both come from the selected period."
 R_SERIES = "Planned, approved, committed and actual amounts are kept apart and never added together."
-R_WORDS = "Uses the V-HINT engine's own words. No score is shown and nothing is averaged."
+R_WORDS = "Uses the V-HINT engine's own words, never a number, and nothing is averaged."
 
 
 
@@ -519,31 +527,12 @@ _ALL: tuple[Metric, ...] = (
     ),
     # ── 5. Quality ───────────────────────────────────────────────────────────
     Metric(
-        "vhint_overall_result", "quality", "V-HINT overall result", "words",
-        "How many analysed applications received each overall V-HINT word.",
-        "Shows how well candidates fit the jobs.", "Count of V-HINT Analyses by overall word", (ANALYSIS,),
-        (R_WORDS, "The latest Analysis of each application. Analyses are deleted 30 days after a job closes."),
-        shape="words", relation="analyses", period="x.created_on", num="x.phrase",
-        empty_reason="No V-HINT Analysis has been written yet.",
-    ),
-    Metric(
         "vhint_parameter_result", "quality", "V-HINT parameter results", "words",
         "How many analysed applications received each word, for each V-HINT parameter.",
         "Shows which part of the requirement candidates meet.", "Count of V-HINT Analyses by parameter word",
         (ANALYSIS,), (R_WORDS, "The latest Analysis of each application."), shape="words",
-        relation="parameters", period="x.created_on", num="x.word", empty_reason="No V-HINT Analysis has been written yet.",
-    ),
-    Metric(
-        "joining_prediction_accuracy", "quality", "Joining prediction accuracy", "percent",
-        "How often the V-HINT joining word matched what the candidate then did.",
-        "Shows whether the prediction can be relied on.",
-        "Correct joining predictions ÷ predictions with a known joining outcome × 100",
-        (ANALYSIS, WORDS, JOINING),
-        ("Counts only offers that ended in a joining or a refusal. An offer the company withdrew says nothing "
-         "about the candidate.", "A prediction is never treated as a result."),
-        shape="ratio", relation="predictions", period="x.created_on", where="x.join_outcome IS NOT NULL",
-        num=_yes("(x.join_word = ANY(CAST(:join_words AS text[]))) = x.join_outcome"), needs=("prediction_rule:joining",),
-        words=("Correct", "Incorrect"), empty_reason="No predicted candidate has a known joining outcome yet.",
+        relation="parameters", period="x.created_on", num="x.word", total="analysed",
+        empty_reason="No V-HINT Analysis has been written yet.",
     ),
     Metric(
         "stay_prediction_accuracy", "quality", "Stay prediction accuracy", "percent",
@@ -732,4 +721,282 @@ _ALL: tuple[Metric, ...] = (
     ),
 )
 
-METRICS: dict[str, Metric] = {metric.id: metric for metric in _ALL}
+# ── The Final Build rows (build document 2026-12-27, section 15) ─────────────
+#
+# Every figure counts candidates or jobs and opens the list behind it. No
+# candidate score, no rank, no private answer. V-HINT grades are Very High,
+# High, Medium and Low; only AI Match and Compensation say "Matching".
+AI_MATCH = Input("AI Match of the resume", CAPTURE)
+INVITATION = Input("Assessment email sent", CAPTURE)
+SESSION = Input("Assessment started and completed", CAPTURE)
+DECISION = Input("Shortlist, Hold or Not shortlisted, with the person and date", CAPTURE)
+REASON = Input("Not shortlisted reason", CAPTURE)
+PAY = Input("Expected pay, the job's budget and its limit", JOB_CREATION)
+RESULTS = Input("Agreed results", JOB_CREATION)
+EDITS = Input("Job changes before publishing, with the person and date", CAPTURE)
+HOLD = Input("Hold and Close, with the person and date", CAPTURE)
+NEW_JOB = Input("Activation as a new job after 30 days", CAPTURE)
+PUBLISHED = Input("Publishing date", CAPTURE)
+CREDIT_USE = Input("Credits used when a report is ready", CAPTURE)
+LOTS = Input("Credits bought and the date they end", CAPTURE)
+
+R_PEOPLE = (
+    "Counts every candidate on the job's list: applied, uploaded or matched, once each. "
+    "Archived candidates are left out."
+)
+R_LIST = "Each number opens the candidates or jobs behind it."
+R_NEW_JOB = (
+    "A job activated as new after 30 days is a new job, linked to the earlier one. "
+    "A report belongs to the job it was written for, so it is never counted twice."
+)
+R_COMPANY = "Credits belong to the whole company, so the job filters do not change this figure."
+
+_RULES: tuple[Metric, ...] = (
+    # Assessments and AI Match: the funnel.
+    Metric(
+        "ai_match_grades", "funnel", "AI Match grades", "words",
+        "How many candidates hold each AI Match grade.",
+        "Shows the resumes the team can choose from.", "Count of candidates by AI Match grade",
+        (AI_MATCH,), (R_PEOPLE, "A resume AI Matching has not read yet is shown as Not matched yet.", R_LIST),
+        shape="words", relation="people", period="x.created_on", num="COALESCE(x.ai_match, 'Not matched yet')",
+        total="candidates", segment="job", empty_reason="No candidate is on a job yet.",
+    ),
+    Metric(
+        "ai_match_sent", "funnel", "AI Match of candidates sent the assessment", "words",
+        "How many candidates of each AI Match grade were sent the assessment email.",
+        "Shows whether the assessment goes to the best matched resumes.",
+        "Count of candidates sent the assessment, by their AI Match grade when it was sent",
+        (AI_MATCH, INVITATION), (R_PEOPLE, "The grade is the one the candidate held when the email was sent.", R_LIST),
+        shape="words", relation="people", period="x.invited_on", where="x.invited_at IS NOT NULL",
+        num="COALESCE(x.ai_match_at_send, x.ai_match, 'Not matched yet')", total="sent the assessment",
+        segment="job", empty_reason="No assessment email has been sent yet.",
+    ),
+    Metric(
+        "assessments_sent", "funnel", "Assessments sent", "count",
+        "Candidates who were sent the one assessment email.", "Shows how many candidates were invited.",
+        "Count of candidates sent the assessment email", (INVITATION,), (R_PEOPLE, R_LIST),
+        shape="count", relation="people", period="x.invited_on", num="x.invited_at IS NOT NULL", segment="job",
+        empty_reason="No assessment email has been sent yet.",
+    ),
+    Metric(
+        "assessments_completed", "funnel", "Assessments completed", "count",
+        "Candidates who completed the assessment.", "Shows how many invited candidates finished.",
+        "Count of candidates who completed the assessment", (INVITATION, SESSION), (R_PEOPLE, R_LIST),
+        shape="count", relation="people", period="x.invited_on", where="x.invited_at IS NOT NULL",
+        num="x.completed", segment="job", empty_reason="No assessment email has been sent yet.",
+    ),
+    Metric(
+        "assessment_status", "funnel", "Where each assessment stands", "words",
+        "Candidates sent the assessment: not started, in progress, report being written, waiting for credits, "
+        "report ready, report failed, or report not shared when the candidate has not shared the result.",
+        "Shows where invited candidates are.", "Count of candidates sent the assessment, by where it stands",
+        (INVITATION, SESSION, ANALYSIS), (R_PEOPLE, "Completed is report being written, waiting for credits, report "
+                                          "ready and report failed together.", R_LIST),
+        shape="words", relation="people", period="x.invited_on", where="x.invited_at IS NOT NULL",
+        num="x.assessment_state", total="sent the assessment", segment="job",
+        empty_reason="No assessment email has been sent yet.",
+    ),
+    _step(
+        "email_to_completion", "Days from the assessment email to completion", "days",
+        "Days from the assessment email to the candidate completing the assessment.",
+        "Shows how quickly invited candidates finish.", "Completion date minus the date the email was sent",
+        "x.invited_on", "x.completed_on", "x.completed_on", (INVITATION, SESSION), relation="people",
+        section="speed", segment="job", calendar=True,
+    ),
+    # V-HINT, performance measures, compensation and join: quality.
+    Metric(
+        "vhint_overall_result", "quality", "V-HINT Overall Analysis", "words",
+        "How many candidates received each Overall Analysis grade.",
+        "Shows how well candidates fit each job.", "Count of V-HINT Analyses by Overall Analysis grade",
+        (ANALYSIS,),
+        (R_WORDS, "The latest Analysis of each candidate, in today's grades: Very High, High, Medium, Low and "
+                  "Not enough information.", R_NEW_JOB, R_LIST),
+        shape="words", relation="people", period="x.report_on", where="x.vhint IS NOT NULL", num="x.vhint",
+        total="analysed", segment="job", empty_reason="No V-HINT Analysis has been written yet.",
+    ),
+    Metric(
+        "ai_match_vhint_differ", "quality", "Where AI Match and V-HINT differ", "words",
+        "Candidates whose Overall Analysis grade sits at a different place from their AI Match grade.",
+        "Shows where the assessment found more, or less, than the resume showed.",
+        "Count of analysed candidates whose two grades differ, by the pair of grades",
+        (AI_MATCH, ANALYSIS),
+        (R_LIST, "Highly Matching sits beside Very High, Matching beside High, Partly Matching beside Medium and "
+                 "Not Matching beside Low. Not enough information is left out."),
+        shape="words", relation="people", period="x.report_on", where="x.grades_differ",
+        num="'AI Match ' || x.ai_match || ', V-HINT ' || x.vhint", total="candidates", segment="job",
+        empty_reason="No analysed candidate has grades that differ.",
+    ),
+    Metric(
+        "agreed_results_source", "quality", "Where the agreed results came from", "words",
+        "Each job's agreed results, by whether the company uploaded them, our agents recommended them, or the "
+        "company wrote them.",
+        "Shows how jobs set the measures candidates are assessed against.",
+        "Count of agreed results by where they came from", (RESULTS,), (R_LIST,),
+        shape="words", relation="measures", period="x.approved_on", num="x.source", total="agreed results",
+        detail="x.measure || ': ' || x.source",
+        key="x.measure_key", segment="job", empty_reason="No job has agreed results yet.",
+    ),
+    Metric(
+        "agreed_result_reached", "quality", "Agreed results reached", "words",
+        "For each agreed result, how many analysed candidates were Reached, Not reached or Not clear.",
+        "Shows which of the company's own measures candidates have met before.",
+        "Count of analysed candidates by agreed result and its finding", (RESULTS, ANALYSIS),
+        (R_WORDS, "From the candidate's own answers. A result not asked is Not clear.", R_LIST),
+        shape="words", relation="reached", period="x.report_on", num="x.measure || ': ' || x.reached",
+        total="analysed", segment="job", empty_reason="No V-HINT Analysis has graded an agreed result yet.",
+    ),
+    Metric(
+        "performance_after_joining", "quality", "Performance after joining", "words",
+        "How many analysed candidates received each Performance after joining grade.",
+        "Shows how candidates are likely to perform against the company's own measures.",
+        "Count of V-HINT Analyses by Performance after joining grade", (RESULTS, ANALYSIS),
+        (R_WORDS, "A likelihood written in the report, never a result.", R_LIST),
+        shape="words", relation="people", period="x.report_on", where="x.perf IS NOT NULL", num="x.perf",
+        total="analysed", segment="job", empty_reason="No V-HINT Analysis has a Performance after joining grade yet.",
+    ),
+    Metric(
+        "compensation_fit", "quality", "Compensation", "words",
+        "Candidates whose expected pay is Matching, Marginally matching, Not matching or Not stated.",
+        "Shows whether the budget suits the candidates.", "Count of candidates by Compensation",
+        (PAY,), (R_PEOPLE, "Only jobs with a budget are counted. Nobody's pay is shown.", R_LIST),
+        shape="words", relation="people", period="x.created_on", where="x.compensation IS NOT NULL",
+        num="x.compensation", total="candidates", segment="job", empty_reason="No job with a budget has candidates yet.",
+    ),
+    Metric(
+        "join_grade_outcome", "quality", "Likely to join beside what happened", "words",
+        "Each Likely to join grade beside what happened: Offer, Joined or Withdrew.",
+        "Shows how the Likely to join grade compares with what candidates did.",
+        "Count of analysed candidates by Likely to join grade and what happened",
+        (ANALYSIS, OFFER_SENT, JOINING),
+        (R_WORDS, "Withdrew is an offer the candidate declined, or Not shortlisted because the candidate withdrew.",
+         "A grade is never treated as a result.", R_LIST),
+        shape="words", relation="people", period="x.report_on", where="x.join_word IS NOT NULL AND x.outcome IS NOT NULL",
+        num="x.join_word || ': ' || x.outcome", total="with an outcome", segment="job",
+        empty_reason="No analysed candidate has an offer, a joining or a withdrawal yet.",
+    ),
+    # Decisions: the team.
+    _step(
+        "report_to_decision", "Days from report ready to decision", "days",
+        "Days from the V-HINT report being ready to Shortlist, Hold or Not shortlisted.",
+        "Shows how long candidates wait for a decision.", "First decision date minus the date the report was ready",
+        "x.report_on", "x.decision_on", "x.decision_on", (ANALYSIS, DECISION), relation="people", section="team",
+        segment="job", calendar=True,
+    ),
+    Metric(
+        "waiting_for_decision", "team", "Candidates waiting for a decision", "count",
+        "Candidates with a ready report and no Shortlist, Hold or Not shortlisted yet.",
+        "Shows decisions the team still owes.", "Count of candidates with a ready report and no decision",
+        (ANALYSIS, DECISION), ("What is waiting now, whatever the selected period.", R_LIST),
+        shape="count", relation="people", num="x.waiting", segment="job", empty=NOT_APPLICABLE,
+        empty_reason="No candidate with a ready report is waiting.",
+    ),
+    Metric(
+        "not_shortlisted_reasons", "team", "Not shortlisted reasons", "words",
+        "How many candidates were Not shortlisted for each reason, with the text written for Other.",
+        "Shows why candidates are not taken forward. The reason is the company's and never reaches the candidate.",
+        "Count of Not shortlisted candidates by reason", (DECISION, REASON),
+        ("Each candidate's latest Not shortlisted reason.", R_LIST),
+        shape="words", relation="people", period="x.decision_on", where="x.reason IS NOT NULL", num="x.reason",
+        detail="x.reason || COALESCE(': ' || x.reason_text, '')",
+        total="Not shortlisted", segment="job", empty_reason="No candidate has been Not shortlisted with a reason yet.",
+    ),
+    # Job changes and the 30-day rule: governance.
+    Metric(
+        "job_changes_before_publishing", "governance", "Job changes before publishing", "words",
+        "How often each job was changed before it was published, what was changed and by whom.",
+        "Shows how settled a job is when it is published.", "Count of saved changes before publishing, by what changed",
+        (EDITS, PUBLISHED), ("Each change counts once for each fact it changed.", R_LIST),
+        shape="words", relation="job_changes", period="x.changed_on", num="x.field", total="changes",
+        detail="x.field || ', by ' || x.who",
+        key="x.change_key", segment="job", empty_reason="No job was changed before publishing.",
+    ),
+    Metric(
+        "jobs_by_validity", "governance", "Jobs under the 30-day rule", "words",
+        "Published jobs that are active, on hold, closed or past their 30 days.",
+        "Shows which jobs can still take new assessments.", "Count of published jobs by where they stand",
+        (PUBLISHED, HOLD),
+        ("A job is valid for 30 days from publishing. Hold and Close do not stop the count.", R_NEW_JOB, R_LIST),
+        shape="words", relation="jobs", where="x.validity IS NOT NULL", num="x.validity", total="jobs",
+        key="x.job_id", segment="job",
+        empty_reason="No job has been published yet.",
+    ),
+    Metric(
+        "job_days_left", "governance", "Days left for active jobs", "days",
+        "Days left of the 30 days, for each active job.", "Shows which jobs end soon.",
+        "The job's 30th day minus today", (PUBLISHED,), ("Counts calendar days, as the job page does.", R_LIST),
+        shape="duration", relation="jobs", where="x.validity = 'Active'", start="x.today", end="x.ends_on",
+        key="x.job_id", segment="job", calendar=True, empty=NOT_APPLICABLE, empty_reason="No job is active.",
+    ),
+    Metric(
+        "job_days_on_hold", "governance", "Days spent on hold", "days",
+        "Days published jobs spent on hold, within their 30 days.", "Shows how long hiring was paused.",
+        "Sum of the days from each hold to its removal, or to today, never past the 30th day",
+        (HOLD,), ("Each job's days are in its record.", R_LIST),
+        shape="sum", relation="jobs", where="x.days_on_hold > 0", num="x.days_on_hold", key="x.job_id",
+        segment="job", empty_reason="No job has been on hold.",
+    ),
+    Metric(
+        "jobs_activated_as_new", "governance", "Jobs activated again as new", "count",
+        "Jobs created from an earlier job after its 30 days ended.",
+        "Shows how often hiring had to start a new 30 days.", "Count of jobs activated from an earlier job",
+        (NEW_JOB,), (R_NEW_JOB, R_LIST),
+        shape="count", relation="jobs", num="x.previous_job_id IS NOT NULL", key="x.job_id", segment="job",
+        empty=NOT_APPLICABLE, empty_reason="No job has been activated again as new.",
+    ),
+    Metric(
+        "new_job_days_added", "governance", "Days added by a new job", "days",
+        "For a job activated as new, days from publishing the earlier job to publishing the new one.",
+        "Shows the time a new 30 days added to the hiring.", "New job's publishing date minus the earlier job's",
+        (NEW_JOB, PUBLISHED), ("Counts calendar days.", R_LIST),
+        shape="duration", relation="jobs", where="x.previous_job_id IS NOT NULL", start="x.earlier_published_on",
+        end="x.published_on", key="x.job_id", segment="job", calendar=True, empty=NOT_APPLICABLE,
+        empty_reason="No job activated as new has been published.",
+    ),
+    Metric(
+        "new_job_candidates_carried", "governance", "Candidates carried to a new job", "count",
+        "Candidates of an earlier job carried to the job activated from it.",
+        "Shows how many candidates a new 30 days affected.", "Sum of candidates carried from the earlier job",
+        (NEW_JOB,), ("Their earlier reports stay readable and are never charged again.", R_LIST),
+        shape="sum", relation="jobs", where="x.previous_job_id IS NOT NULL", num="x.carried", key="x.job_id",
+        segment="job", empty=NOT_APPLICABLE, empty_reason="No job has been activated again as new.",
+    ),
+    # Credits: cost.
+    Metric(
+        "credits_used", "cost", "Credits used", "count",
+        "Credits used by V-HINT reports that became ready, by job, job level and month.",
+        "Shows where credits go.", "Credits used by ready reports minus credits returned",
+        (CREDIT_USE,), ("A report uses 1, 2 or 4 credits by the job's level, once, when it is ready.", R_NEW_JOB, R_LIST),
+        shape="sum", relation="charges", period="x.charged_on", num="x.credits", segment="job",
+        empty_reason="No report has used credits yet.",
+    ),
+    Metric(
+        "credit_balance", "cost", "Credit balance", "count",
+        "Credits the company has left.", "Shows how many reports the company can still receive.",
+        "Credits left in every plan that has not ended", (LOTS,), (R_COMPANY,),
+        shape="sum", relation="lots", num="x.credits", key="x.lot_id", segment="ends",
+        empty_reason="The company has no credits left.",
+    ),
+    Metric(
+        "credit_days_left", "cost", "Days left for credits", "days",
+        "Days until the credits that end first.", "Shows when credits must be used or bought.",
+        "The date the first credits end minus today", (LOTS,),
+        (R_COMPANY, "If credits end on different dates, the nearest date counts.", "Counts calendar days."),
+        shape="duration", relation="lots", where="x.nearest", start="x.today", end="x.ends_on", key="x.lot_id",
+        segment="ends", calendar=True, empty=NOT_APPLICABLE, empty_reason="No credits have an end date.",
+    ),
+    Metric(
+        "reports_waiting_for_credits", "cost", "Reports waiting for credits", "count",
+        "Completed assessments whose report waits until credits are added.",
+        "Shows reports the company will receive after buying a plan.",
+        "Count of completed assessments waiting for credits", (SESSION, CREDIT_USE),
+        ("What is waiting now, whatever the selected period.", R_LIST),
+        shape="count", relation="people", num="x.waiting_since IS NOT NULL", segment="job", empty=NOT_APPLICABLE,
+        empty_reason="No report is waiting for credits.",
+    ),
+)
+
+#: In section order, each section's measures in the order written.
+METRICS: dict[str, Metric] = {
+    metric.id: metric
+    for metric in sorted((*_ALL, *_RULES), key=lambda m: [s.key for s in SECTIONS].index(m.section))
+}

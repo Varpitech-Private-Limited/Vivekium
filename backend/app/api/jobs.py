@@ -47,8 +47,6 @@ from app.models.candidate import (
     Profile,
 )
 from app.models.billing import (
-    CONSUMPTION_SUBUNITS,
-    EVENT_OLD_PROFILE_REVIEW,
     OldProfileReview,
 )
 from app.models.company import Company
@@ -80,7 +78,13 @@ from app.schemas.jobs import (
     ReportingToOptionsOut,
     ReviewProfileOut,
 )
-from app.schemas.ranking import RankedCandidateOut, RankedCandidatesOut
+from app.schemas.ranking import (
+    CompareOut,
+    CompareRowOut,
+    InvitableOut,
+    RankedCandidateOut,
+    RankedCandidatesOut,
+)
 from uuid import uuid4 as _uuid4
 
 from app.services import ai_writer
@@ -553,7 +557,6 @@ async def create_job(
         classification_confidence=classification_confidence,
         classification_signals=classification_signals,
         classification_tentative=classification_tentative,
-        credit_cost_per_report=stem_classification.credit_cost(role_classification),
         raw_jd_text=raw_jd_text,
         experience_min_years=body.experience_min_years,
         experience_max_years=body.experience_max_years,
@@ -830,8 +833,11 @@ async def publish_job(
     # Only the agreed results stay: the file and text they came from go now.
     await vhint_job_settings.discard_result_sources(await vhint_job_settings.get(session, job.id))
     await invalidate_public_job(job.id)
-    # The credits hook point: a report's credit cost is fixed when the job is
-    # published (the credits lane adds the call here).
+    # The level and its credits per report are fixed at publish (final build
+    # document, section 2). A job activated as new publishes here too and gets
+    # its own fixed cost; reports of the earlier job are never charged again.
+    await credits.fix_job_credit_cost(session, job)
+    await session.flush()
     # Every column in ONE insert (the 2026-09-20 audit_log rule).
     await record_action(
         session,
@@ -1623,14 +1629,6 @@ async def list_job_candidates(
         pattern="^(old|new)$",
         description="Narrow to Old Profiles (applied before the current posting window) or New Profiles.",
     ),
-    arrival: str | None = Query(
-        default=None,
-        pattern="^(new|considered)$",
-        description=(
-            "Narrow to the New Candidates section (people who applied after "
-            "the last assessment round on this job) or to everyone else."
-        ),
-    ),
     source_type: str | None = Query(
         default=None,
         pattern="^(applied|sourced|databank)$",
@@ -1653,23 +1651,13 @@ async def list_job_candidates(
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> RankedCandidatesOut:
-    """The job page's inline candidate table: ranked, paginated, in words.
+    """The Candidates list (build document 2026-12-27, section 10): one row per
+    person, seven columns in words, ten to a page.
 
-    The order is ONE key derived in SQL (`services/yukti/ranking`): the Yukti
-    resume check, blended with the Tatva Assessment once a report exists,
-    capped after the blend when a Must-have failed, then arrival, then id. It
-    is a TOTAL order, so page boundaries stay stable across requests. No
-    number appears in the response (D3): the AI Match is a grade word, its
-    evidence tags are text and its provenance is sentences, and the page's
-    `ranking_header` says in words how the order is made.
-
-    Every row carries `profile_age`. After a renewal, applicants from the
-    previous window read as Old Profiles: still listed, still ranked, still
-    openable; the distinction is provenance and billing, never access.
-
-    Every row also carries `is_new_candidate`, and the page carries
-    `new_candidate_count` (workflow section 32), computed over the WHOLE job
-    rather than over the rows on this page.
+    Finished V-HINT Analyses first by their Overall Analysis grade, then the
+    candidates under process, then those not invited by AI Match, then name
+    and id: a TOTAL order, so page boundaries stay stable. No number appears
+    in the response (D3). `under_process` is counted over the whole job.
     """
     from app.services import hiring_pipeline, rating
 
@@ -1685,7 +1673,6 @@ async def list_job_candidates(
             status_code=403, detail=f"Missing capability: {caps.VIEW_CANDIDATE_RATINGS}"
         )
     job = await _get_visible_job(session, user, job_id)
-    grade = job.assessment_grade or "non_managerial"
     result = await job_candidates.ranked_candidates(
         session,
         job.id,
@@ -1693,18 +1680,14 @@ async def list_job_candidates(
         page_size=page_size,
         include_archived=include_archived,
         profile_age_filter=profile_age,
-        arrival_filter=arrival,
         source_type_filter=source_type,
         status_filter=stage,
         grade_filter=ai_match,
         name_filter=search,
         grades_visible=grades_visible,
-        bgv_visible=access.allows(caps.VIEW_BGV, job_id),
     )
     return RankedCandidatesOut(
         job_id=job.id,
-        grade=grade,
-        ranking_header=result.ranking_header,
         results=[RankedCandidateOut.model_validate(row) for row in result.rows],
         total=result.total,
         page=result.page,
@@ -1714,8 +1697,40 @@ async def list_job_candidates(
         has_previous=result.has_previous,
         range_start=result.range_start,
         range_end=result.range_end,
-        new_candidate_count=result.new_candidate_count,
+        under_process=result.under_process,
     )
+
+
+@router.get("/{job_id}/candidates/invitable", response_model=InvitableOut)
+async def invitable_candidates(
+    job_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.SEND_OUTREACH)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> InvitableOut:
+    """Send assessments' Select all: every candidate the email can go to, best
+    AI Match first. Ids only."""
+    job = await _get_visible_job(session, user, job_id)
+    await job_access.require_route(session, user, caps.SEND_OUTREACH, {"job_id": job.id})
+    return InvitableOut(link_ids=await job_candidates.invitable_link_ids(session, job.id))
+
+
+@router.get("/{job_id}/candidates/compare", response_model=CompareOut)
+async def compare_candidates(
+    job_id: uuid.UUID,
+    link_ids: list[uuid.UUID] = Query(default=[]),
+    user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_REPORTS)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> CompareOut:
+    """Compare 2 to 10 finished V-HINT Analyses (section 10): name, Overall
+    Analysis grade and the main reason, Very High to Low then by name. No
+    total, rank or "best candidate". Uses no credits."""
+    job = await _get_visible_job(session, user, job_id)
+    await job_access.require_route(session, user, caps.VIEW_CANDIDATE_REPORTS, {"job_id": job.id})
+    try:
+        rows = await job_candidates.compare(session, job.id, link_ids)
+    except job_candidates.CompareRefused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return CompareOut(results=[CompareRowOut.model_validate(row) for row in rows])
 
 
 @router.post("/{job_id}/candidates/{link_id}/review", response_model=ReviewProfileOut)
@@ -1727,16 +1742,10 @@ async def review_profile(
 ) -> ReviewProfileOut:
     """Record that a recruiter opened a candidate's detail view.
 
-    This is the precise trigger the credit spec asks for (§3.2): the FIRST time
-    a recruiter opens an OLD Profile — one carried over from a previous posting
-    window — costs a bulk-rate 3 sub-units (20 reviews per credit). Opening a
-    New Profile costs nothing; opening the same Old Profile again costs nothing,
-    because `old_profile_reviews` is UNIQUE on (link, reviewer) and 20-per-credit
-    only means anything if a re-read is free.
-
-    Moving an Old Profile into a live assessment is NOT this event — that goes
-    through the invitation route and is charged at the standard rate, exactly
-    like a fresh candidate.
+    The first open of an OLD Profile (one carried over from a previous posting
+    window) is recorded once per reviewer (`old_profile_reviews` is UNIQUE on
+    link and reviewer). It uses no credits: credits are used only when a
+    V-HINT report is ready (final build document, section 11).
     """
     job = await _get_visible_job(session, user, job_id)
     row = (
@@ -1766,23 +1775,9 @@ async def review_profile(
         # This reviewer has opened this profile before. Already paid for.
         return ReviewProfileOut(profile_age=age, charged=False, subunits_charged=0)
 
-    # The old-profile rate is FLAT across STEM and non-STEM (Part 5 §2.1 only
-    # differentiates full and partial reports); the classification is passed
-    # for the ledger's audit trail, not the price.
-    charged = await credits.consume(
-        session,
-        tenant_id=user.tenant_id,
-        event_type=EVENT_OLD_PROFILE_REVIEW,
-        idempotency_key=f"old-profile-review:{row.id}:{user.user_id}",
-        job_candidate_link_id=row.id,
-        metadata={"job_id": str(job.id)},
-        role_classification=job.role_classification,
-    )
-    return ReviewProfileOut(
-        profile_age=age,
-        charged=charged,
-        subunits_charged=CONSUMPTION_SUBUNITS[EVENT_OLD_PROFILE_REVIEW] if charged else 0,
-    )
+    # The review is recorded; it uses no credits (credits are used only when a
+    # V-HINT report is ready, final build document, section 11).
+    return ReviewProfileOut(profile_age=age, charged=False, subunits_charged=0)
 
 
 @router.put("/{job_id}/compensation", response_model=JobDetailOut)
@@ -1905,7 +1900,6 @@ async def _record_jd_draft(
         generated_by_ai=bool(generated.get("generated_by_ai", True)),
         jd_draft_id=draft.id,
         role_classification=result.classification,
-        credit_cost_per_report=float(result.credit_cost_per_report),
     )
 
 

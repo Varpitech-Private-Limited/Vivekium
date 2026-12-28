@@ -10,6 +10,7 @@ import type { MonitoringEvent } from "../proctoring";
 import { refuse, route } from "../router";
 import { sessionUser, signedIn } from "../session";
 import { change, myApplication, now } from "./candidate-common";
+import { startRefusal } from "./jobs-shared";
 import type { InterviewRun } from "./candidate-interview";
 
 // ── What the demo keeps beside an application's assessment ─────────────────
@@ -74,11 +75,10 @@ const jobClosed = (state: DemoState, application: Application) => {
   return Boolean(closedAt || archivedAt);
 };
 
-/** A closed job starts no assessment. One that was started can be finished. */
+/** A closed, held or expired job starts no assessment. One that was started can be finished. */
 function startable(state: DemoState, application: Application) {
-  if (application.assessment.status === "invited" && jobClosed(state, application)) {
-    throw refuse(409, "This job has closed, so this assessment can no longer be started.");
-  }
+  const refused = application.assessment.status === "invited" ? startRefusal(setupOf(state, application.jobId)) : null;
+  if (refused) throw refuse(409, refused);
 }
 
 function invited(state: DemoState, application: Application) {
@@ -271,7 +271,7 @@ route("GET", "/api/v2/assessments/invitations/:token", ({ params }) => {
   const assessment = `/portal/assessments/${application.id}`;
   if (status === "in progress") return out("in_progress", "You have started this assessment. Carry on from the question you are on.", assessment);
   if (jobClosed(state, application)) return out("window_closed", "This job posting has closed, so the assessment is no longer open. Nothing you have already sent is lost.");
-  return out("ready", "Your assessment is ready. It is an AI interview of up to 90 minutes.", assessment);
+  return out("ready", "Your assessment is ready. It is an AI interview of up to ninety minutes.", assessment);
 });
 
 // ── Conversation notes: what is noted and the session; what is recorded is

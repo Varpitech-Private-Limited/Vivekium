@@ -24,6 +24,21 @@ export interface AnalysisSettings {
   /** Who locked them, and whether that was for a job with no Hiring Manager. */
   lockedBy?: string;
   onBehalf?: boolean;
+  /** Each agreed result's fields beside its measure (build document section 3), by position. */
+  results?: AgreedResultFields[];
+  /** The company confirmed the five agreed results; a seeded locked job reads as confirmed. */
+  resultsConfirmed?: boolean;
+  /** The hiring team agreed the meaning of the grades (section 7). */
+  gradesAgreed?: boolean;
+}
+
+/** What an agreed result needs besides its measure. */
+export interface AgreedResultFields {
+  definition?: string;
+  how_checked?: string;
+  result_type?: string;
+  target?: string;
+  importance?: string;
 }
 
 /** Everything about a job that its candidates never see. Keyed by job id. */
@@ -51,6 +66,10 @@ export interface JobSetup {
   closedReason?: string | null;
   /** A renewed posting runs 30 days from here instead of from `publishedAt`. */
   renewedAt?: string | null;
+  /** On hold since; a hold never stops the 30 days (build document section 9). */
+  heldAt?: string | null;
+  /** The earlier job this one was activated from after its 30 days. */
+  previousJobId?: string | null;
   dispute?: { reason: string; at: string } | null;
 }
 

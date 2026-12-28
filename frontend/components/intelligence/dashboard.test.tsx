@@ -302,6 +302,21 @@ describe("the definition panel", () => {
     await waitFor(() => expect(source.metric).toHaveBeenLastCalledWith("open_positions", "department_id=d1&segment_by=job"));
   });
 
+  it("opens the records behind one breakdown row, and back to every record", async () => {
+    nav.query = "metric=vhint_overall_result";
+    const words = {
+      ...detail, id: "vhint_overall_result", unit: "words" as const, segment_by: "job",
+      segments: [{ label: "Platform Engineer: High", word: "High", job_id: "j1", value: 2, display: "2", numerator: 2, denominator: 3, sample_size: 3 }],
+    };
+    source.metric.mockResolvedValue(words);
+    show();
+    const panel = within(await screen.findByRole("dialog"));
+    fireEvent.click(await panel.findByRole("button", { name: "Open the records for Platform Engineer: High" }));
+    await waitFor(() => expect(source.metric).toHaveBeenLastCalledWith("vhint_overall_result", "word=High&job_id=j1"));
+    fireEvent.click(await panel.findByRole("button", { name: "Show every record" }));
+    await waitFor(() => expect(source.metric).toHaveBeenLastCalledWith("vhint_overall_result", ""));
+  });
+
   it("says when it could not be loaded", async () => {
     nav.query = "metric=nope";
     source.metric.mockRejectedValueOnce(new Error("Not found"));

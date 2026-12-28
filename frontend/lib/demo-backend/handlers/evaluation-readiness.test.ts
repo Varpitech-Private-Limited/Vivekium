@@ -67,6 +67,11 @@ describe("AI Matching in the demo", () => {
       join_stay: { stay_horizon_years: 2, needed_by_date: "2027-03-01", max_notice_days: 45, notice_buyout_allowed: false, decision_days_after_final_round: 5 },
     });
     expect(saved.status).toBe(200);
+    // The five agreed results confirmed with every field, and the grade meanings agreed (build document sections 3 and 7).
+    const outcomes = ((await call("GET", settings)).body.outcomes as { text: string }[]).map((item) => ({
+      ...item, definition: "What counts as done.", how_checked: "The monthly report.", result_type: "Number", target: "Ten a month", importance: "High",
+    }));
+    expect((await call("PUT", settings, { outcomes, results_confirmed: true, grades_agreed: true })).status).toBe(200);
     expect((await call("POST", `${settings}/lock`)).status).toBe(200);
 
     const done = await check("job-onboarding");
@@ -111,7 +116,7 @@ describe("AI Matching in the demo", () => {
     expect(sent).toEqual({
       invited: 0,
       skipped: [
-        { link_id: "app-meena-data", name: "Meena Example", reason: "Already at stage 'Assessment complete, under review'" },
+        { link_id: "app-meena-data", name: "Meena Example", reason: "The assessment email was already sent to this candidate for this job." },
         { link_id: "app-sam-backend", reason: "Application belongs to another job" },
         { link_id: "app-nobody", reason: "Application not found" },
       ],
@@ -201,6 +206,11 @@ describe("AI Matching in the demo", () => {
     })).body;
     await call("POST", `/api/v2/assessments/jobs/${id}/skills/save`);
     expect((await check(id)).ready).toBe(false);
+    expect((await call("POST", `/jobs/${id}/publish`)).status).toBe(409);
+    // The company confirms its five agreed results before publishing (build document section 3).
+    update((draft) => {
+      draft.hiring.setups[id].analysis.resultsConfirmed = true;
+    });
     expect((await call("POST", `/jobs/${id}/publish`)).status).toBe(200);
 
     signIn({ portal: "candidate", personaId: "cand-john" });

@@ -22,7 +22,6 @@ from app.models.bd import (
     BDLead,
 )
 from app.models.billing import (
-    CONSUMPTION_SUBUNITS,
     EVENT_COMPLETED,
     EVENT_GRANT,
     EVENT_INCOMPLETE,
@@ -37,6 +36,8 @@ from app.models.billing import (
     CreditLotDraw,
     CreditPurchase,
     OldProfileReview,
+    ReportCreditReservation,
+    ReportCreditWait,
     WebhookEvent,
 )
 from app.models.agent import (
@@ -182,7 +183,6 @@ __all__ = [
     "SupportThread",
     "CandidateQuestion",
     "CandidateTeamReview",
-    "CONSUMPTION_SUBUNITS",
     "CreditLedgerEntry",
     "CreditLot",
     "CreditLotDraw",
@@ -195,6 +195,8 @@ __all__ = [
     "EVENT_OLD_PROFILE_REVIEW",
     "LEDGER_EVENT_TYPES",
     "OldProfileReview",
+    "ReportCreditReservation",
+    "ReportCreditWait",
     "SUBUNITS_PER_CREDIT",
     "WebhookEvent",
     "COMMERCIAL_DOCUMENT_TYPES",

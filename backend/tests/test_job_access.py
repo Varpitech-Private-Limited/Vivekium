@@ -197,7 +197,8 @@ def test_the_seat_decides_the_template_not_the_persons_own_role(world: World) ->
     that job, and stays an administrator elsewhere."""
     assert add(world, "owner", "admin", "interview_manager").status_code == 201
     move = f"{API}/pipeline/applications/{{}}/change-status"
-    body = {"status": "rejected", "send_email": False}
+    body = {"status": "rejected", "reason": "candidate_withdrew", "send_email": False}
+    world.finished(world.link_b)
     assert world.status("admin", "POST", move.format(world.link), json=body) == 403
     assert world.status("admin", "POST", move.format(world.link_b), json=body) == 200
 
@@ -209,7 +210,8 @@ def test_one_recruiter_two_jobs_two_sets(world: World) -> None:
     world.assign("recruiter", "recruiter")
     world.assign("recruiter", "recruiter", world.job_b, decide_profile=False)
     move = f"{API}/pipeline/applications/{{}}/change-status"
-    body = {"status": "rejected", "send_email": False}
+    body = {"status": "rejected", "reason": "candidate_withdrew", "send_email": False}
+    world.finished(world.link)
     assert world.status("recruiter", "POST", move.format(world.link_b), json=body) == 403
     assert world.status("recruiter", "GET", f"{API}/jobs/{world.job_b}/candidates") == 200
     assert world.status("recruiter", "POST", move.format(world.link), json=body) == 200
@@ -224,8 +226,9 @@ def test_deciding_a_profile_is_not_moving_the_pipeline(world: World) -> None:
     rejection, and leaves every other stage off."""
     world.assign("hiring_manager", "hiring_manager")
     path = f"{API}/pipeline/applications/{world.link}/change-status"
+    world.finished(world.link)
     for status, code in (("offer_extended", 403), ("interview_completed", 403), ("rejected", 200)):
-        body = {"status": status, "send_email": False}
+        body = {"status": status, "reason": "candidate_withdrew", "send_email": False}
         assert world.status("hiring_manager", "POST", path, json=body) == code, status
 
 
@@ -498,7 +501,7 @@ def test_the_candidate_table_shows_no_grade_and_no_order_by_grade(world: World) 
 
     seen = world.call("recruiter", "GET", path).json()
     assert [row["link_id"] for row in seen["results"]] == [str(stronger), str(world.link)]
-    assert all(row["ai_match_label"] and row["bgv_status"] for row in seen["results"])
+    assert all(row["ai_match_label"] for row in seen["results"])
     word = seen["results"][0]["ai_match_label"]
     assert world.status("recruiter", "GET", f"{path}?ai_match={word}") == 200
 
@@ -507,9 +510,8 @@ def test_the_candidate_table_shows_no_grade_and_no_order_by_grade(world: World) 
     for row in hidden["results"]:
         assert row["ai_match_label"] is None and row["ai_match_status"] == "withheld"
         assert row["evidence_tags"] == row["provenance"] == []
-        assert row["bgv_status"] is None
-        assert row["ai_match_status_word"] == row["bgv_status_label"] == "Not shown"
-    assert "Grades are not shown" in hidden["ranking_header"]
+        assert row["vhint_grade"] is None and row["join_grade"] is None
+        assert row["ai_match_status_word"] == "Not shown"
     assert world.status("hiring_manager", "GET", f"{path}?ai_match={word}") == 403
     assert world.call("hiring_manager", "GET", f"{API}/dashboard/candidates").json()["rows"] == []
 

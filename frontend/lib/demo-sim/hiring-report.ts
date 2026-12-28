@@ -502,6 +502,13 @@ const AREA_OF: Record<string, [key: string, label: string]> = {
   "2:situation": ["customers", "Customers and priorities"],
   "2:strategy": ["strategy", "Strategy and big problems"],
   "3:project": ["projects", "Projects and work experience"],
+  // The needs of a coverage interview: the business areas, the agreed results, and a need asked again.
+  "2:business": ["business", "Sector, business model, stage and direction"],
+  "3:outcome": ["outcomes", "The agreed results"],
+  "0:partly": ["partly", "Asked again"],
+  "1:partly": ["partly", "Asked again"],
+  "2:partly": ["partly", "Asked again"],
+  "3:partly": ["partly", "Asked again"],
 };
 
 /** One grade from several words: the middle one, so one answer does not decide it. */

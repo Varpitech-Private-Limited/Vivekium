@@ -209,10 +209,10 @@ def test_sourced_is_not_a_stage_either_and_for_a_different_reason() -> None:
     assert hp.dashboard_stage(hp.SOURCED) is None
     assert hp.is_on_hold(hp.SOURCED) is False
     assert hp.is_on_hold(hp.HOLD) is True
-    # It is a real stored status, and its one forward edge is what Gate 5 is.
+    # It is a real stored status: it applies, or is sent the assessment
+    # (build document 2026-12-27, section 10), and is never decided on.
     assert hp.SOURCED in hp.ALL_STATUSES
-    assert hp.allowed_transitions(hp.SOURCED) >= {hp.APPLIED}
-    assert hp.ASSESSMENT_INVITED not in hp.allowed_transitions(hp.SOURCED)
+    assert hp.allowed_transitions(hp.SOURCED) >= {hp.APPLIED, hp.ASSESSMENT_INVITED}
     assert hp.SHORTLISTED not in hp.allowed_transitions(hp.SOURCED)
 
 
@@ -239,13 +239,13 @@ def test_the_legacy_offered_synonym_still_reads() -> None:
 
 def test_shortlisted_survives_the_reconciliation() -> None:
     """The stage historic applications sit in, and the only route into
-    `interview_scheduled`. It is excluded from the MANUAL dropdown and from
-    nothing else, and this asserts the distinction held."""
+    `interview_scheduled`. Offered by hand again (build document 2026-12-27,
+    section 10: Shortlist is the first decision on the Candidates list)."""
     assert hp.SHORTLISTED in hp.ALL_STATUSES
     assert hp.SHORTLISTED in hp.PIPELINE_ORDER
     assert hp.can_transition(hp.SHORTLISTED, hp.INTERVIEW_SCHEDULED)
-    assert hp.SHORTLISTED in hp.MANUAL_TRANSITION_EXCLUDED
-    assert hp.SHORTLISTED not in hp.manual_transitions(hp.ASSESSMENT_COMPLETED)
+    assert hp.SHORTLISTED not in hp.MANUAL_TRANSITION_EXCLUDED
+    assert hp.SHORTLISTED in hp.manual_transitions(hp.ASSESSMENT_COMPLETED)
 
 
 def test_an_unknown_status_reads_as_applied_rather_than_raising() -> None:

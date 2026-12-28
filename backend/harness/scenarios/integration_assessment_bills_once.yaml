@@ -2,12 +2,13 @@ id: integration.an_assessment_bills_once_and_scores_once
 version: 1
 tier: integration
 description: >
-  A candidate answers every question, the conversation completes, exactly one
-  credit is charged and scoring is dispatched exactly once, INCLUDING when the
-  completion request is retried. The retry is the whole scenario: a double
-  click, a reconnect that replays the send and a client retry after a lost
-  response all arrive as separate requests, so "charged once" is a property
-  nothing gives for free.
+  A candidate answers every question, the conversation completes, no credit is
+  used at completion (credits are used only when the V-HINT report is ready,
+  final build document section 11) and scoring is dispatched exactly once,
+  INCLUDING when the completion request is retried. The retry is the whole
+  scenario: a double click, a reconnect that replays the send and a client
+  retry after a lost response all arrive as separate requests, so "scored
+  once" is a property nothing gives for free.
 tags: [assessment, billing, idempotency, dispatch]
 
 given:
@@ -22,15 +23,12 @@ workload:
 expect:
   state:
     - assessment_conversations.status == completed
-    - assessment_conversations.credit_event == completed_assessment
-    # ONE LEDGER ENTRY FOR THIS APPLICATION, and the balance to match it. The
-    # entry count alone would miss a second charge written under a different
-    # link, and the balance alone would miss two entries that happened to
-    # cancel. Ten credits were granted, six hundred sub-units; one full credit
-    # is sixty, and this job is not STEM-rated, so the balance lands at 540.
-    - credit_ledger.entries_for_link == 1
-    - credit_ledger.subunits_total == 540
-    - credit_ledger.event_types == [completed_assessment, grant]
+    # NO LEDGER ENTRY FOR THIS APPLICATION at completion, and the balance to
+    # match: ten credits were granted, six hundred sub-units, and nothing is
+    # used until the report is ready.
+    - credit_ledger.entries_for_link == 0
+    - credit_ledger.subunits_total == 600
+    - credit_ledger.event_types == [grant]
   dispatched:
     # EXACT COUNTS. Scoring twice would pay for Miti's five evaluators and
     # Siddhi's synthesis a second time and rewrite a report that may already

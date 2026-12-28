@@ -167,7 +167,3 @@ export interface ConversationNotesOut {
   generated_at: string;
 }
 
-/** GET /proctoring/links/{link_id}/report: the notes, or a 404 while they are not ready. */
-export function fetchConversationNotes(linkId: string): Promise<ConversationNotesOut> {
-  return apiGet<ConversationNotesOut>(`${BASE}/links/${encodeURIComponent(linkId)}/report`);
-}

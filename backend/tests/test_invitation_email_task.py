@@ -307,10 +307,9 @@ async def test_a_reconciliation_that_rolls_back_redispatches_nothing(seeded) -> 
     assert INVITE not in dispatch_mod.recorded_names()
 
 
-def test_the_repair_window_closes_at_the_first_reminder() -> None:
-    """The repair and the first reminder must not overlap: a reminder already
-    carries the link, and an invitation after it reads as a mistake."""
-    assert credit_reconciliation.REMINDER_SCHEDULE_HOURS[0] * 60 > (
+def test_the_repair_window_outlasts_the_repair_delay() -> None:
+    """A lost invitation is re-sent within a day; later it reads as a mistake."""
+    assert credit_reconciliation.INVITATION_REPAIR_WINDOW_HOURS * 60 > (
         credit_reconciliation.INVITATION_REPAIR_AFTER_MINUTES
     )
     assert credit_reconciliation.INVITATION_TASK == assessment_invitations.INVITATION_TASK

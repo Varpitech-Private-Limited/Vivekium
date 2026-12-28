@@ -38,6 +38,7 @@ _EXEMPT = (
     BACKEND / "tests" / "test_proctoring_config.py",
     BACKEND / "tests" / "test_proctoring_api.py",
     BACKEND / "tests" / "test_env_example_parity.py",
+    BACKEND / "tests" / "test_candidate_table_removed.py",
     REPO / "frontend" / "lib" / "demo-backend" / "proctoring.test.ts",
     # The Runbook's band table, read by Miti: its HOLD band is named
     # "Integrity review". Miti is not this change's to edit; reported to the

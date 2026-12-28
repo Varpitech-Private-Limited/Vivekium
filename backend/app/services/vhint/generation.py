@@ -55,6 +55,7 @@ from app.services import (
     compensation_guard,
     conversation_guardrails,
     cost_telemetry,
+    credits,
     evaluation_cycles,
 )
 from app.services.activity import events as ev
@@ -802,6 +803,11 @@ async def generate(
         activity.emit(ev.RESULTS_RECORDED)
     session.add(row)
     await session.flush()
+    # The report is ready: its credits are used in the same transaction, so a
+    # report that fails is never charged (final build document, section 11).
+    await credits.charge_report(
+        session, tenant_id=link.tenant_id, link_id=link.id, job=await session.get(Job, link.job_id)
+    )
     logger.info("vhint.analysis_written link_id=%s version=%s", link.id, version)
     return row
 

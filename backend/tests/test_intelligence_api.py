@@ -140,8 +140,9 @@ def test_the_overview_has_the_contract_shape(api: Api, co: Company) -> None:
     assert set(detail) >= set(card) | {
         "definition", "purpose", "formula", "required_inputs", "calculation_rules", "evidence", "segments", "records",
         "records_total", "target", "calculation_version"}
+    # `word` and `job_id` name what a row opens; a level row opens no single job.
     assert detail["segments"] == [{"label": "Managerial", "value": 3, "display": "3", "numerator": None,
-                                   "denominator": None, "sample_size": 3}]
+                                   "denominator": None, "sample_size": 3, "word": None, "job_id": None}]
     api("GET", f"{INTEL}/metrics/hm-sla-command-center", 404)
     api("GET", f"{INTEL}/overview", 422, params={"since": "2026-12-01", "until": "2026-11-01"})
     choices = api("GET", f"{INTEL}/filters")
@@ -385,6 +386,8 @@ def test_a_hire_from_shortlist_to_joining(api: Api, co: Company) -> None:
     link = co.application(job, created="2026-12-01")
     co.scoped(lambda s: intelligence_events.on_application(
         s, tenant_id=co.id, job_id=job, link_id=link, at=at("2026-12-01")))
+    # A decision needs a finished V-HINT Analysis (build document 2026-12-27).
+    co.analysis(job, link, "Matching", join="High")
     _move(api, link, "shortlisted")
     api("POST", f"{V1}/pipeline/applications/{link}/schedule-interview", 201, json={
         "scheduled_at": datetime.now(timezone.utc).isoformat(), "interviewer_id": str(interviewer.user_id)})

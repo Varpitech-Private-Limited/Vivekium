@@ -176,11 +176,13 @@ async def test_support_records_a_withdrawal_and_the_candidate_has_no_route(candi
 
 
 async def test_a_restarted_assessment_is_charged_once(candidate) -> None:
-    """Charging is on completion with a ledger key per conversation, so an
-    assessment restarted in the AI interview format and completed uses one
-    credit, however it got there. `restart.reset_if_older` is simulated by
-    clearing the start, which is what it does to the fields that matter."""
-    from app.services import credit_reconciliation
+    """Credits are used once per application when its V-HINT report is ready
+    (final build document, section 11), keyed on the application, so an
+    assessment restarted in the AI interview format uses its credits once,
+    however it got there. `restart.reset_if_older` is simulated by clearing
+    the start, which is what it does to the fields that matter."""
+    from app.models.job import Job
+    from app.services import credits
 
     factory = cw.sessions()
     world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True)
@@ -189,9 +191,9 @@ async def test_a_restarted_assessment_is_charged_once(candidate) -> None:
         async with factory() as s:
             async with s.begin():
                 async with cw.superadmin_scope(s):
-                    return await credit_reconciliation.charge_completed(
-                        s, conversation_id=world.conversation, tenant_id=world.tenant,
-                        job_candidate_link_id=world.link,
+                    job = await s.get(Job, world.job)
+                    return await credits.charge_report(
+                        s, tenant_id=world.tenant, link_id=world.link, job=job
                     )
 
     try:
@@ -202,7 +204,7 @@ async def test_a_restarted_assessment_is_charged_once(candidate) -> None:
         charged = await cw.committed(
             factory,
             "SELECT count(*) FROM credit_ledger WHERE job_candidate_link_id = :l "
-            "AND event_type = 'completed_assessment'",
+            "AND event_type = 'report_ready'",
             l=str(world.link),
         )
         assert charged[0][0] == 1

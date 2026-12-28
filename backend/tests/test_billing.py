@@ -16,9 +16,8 @@ is invisible without a test:
   * IDEMPOTENCY. Razorpay delivers webhooks at least once and Celery redelivers
     tasks, so a double grant or a double charge is the default behaviour unless
     something prevents it.
-  * the DEFICIT RULE. A completed assessment is charged even into the negative;
-    what gets blocked is the NEXT invitation. Inverting that either loses the
-    revenue or blocks work the customer already paid for.
+  * the DEFICIT RULE. A ready report is charged even into the negative; what
+    waits is the NEXT report (final build document, section 11).
 
 Same convention as test_portal.py: the pure-arithmetic tests always run, and
 the ledger tests skip cleanly with no database and run for real in the
@@ -33,13 +32,14 @@ from decimal import Decimal
 import pytest
 
 from app.models.billing import (
-    CONSUMPTION_SUBUNITS,
     EVENT_COMPLETED,
     EVENT_GRANT,
     EVENT_INCOMPLETE,
     EVENT_NO_SHOW,
-    EVENT_OLD_PROFILE_REVIEW,
+    EVENT_REPORT_READY,
+    EVENT_REPORT_REFUND,
     LEDGER_EVENT_TYPES,
+    REPORT_PAYMENT_EVENTS,
     SUBUNITS_PER_CREDIT,
 )
 from app.services import credits
@@ -55,31 +55,19 @@ def test_one_credit_is_sixty_subunits() -> None:
         assert SUBUNITS_PER_CREDIT % divisor == 0
 
 
-@pytest.mark.parametrize(
-    "event,expected",
-    [
-        (EVENT_COMPLETED, 60),
-        (EVENT_INCOMPLETE, None),
-        (EVENT_NO_SHOW, None),
-        (EVENT_OLD_PROFILE_REVIEW, None),
-    ],
-)
-def test_consumption_rates_match_the_spec(event, expected) -> None:
-    assert CONSUMPTION_SUBUNITS.get(event) == expected
-
-
-def test_a_grant_is_not_a_consumption_rate() -> None:
-    """A grant has no fixed size: it comes from the pack bought. Listing it
-    among the consumption rates would let `consume()` accept it and deduct a
-    grant."""
-    assert EVENT_GRANT in LEDGER_EVENT_TYPES
-    assert EVENT_GRANT not in CONSUMPTION_SUBUNITS
+def test_the_report_events_are_ledger_events() -> None:
+    """The ready report is the one charge; its refund and the historical
+    completion charge are what an application has paid, summed."""
+    for event in (EVENT_REPORT_READY, EVENT_REPORT_REFUND, EVENT_GRANT):
+        assert event in LEDGER_EVENT_TYPES
+    assert set(REPORT_PAYMENT_EVENTS) == {EVENT_COMPLETED, EVENT_REPORT_READY, EVENT_REPORT_REFUND}
+    assert EVENT_GRANT not in REPORT_PAYMENT_EVENTS
 
 
 def test_display_conversion_is_decimal_not_float() -> None:
     """0.33 credits must be exactly 0.33 on a statement, not 0.3333333333."""
     assert credits.credits_from_subunits(60) == Decimal("1.00")
-    # Every sentence says "20 reports", never "20.00 reports".
+    # Every sentence says "20 credits", never "20.00 credits".
     assert str(credits.credits_from_subunits(1200)) == "20"
     assert str(credits.credits_from_subunits(90)) == "1.50"
     assert credits.credits_from_subunits(20) == Decimal("0.33")
@@ -92,16 +80,6 @@ def test_display_conversion_is_decimal_not_float() -> None:
 def test_a_negative_balance_displays_as_negative_credits() -> None:
     """The deficit is a real number the customer must see, not a clamped zero."""
     assert credits.credits_from_subunits(-60) == Decimal("-1.00")
-
-
-@pytest.mark.asyncio
-async def test_consume_refuses_an_event_that_has_no_rate() -> None:
-    """`consume` must reject a grant before it touches the session, so a typo'd
-    event type is a loud error rather than a silent zero-sized deduction."""
-    with pytest.raises(ValueError):
-        await credits.consume(
-            None, tenant_id=uuid.uuid4(), event_type=EVENT_GRANT, idempotency_key="x"
-        )
 
 
 # ── Razorpay signatures ──────────────────────────────────────────────────────
@@ -146,11 +124,10 @@ def test_amounts_are_converted_to_paise() -> None:
 
 # ── Reconciliation policy ────────────────────────────────────────────────────
 
-def test_settlement_happens_after_the_last_reminder() -> None:
-    """An assessment must never be charged as abandoned while a reminder is
-    still pending — a candidate who finishes on day six is a COMPLETION (60),
-    not an incomplete (20)."""
-    assert recon.SETTLE_AFTER_HOURS > max(recon.REMINDER_SCHEDULE_HOURS)
+def test_settlement_happens_after_the_invitation_repair_window() -> None:
+    """An invitation is never settled while a lost invitation email could
+    still be re-sent; there is no reminder (build document 2026-12-27)."""
+    assert recon.SETTLE_AFTER_HOURS > recon.INVITATION_REPAIR_WINDOW_HOURS
 
 
 def test_ledger_keys_are_distinct_per_conversation_and_outcome() -> None:
@@ -203,6 +180,23 @@ async def _factory_or_skip():
     return engine, async_sessionmaker(engine, expire_on_commit=False)
 
 
+async def _charge(session, tenant_id, key: str, units: int = SUBUNITS_PER_CREDIT) -> bool:
+    """One ready-report debit as `credits.charge_report` writes it, without
+    the application rows (that path is driven in test_credits_by_level)."""
+    from app.services import credit_lots
+
+    entry = await credits.write_entry(
+        session, tenant_id=tenant_id, event_type=EVENT_REPORT_READY,
+        subunits_delta=-units, idempotency_key=key,
+    )
+    if entry is None:
+        return False
+    await credit_lots.draw_fifo(
+        session, tenant_id=tenant_id, ledger_entry_id=entry.id, subunits=units
+    )
+    return True
+
+
 async def _tenant(session) -> uuid.UUID:
     from sqlalchemy import text
 
@@ -240,30 +234,16 @@ async def test_grants_and_charges_are_idempotent_and_sum_to_the_balance() -> Non
             )
             assert await credits.balance_subunits(session, tenant_id) == 3000
 
-            link_key = f"assessment:{uuid.uuid4()}:completed_assessment"
-            assert await credits.consume(
-                session, tenant_id=tenant_id, event_type=EVENT_COMPLETED,
-                idempotency_key=link_key,
-            )
-            assert not await credits.consume(
-                session, tenant_id=tenant_id, event_type=EVENT_COMPLETED,
-                idempotency_key=link_key,
-            )
-            assert await credits.balance_subunits(session, tenant_id) == 2940
-
-            # Incomplete attempts do not consume a completed assessment.
-            for index in range(3):
-                await credits.consume(
-                    session, tenant_id=tenant_id, event_type=EVENT_INCOMPLETE,
-                    idempotency_key=f"inc-{tenant_id}-{index}",
-                )
+            link_key = f"report-ready:{uuid.uuid4()}"
+            assert await _charge(session, tenant_id, link_key)
+            assert not await _charge(session, tenant_id, link_key)
             assert await credits.balance_subunits(session, tenant_id) == 2940
 
             summary = await credits.summarize(session, tenant_id)
             assert summary.balance_subunits == 2940
             assert summary.granted_subunits == 3000
             assert summary.consumed_subunits == 60
-            assert summary.month_by_event[EVENT_COMPLETED] == 60
+            assert summary.month_by_event[EVENT_REPORT_READY] == 60
             assert EVENT_INCOMPLETE not in summary.month_by_event
             assert not summary.in_deficit
 
@@ -273,9 +253,9 @@ async def test_grants_and_charges_are_idempotent_and_sum_to_the_balance() -> Non
 
 
 @pytest.mark.asyncio
-async def test_a_completed_assessment_is_charged_even_into_deficit() -> None:
-    """The charge is never refused: the work is already done and cannot be
-    undone. What the deficit blocks is the NEXT start, and the ledger itself
+async def test_a_ready_report_is_charged_even_into_deficit() -> None:
+    """The charge is never refused: the report is already written. What the
+    deficit holds is the NEXT report, and the ledger itself
     is the recovery condition: there is no stored flag to clear (the one that
     existed was dropped by migration 0128)."""
     from sqlalchemy import text
@@ -293,10 +273,7 @@ async def test_a_completed_assessment_is_charged_even_into_deficit() -> None:
             assert await credits.has_positive_balance(session, tenant_id)
 
             for index in range(2):
-                assert await credits.consume(
-                    session, tenant_id=tenant_id, event_type=EVENT_COMPLETED,
-                    idempotency_key=f"done-{tenant_id}-{index}",
-                )
+                assert await _charge(session, tenant_id, f"done-{tenant_id}-{index}")
             assert await credits.balance_subunits(session, tenant_id) == -60
             assert not await credits.has_positive_balance(session, tenant_id)
             assert (await credits.summarize(session, tenant_id)).in_deficit
@@ -337,14 +314,11 @@ async def test_rollover_carries_the_previous_months_balance() -> None:
                 ),
                 {"tid": str(tenant_id)},
             )
-            await credits.consume(
-                session, tenant_id=tenant_id, event_type=EVENT_COMPLETED,
-                idempotency_key=f"this-month-{tenant_id}",
-            )
+            await _charge(session, tenant_id, f"this-month-{tenant_id}")
             summary = await credits.summarize(session, tenant_id)
             assert summary.rollover_subunits == 600
             assert summary.balance_subunits == 540
-            assert summary.month_by_event.get(EVENT_COMPLETED) == 60
+            assert summary.month_by_event.get(EVENT_REPORT_READY) == 60
             # Last month's grant is NOT counted as this month's usage.
             assert EVENT_GRANT not in summary.month_by_event
 
@@ -368,10 +342,6 @@ def test_a_link_added_to_a_draft_is_never_an_old_profile_after_publication() -> 
     renewed = published + timedelta(days=40)
     assert jc.profile_age(added, renewed, published) == jc.PROFILE_AGE_OLD
     assert "j.ratified_at < j.posting_start_date" in jc._PROFILE_AGE_SQL
-
-
-def test_only_completed_assessments_have_a_rate() -> None:
-    assert set(CONSUMPTION_SUBUNITS) == {EVENT_COMPLETED}
 
 
 def test_profile_age_sql_and_python_agree_on_the_boundary() -> None:

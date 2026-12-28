@@ -121,6 +121,7 @@ class SettingsInput:
     outcomes: list[dict[str, Any]] | object = _UNSET
     pay_min_inr: int | None | object = _UNSET
     pay_max_inr: int | None | object = _UNSET
+    pay_limit_inr: int | None | object = _UNSET
     joining_window_days: int | None | object = _UNSET
     work_mode: str | None | object = _UNSET
     work_location: str | None | object = _UNSET
@@ -485,7 +486,7 @@ async def save(
         raise SettingsRefused("Choose a job level: Entry Level, Junior, Managerial, Leadership or CXO.")
     if change.work_mode is not _UNSET and change.work_mode is not None and change.work_mode not in spec.WORK_MODES:
         raise SettingsRefused("Choose a work mode: Work from office, Work from home or Hybrid.")
-    for name in ("pay_min_inr", "pay_max_inr", "joining_window_days"):
+    for name in ("pay_min_inr", "pay_max_inr", "pay_limit_inr", "joining_window_days"):
         value = getattr(change, name)
         if value is not _UNSET and value is not None and value < 0:
             raise SettingsRefused("Amounts and days cannot be negative.")
@@ -493,8 +494,14 @@ async def save(
     high = row.pay_max_inr if change.pay_max_inr is _UNSET else change.pay_max_inr
     if low is not None and high is not None and low > high:
         raise SettingsRefused("The lower end of the pay range is above the upper end.")
+    limit = row.pay_limit_inr if change.pay_limit_inr is _UNSET else change.pay_limit_inr
+    if limit is not None and high is not None and limit < high:
+        raise SettingsRefused("The pay limit cannot be below the upper end of the pay range.")
 
-    for name in ("pay_min_inr", "pay_max_inr", "joining_window_days", "work_mode", "work_location"):
+    for name in (
+        "pay_min_inr", "pay_max_inr", "pay_limit_inr", "joining_window_days", "work_mode",
+        "work_location",
+    ):
         value = getattr(change, name)
         if value is not _UNSET:
             setattr(row, name, (value.strip() or None) if isinstance(value, str) else value)
@@ -759,7 +766,8 @@ def as_view(row: JobVHintSettings | None) -> dict[str, Any]:
     if row is None:
         return {
             "job_grade": None, "emphasis": None, "outcomes": [],
-            "pay_min_inr": None, "pay_max_inr": None, "joining_window_days": None,
+            "pay_min_inr": None, "pay_max_inr": None, "pay_limit_inr": None,
+            "joining_window_days": None,
             "work_mode": None, "work_location": None,
             "lock_status": spec.NOT_LOCKED, "locked_at": None, "join_stay": {},
             "kpi_file_attached": False, "suggested_level": None, "results_confirmed": False,
@@ -773,6 +781,7 @@ def as_view(row: JobVHintSettings | None) -> dict[str, Any]:
         "outcomes": list(row.outcomes_json or []),
         "pay_min_inr": row.pay_min_inr,
         "pay_max_inr": row.pay_max_inr,
+        "pay_limit_inr": row.pay_limit_inr,
         "joining_window_days": row.joining_window_days,
         "work_mode": row.work_mode,
         "work_location": row.work_location,

@@ -239,7 +239,7 @@ class ArtifactStore:
             )
         # Newest first by the manifest's own timestamp; the run id breaks a tie
         # so the order is TOTAL. An unstable order paginates and diffs badly,
-        # the same argument `yukti.ranking.order_by_sql` already makes.
+        # the same argument the Candidates list's ORDER BY makes (`job_candidates`).
         return tuple(
             sorted(entries, key=lambda item: (item.started_at, item.run_id), reverse=True)
         )

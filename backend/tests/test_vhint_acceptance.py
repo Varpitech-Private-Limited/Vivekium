@@ -47,6 +47,9 @@ async def world():
     w = await fx.seed(
         extra_users=[("recruiter", "recruiter"), ("hiring_manager", "hiring_manager")]
     )
+    # The writer reserves the report's credits before its model call; a
+    # demonstration tenant is never refused, so the analysis is written.
+    await http.demo(w)
     yield w
     await http.drop(w)
 

@@ -1,55 +1,47 @@
 "use client";
 
 /**
- * The Candidates page: the ONE candidate dashboard (owner, 2026-12-21).
+ * The Candidates page: one list for each job (build document 2026-12-27,
+ * section 10).
  *
- * Everything the job page's Candidates tab used to hold, for the job chosen in
- * the selector at the top. Read top to bottom it is the order a recruiter works
- * in: which job, where that job stands, add or match candidates, narrow the
- * list, act on the ticked rows, read the table.
+ *   h1 Candidates, the job selector and Add candidates on one line
+ *   The list: Send assessments and Compare candidates above it, the number
+ *   under process, seven columns, Previous and Next
  *
- *   h1 Candidates
- *   Job selector (?job=<id>, linkable)
- *   Job summary strip and pipeline counts
- *   Toolbar: Upload Candidate Data Bank, Run AI matching
- *   Filters: AI Match grade, source, status
- *   Selection bar: Send assessment invitations, directly above the table
- *   Table (cards on a narrow screen), then pagination
- *
- * The browser decides nothing about grades or order: the table's rows, words
- * and order are the server's, and each filter narrows the server's query.
+ * Resume upload, AI matching and the filters sit behind Add candidates, out
+ * of the way, so ten candidates and all seven columns fit a 1366 by 768
+ * laptop without scrolling. The browser decides nothing about grades or
+ * order: the rows, words and order are the server's.
  */
 
 import * as React from "react";
 import Link from "next/link";
-import { Users } from "lucide-react";
+import { UserPlus, Users } from "lucide-react";
 
-import { apiGet } from "@/lib/api";
 import { CAP } from "@/lib/permissions";
 import { useJobAccess } from "@/lib/use-job-access";
-import {
-  PIPELINE_SHORT_LABELS,
-  PIPELINE_STATUSES,
-  type CompanyProfile,
-  type Job,
-  type RankedCandidate,
-} from "@/lib/types";
-import { PageHeader } from "@/components/app-shell";
+import type { Job, RankedCandidate } from "@/lib/types";
 import { EmptyState, ErrorState, InlineError, LoadingRows } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import {
   CandidateRankingTable,
   type CandidateFilters,
 } from "@/components/candidate-ranking-table";
-import { PipelineFunnel } from "@/components/pipeline-status";
 import { MATCHING_BAND_ORDER } from "@/components/rating-label";
 import { PPIReportModal } from "@/components/ppi-report-modal";
 import { AssessmentTranscriptModal } from "@/components/assessment-transcript";
 import { ShareDialog } from "@/components/access/share-dialog";
-import { ConversationNotesSheet } from "@/components/proctoring/conversation-notes-sheet";
-import { EmailCompositionModal } from "@/components/email-composition-modal";
+import { AiMatchingPanel } from "@/components/ai-matching";
+import { DatabankUpload } from "@/components/databank-upload";
 
-import { CandidateToolbar, InvitationBar } from "./candidate-actions";
+import { ConversationNotesDialog } from "./conversation-notes";
 import { FollowUpSheet, type FollowUp } from "./follow-up-sheet";
 import { JobSelector, SELECT_CLASS, useJobParam, useVisibleJobs } from "./job-selector";
 import { ReadyPickProfilePanel, StageSheet } from "./panels";
@@ -80,12 +72,7 @@ function FilterSelect({
       <label htmlFor={id} className="text-sm font-semibold">
         {label}
       </label>
-      <select
-        id={id}
-        className={SELECT_CLASS}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
+      <select id={id} className={SELECT_CLASS} value={value} onChange={(event) => onChange(event.target.value)}>
         <option value="">{anyLabel}</option>
         {options.map(([optionValue, optionLabel]) => (
           <option key={optionValue} value={optionValue}>
@@ -97,30 +84,62 @@ function FilterSelect({
   );
 }
 
-/** The chosen job in one line: what it is and where to edit it. */
-function JobSummary({ job }: { job: Job }) {
-  const band =
-    job.experience_min_years != null && job.experience_max_years != null
-      ? `${job.experience_min_years} to ${job.experience_max_years} years`
-      : null;
+/** Add candidates: resume upload, AI matching and the filters, in one place. */
+function AddCandidatesSheet({
+  job,
+  open,
+  onOpenChange,
+  canUpload,
+  canMatch,
+  canFilterGrades,
+  filters,
+  onFilters,
+  onChanged,
+}: {
+  job: Job;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  canUpload: boolean;
+  canMatch: boolean;
+  canFilterGrades: boolean;
+  filters: CandidateFilters;
+  onFilters: (filters: CandidateFilters) => void;
+  onChanged: () => void;
+}) {
   return (
-    <section
-      aria-label="Selected job"
-      className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 rounded-2xl border border-border bg-surface px-5 py-3"
-    >
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1">
-        <h2 className="text-subheading font-semibold">{job.title}</h2>
-        <p className="text-sm">
-          {[job.department, band, job.requirement_period].filter(Boolean).join(", ")}
-        </p>
-      </div>
-      <Link
-        href={`/org/jobs/${job.id}`}
-        className="text-sm font-semibold underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        Open job details
-      </Link>
-    </section>
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
+        <SheetHeader>
+          <SheetTitle>Add candidates</SheetTitle>
+          <SheetDescription>{job.title}</SheetDescription>
+        </SheetHeader>
+        <div className="mt-6 space-y-6">
+          {canUpload ? <DatabankUpload jobId={job.id} onUploaded={onChanged} /> : null}
+          {canMatch ? <AiMatchingPanel jobId={job.id} canRun onChanged={onChanged} /> : null}
+          <section aria-label="Filters" className="space-y-3">
+            <h2 className="text-sm font-semibold">Filters</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {canFilterGrades ? (
+                <FilterSelect
+                  label="AI Match"
+                  anyLabel="Any grade"
+                  value={filters.aiMatch ?? ""}
+                  onChange={(aiMatch) => onFilters({ ...filters, aiMatch })}
+                  options={MATCHING_BAND_ORDER.map((word) => [word, word] as const)}
+                />
+              ) : null}
+              <FilterSelect
+                label="Source"
+                anyLabel="Any source"
+                value={filters.sourceType ?? ""}
+                onChange={(sourceType) => onFilters({ ...filters, sourceType })}
+                options={SOURCES}
+              />
+            </div>
+          </section>
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -128,56 +147,38 @@ export function CandidateDashboard() {
   const { jobs, loading: jobsLoading, error: jobsError } = useVisibleJobs();
   const [jobParam, setJobParam] = useJobParam();
   // The URL's job when it is one the caller can see, otherwise the newest
-  // job. Falling back silently to another job would show the wrong people
-  // under a linked title, so an unknown id is said out loud below instead.
+  // job. An unknown id is said out loud below rather than silently swapped.
   const job = jobs.find((item) => item.id === jobParam) ?? (jobParam ? null : jobs[0] ?? null);
   const access = useJobAccess(job?.id ?? "");
   const { can } = access;
   const unknownJob = (Boolean(jobParam) && !jobsLoading && !job) || access.missing;
   const canReadReports = can(CAP.viewCandidateReports);
-  // Shortlisting, holding and rejecting decide on a profile; every other move is the pipeline's.
+  // Shortlisting, holding and Not shortlisted decide on a profile; the moves
+  // after them are the pipeline's.
   const canMoveTo = (stage: string) =>
-    can(
-      ["shortlisted", "hold", "rejected"].includes(stage)
-        ? CAP.decideProfile
-        : CAP.updatePipelineStatus
-    );
+    can(["shortlisted", "hold", "rejected"].includes(stage) ? CAP.decideProfile : CAP.updatePipelineStatus);
   const shareable = [
     can(CAP.shareProfiles) && can(CAP.viewReviewScreen) ? ("profile" as const) : null,
     can(CAP.shareReports) && canReadReports ? ("report" as const) : null,
   ].filter((item) => item !== null);
 
   const [filters, setFilters] = React.useState<CandidateFilters>({});
+  const [adding, setAdding] = React.useState(false);
   const [reloadKey, setReloadKey] = React.useState(0);
   const reload = React.useCallback(() => setReloadKey((key) => key + 1), []);
-  const [selectedRows, setSelectedRows] = React.useState<RankedCandidate[]>([]);
   const [reportRow, setReportRow] = React.useState<RankedCandidate | null>(null);
   const [transcriptRow, setTranscriptRow] = React.useState<RankedCandidate | null>(null);
-  const [emailRows, setEmailRows] = React.useState<RankedCandidate[]>([]);
   const [evidenceRow, setEvidenceRow] = React.useState<PanelRow | null>(null);
-  const [integrityRow, setIntegrityRow] = React.useState<PanelRow | null>(null);
-  const [notesRow, setNotesRow] = React.useState<PanelRow | null>(null);
+  const [notesRow, setNotesRow] = React.useState<RankedCandidate | null>(null);
+  const [stageRow, setStageRow] = React.useState<PanelRow | null>(null);
   const [followUp, setFollowUp] = React.useState<FollowUp | null>(null);
   const [shareRow, setShareRow] = React.useState<RankedCandidate | null>(null);
-  const [company, setCompany] = React.useState<CompanyProfile | null>(null);
-
-  const canEmail = can(CAP.sendOutreach);
   const canDisposition = can(CAP.integrityDisposition);
 
-  React.useEffect(() => {
-    // Only the email placeholders read this; without it the modal says
-    // "our team", so a failure is not worth a toast.
-    apiGet<CompanyProfile>("/companies/me/profile")
-      .then(setCompany)
-      .catch(() => setCompany(null));
-  }, []);
-
-  // A new job starts unfiltered: a stage filter chosen for one job is rarely
-  // what anybody wants on the next.
+  // A new job starts unfiltered.
   const jobId = job?.id ?? "";
   React.useEffect(() => {
     setFilters({});
-    setSelectedRows([]);
   }, [jobId]);
 
   const panelRow = (row: RankedCandidate): PanelRow => ({
@@ -187,140 +188,97 @@ export function CandidateDashboard() {
     full_name: row.full_name,
     system_id: row.reference_code ?? "",
   });
+  const filtered = Boolean(filters.aiMatch || filters.sourceType);
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Candidates"
-        description="Choose a job to see its candidates, match them, invite them to the assessment and read their reports."
-        className="mb-0"
-      />
+    <div className="space-y-3">
+      <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-border pb-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
+          <h1 className="type-page-title">Candidates</h1>
+          {!jobsLoading && jobs.length > 0 ? (
+            <JobSelector jobs={jobs} value={job?.id ?? ""} onChange={setJobParam} className="w-[min(28rem,100%)]" quietLabel />
+          ) : null}
+        </div>
+        {job && !unknownJob ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              href={`/org/jobs/${job.id}`}
+              className="text-sm font-semibold underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Open job details
+            </Link>
+            <Button variant="outline" onClick={() => setAdding(true)}>
+              <UserPlus aria-hidden="true" />
+              Add candidates{filtered ? " (filtered)" : ""}
+            </Button>
+          </div>
+        ) : null}
+      </header>
 
       {jobsLoading ? (
         <LoadingRows rows={3} label="Loading your jobs" />
       ) : jobsError ? (
         <ErrorState title="Your jobs could not be loaded" description={jobsError} />
       ) : jobs.length === 0 ? (
-        <EmptyState
-          icon={Users}
-          title="No jobs yet"
-          description="Jobs appear here when you are added to the team."
+        <EmptyState icon={Users} title="No jobs yet" description="Jobs appear here when you are added to the team." />
+      ) : unknownJob ? (
+        <ErrorState
+          title="This job is not available"
+          description="It may have been removed, or you are not on its team. Choose another job above."
         />
-      ) : (
+      ) : job ? (
         <>
-          <JobSelector
-            jobs={jobs}
-            value={job?.id ?? ""}
-            onChange={setJobParam}
-            className="max-w-xl"
-          />
-
-          {unknownJob ? (
-            <ErrorState
-              title="This job is not available"
-              description="It may have been removed, or you are not on its team. Choose another job above."
-            />
-          ) : job ? (
-            <>
-              <JobSummary job={job} />
-              {access.error ? (
-                <InlineError
-                  action={
-                    <Button size="sm" variant="outline" onClick={access.reload}>
-                      Try again
-                    </Button>
-                  }
-                >
-                  What you may do on this job could not be checked, so some controls may be missing.{" "}
-                  {access.error}
-                </InlineError>
-              ) : null}
-              <PipelineFunnel jobId={job.id} reloadKey={reloadKey} />
-
-              <CandidateToolbar
-                jobId={job.id}
-                canUpload={can(CAP.uploadResumes)}
-                canMatch={can(CAP.triggerMatching)}
-                onChanged={reload}
-              />
-
-              {access.access && !can(CAP.viewReviewScreen) ? (
-                <EmptyState
-                  icon={Users}
-                  title="Your role on this job does not include candidate profiles"
-                  description="Ask the Company Owner or the HR Head if you need to read them."
-                />
-              ) : (
-              <>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <FilterSelect
-                  label="AI Match"
-                  anyLabel="Any grade"
-                  value={filters.aiMatch ?? ""}
-                  onChange={(aiMatch) => setFilters((now) => ({ ...now, aiMatch }))}
-                  options={MATCHING_BAND_ORDER.map((word) => [word, word] as const)}
-                />
-                <FilterSelect
-                  label="Source"
-                  anyLabel="Any source"
-                  value={filters.sourceType ?? ""}
-                  onChange={(sourceType) => setFilters((now) => ({ ...now, sourceType }))}
-                  options={SOURCES}
-                />
-                <FilterSelect
-                  label="Status"
-                  anyLabel="Any status"
-                  value={filters.status ?? ""}
-                  onChange={(status) => setFilters((now) => ({ ...now, status }))}
-                  options={PIPELINE_STATUSES.map(
-                    (stage) => [stage, PIPELINE_SHORT_LABELS[stage]] as const
-                  )}
-                />
-              </div>
-
-              {canEmail ? (
-                <InvitationBar jobId={job.id} selectedRows={selectedRows} onSent={reload} />
-              ) : null}
-
-              {/* Keyed: one job's rows, page and open dialogs never show under another. */}
-              <CandidateRankingTable
-                key={job.id}
-                jobId={job.id}
-                reloadKey={reloadKey}
-                filters={filters}
-                onOpenReport={canReadReports ? setReportRow : undefined}
-                onOpenTranscript={can(CAP.viewDetailedAnalysis) ? setTranscriptRow : undefined}
-                onOpenEvidence={
-                  canReadReports ? (row) => setEvidenceRow(panelRow(row)) : undefined
-                }
-                onOpenStage={
-                  canDisposition ? (row) => setIntegrityRow(panelRow(row)) : undefined
-                }
-                onOpenNotes={canReadReports ? (row) => setNotesRow(panelRow(row)) : undefined}
-                onOpenMessages={
-                  can(CAP.viewCandidateCommunication)
-                    ? (row) => setFollowUp({ row, tab: "messages" })
-                    : undefined
-                }
-                onOpenBackgroundCheck={
-                  can(CAP.viewBgv) ? (row) => setFollowUp({ row, tab: "verification" }) : undefined
-                }
-                canDownloadReport={canReadReports && can(CAP.downloadReports)}
-                onEmail={canEmail ? setEmailRows : undefined}
-                onSelectionChange={setSelectedRows}
-                canMoveTo={
-                  can(CAP.decideProfile) || can(CAP.updatePipelineStatus) ? canMoveTo : undefined
-                }
-                canOpenResume={can(CAP.viewReviewScreen)}
-                onShare={shareable.length ? setShareRow : undefined}
-                canReview={can(CAP.addTeamReviewRemark)}
-              />
-              </>
-              )}
-            </>
+          {access.error ? (
+            <InlineError
+              action={
+                <Button size="sm" variant="outline" onClick={access.reload}>
+                  Try again
+                </Button>
+              }
+            >
+              What you may do on this job could not be checked, so some controls may be missing. {access.error}
+            </InlineError>
           ) : null}
+          {access.access && !can(CAP.viewReviewScreen) ? (
+            <EmptyState
+              icon={Users}
+              title="Your role on this job does not include candidate profiles"
+              description="Ask the Company Owner or the HR Head if you need to read them."
+            />
+          ) : (
+            // Keyed: one job's rows, page and ticks never show under another.
+            <CandidateRankingTable
+              key={job.id}
+              jobId={job.id}
+              reloadKey={reloadKey}
+              filters={filters}
+              onOpenReport={canReadReports ? setReportRow : undefined}
+              onOpenTranscript={can(CAP.viewDetailedAnalysis) ? setTranscriptRow : undefined}
+              onOpenEvidence={canReadReports ? (row) => setEvidenceRow(panelRow(row)) : undefined}
+              onOpenConversationNotes={canReadReports ? setNotesRow : undefined}
+              onOpenMessages={can(CAP.viewCandidateCommunication) ? (row) => setFollowUp({ row, tab: "messages" }) : undefined}
+              onOpenBackgroundCheck={can(CAP.viewBgv) ? (row) => setFollowUp({ row, tab: "verification" }) : undefined}
+              onShare={shareable.length ? setShareRow : undefined}
+              canReview={can(CAP.addTeamReviewRemark)}
+              canSend={can(CAP.sendOutreach)}
+              canCompare={canReadReports}
+              canMoveTo={can(CAP.decideProfile) || can(CAP.updatePipelineStatus) ? canMoveTo : undefined}
+              canOpenResume={can(CAP.viewReviewScreen)}
+            />
+          )}
+          <AddCandidatesSheet
+            job={job}
+            open={adding}
+            onOpenChange={setAdding}
+            canUpload={can(CAP.uploadResumes)}
+            canMatch={can(CAP.triggerMatching)}
+            canFilterGrades={can(CAP.viewCandidateRatings)}
+            filters={filters}
+            onFilters={setFilters}
+            onChanged={reload}
+          />
         </>
-      )}
+      ) : null}
 
       {shareRow ? (
         <ShareDialog
@@ -334,7 +292,7 @@ export function CandidateDashboard() {
       <PPIReportModal
         open={reportRow !== null}
         onOpenChange={(open) => !open && setReportRow(null)}
-        linkId={reportRow?.link_id ?? null}
+        linkId={reportRow ? reportRow.report_link_id ?? reportRow.link_id : null}
         candidateName={reportRow?.full_name ?? ""}
         jobTitle={job?.title}
         can={can}
@@ -347,30 +305,29 @@ export function CandidateDashboard() {
         candidateName={transcriptRow?.full_name ?? ""}
         jobTitle={job?.title}
       />
-      <EmailCompositionModal
-        open={emailRows.length > 0}
-        onOpenChange={(open) => !open && setEmailRows([])}
-        candidates={emailRows}
-        jobTitle={job?.title ?? ""}
-        companyName={company?.company_name ?? "our team"}
-        onSent={reload}
-      />
       <ReadyPickProfilePanel
         row={evidenceRow}
         can={can}
         open={evidenceRow !== null}
         onOpenChange={(open) => !open && setEvidenceRow(null)}
       />
-      <ConversationNotesSheet
+      <ConversationNotesDialog
         linkId={notesRow?.link_id ?? null}
-        name={notesRow?.full_name ?? null}
-        open={notesRow !== null}
-        onOpenChange={(open) => !open && setNotesRow(null)}
+        candidateName={notesRow?.full_name ?? ""}
+        onClose={() => setNotesRow(null)}
+        onRecordDecision={
+          canDisposition && notesRow
+            ? () => {
+                setStageRow(panelRow(notesRow));
+                setNotesRow(null);
+              }
+            : undefined
+        }
       />
       <StageSheet
-        row={integrityRow}
-        open={integrityRow !== null}
-        onOpenChange={(open) => !open && setIntegrityRow(null)}
+        row={stageRow}
+        open={stageRow !== null}
+        onOpenChange={(open) => !open && setStageRow(null)}
         onMoved={reload}
         canDisposition={canDisposition}
       />

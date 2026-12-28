@@ -467,7 +467,7 @@ def test_no_number_reaches_a_client_with_no_exception() -> None:
     assert RankedCandidatesOut.model_config.get("extra") == "forbid"
     pager = {
         "total", "page", "page_size", "total_pages", "range_start",
-        "range_end", "new_candidate_count",
+        "range_end", "under_process",
     }
     integers = {
         name for name, field in RankedCandidatesOut.model_fields.items()
@@ -478,8 +478,7 @@ def test_no_number_reaches_a_client_with_no_exception() -> None:
     source = inspect.getsource(job_candidates._row_payload)
     assert "match_percent" not in source
     # The word-label fields stay words, and are on the payload.
-    for field in ("ctc_match_label", "notice_period_label",
-                  "education_match_label", "bgv_status_label"):
+    for field in ("compensation_label", "vhint_grade", "join_grade", "progress"):
         assert f'"{field}"' in source, f"{field} missing from the row payload"
 
     from harness import probes

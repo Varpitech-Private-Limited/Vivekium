@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// The Candidates table in the demo: every row says in the server's words what
-// its report button will find. Video playback is removed (owner, 2026-12-28).
+// The Candidates list in the demo: the server's words and order (build
+// document 2026-12-27, section 10).
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetDemo, update } from "@/lib/demo-sim/store";
 import type { RankedCandidate } from "@/lib/types";
@@ -27,14 +27,21 @@ beforeEach(() => {
 });
 
 describe("the demo's candidates list", () => {
-  it("says why there is no report to open, and offers no video", async () => {
+  it("says where each unfinished candidate stands, and only finished ones can be decided", async () => {
     const list = await rows();
-    expect(list.length).toBeGreaterThan(0);
+    expect(list.length).toBeLessThanOrEqual(10);
     for (const row of list) {
-      expect(Boolean(row.vhint_report_detail)).toBe(!row.has_report);
-      expect(row).not.toHaveProperty("video_status");
+      expect(row.progress === null).toBe(row.progress_state === "finished");
+      if (row.progress_state !== "finished") expect(row.decision_options).toEqual([]);
+      expect(row.can_compare).toBe(row.progress_state === "finished");
     }
-    expect(match("GET", apiPath("/api/v1/videos/links/app-harsh-backend")!)).toBeNull();
+  });
+
+  it("puts finished candidates first, then those under process, then the not invited", async () => {
+    const order = (await rows()).map((row) =>
+      row.progress_state === "finished" ? 0 : row.progress_state === "not_invited" ? 2 : 1,
+    );
+    expect(order).toEqual([...order].sort());
   });
 
   it("puts each skill on the list the job has it on", async () => {

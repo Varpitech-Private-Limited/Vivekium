@@ -14,7 +14,7 @@ import {
   type Report,
   type Stage,
 } from "./types";
-import { needReportsForInvites, spendReport } from "./workspace";
+import { spendReport } from "./workspace";
 
 const now = () => new Date().toISOString();
 
@@ -86,7 +86,6 @@ function announce(draft: DemoState, application: Application): void {
 export function moveStage(draft: DemoState, applicationId: string, stage: Stage, outcome: Outcome | null = null): void {
   const application = draft.applications.find((item) => item.id === applicationId);
   if (!application || application.stage === stage) return;
-  if (stage === "Action needed") needReportsForInvites(draft, findJob(draft, application.jobId));
   application.stage = stage;
   application.outcome = stage === "Closed" ? (outcome ?? "Not proceeding") : null;
   if (stage === "Action needed" && application.assessment.status === "not invited") {
@@ -162,7 +161,7 @@ const REPLIES: { heard: RegExp; body: string }[] = [
   { heard: /salary|pay|ctc|compensation/i, body: "Thank you for asking. Pay is agreed at the offer stage, and we will talk it through with you in person before anything is signed." },
   { heard: /when|date|time|long|soon/i, body: "Thank you for checking. The team meets this week, and you will see any change in your applications as soon as it is recorded." },
   { heard: /remote|office|hybrid|location/i, body: "Good question. The working arrangement is the one shown on the job, and the hiring manager can talk through what a normal week looks like." },
-  { heard: /assessment|test|interview/i, body: "The assessment is an AI interview of up to 90 minutes, in text, with questions about the work of this role. It runs on one clock, and an answer you send is final." },
+  { heard: /assessment|test|interview/i, body: "The assessment is an AI interview of up to ninety minutes, in text, with questions about the work of this role. It runs on one clock, and an answer you send is final." },
 ];
 const DEFAULT_REPLY = "Thank you for your message. I have shared it with the hiring manager and will come back to you here.";
 

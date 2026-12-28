@@ -1,20 +1,14 @@
-"""Legacy monthly terms (existing subscribers, T-04) and completed-assessment accounting."""
+"""Legacy monthly terms (existing subscribers, T-04)."""
 from __future__ import annotations
 
 import hashlib
 import hmac
 
-from app.models.billing import (
-    EVENT_COMPLETED, EVENT_INCOMPLETE, EVENT_NO_SHOW,
-    EVENT_OLD_PROFILE_REVIEW, ROLE_NON_STEM, ROLE_STEM,
-    SUBUNITS_PER_CREDIT,
-    consumption_subunits,
-)
 from app.services.monthly_plans import PLANS
 from app.services import razorpay
 import pytest
 from sqlalchemy import select, text
-from app.models.billing import BillingTransaction
+from app.models.billing import SUBUNITS_PER_CREDIT, BillingTransaction
 from app.models.tenant import Tenant
 from app.services import credits, monthly_plans
 from tests.test_billing import _factory_or_skip, _tenant
@@ -29,13 +23,6 @@ def test_four_monthly_prices_and_allowances() -> None:
     ]
     assert [p.rollover_months for p in PLANS] == [3] * 4
     assert [p.total_inr for p in PLANS] == [28_320, 64_900, 141_600, 283_200]
-
-
-def test_a_credit_always_buys_one_completed_assessment() -> None:
-    for role in (ROLE_NON_STEM, ROLE_STEM):
-        assert consumption_subunits(EVENT_COMPLETED, role) == SUBUNITS_PER_CREDIT
-        for event in (EVENT_INCOMPLETE, EVENT_NO_SHOW, EVENT_OLD_PROFILE_REVIEW):
-            assert consumption_subunits(event, role) is None
 
 
 @pytest.mark.asyncio

@@ -370,9 +370,9 @@ async def _conversation_credit_event(
 ) -> Any:
     """What the conversation itself records having been charged for.
 
-    Separate from the ledger on purpose. `charge_completed` writes BOTH, and a
-    scenario that read only one would not notice the two disagreeing, which is
-    precisely the state a retry that charged twice and stamped once produces.
+    Separate from the ledger on purpose: the reconciliation sweep stamps the
+    lifecycle outcome (incomplete, no-show) here, while credits are written
+    to the ledger only when the V-HINT report is ready.
     """
     return await reader.scalar(
         "SELECT credit_event FROM assessment_conversations WHERE id = :c",

@@ -309,7 +309,6 @@ class ReclassifyJobIn(BaseModel):
 class ReclassifyJobOut(BaseModel):
     job_id: uuid.UUID
     role_classification: str
-    credit_cost_per_report: float
     classification_overridden: bool
 
 

@@ -7,7 +7,8 @@ email prompt or a V-HINT Analysis, so its promises are pinned here directly:
   CURRENT skills, and a tag whose skill left the job is dropped, not renamed;
 * an email prompt receives evidenced skill NAMES only: never a grade word, a
   model-written tag, a quote or a number;
-* provenance is sentences with no part name, no weight and no score;
+* provenance is sentences with no part name, no weight and no score, about
+  the resume check alone (item 8);
 * the applicant label follows the pipeline status, so it stops the moment a
   sourced candidate applies;
 * staleness is derived: the contract moved, or the resume did.
@@ -140,14 +141,9 @@ def _all_lines() -> list[str]:
     lines: list[str] = []
     for status in config.STATUSES:
         for reason in (None, *config.FAILURE_REASONS, "unheard_of"):
-            for assessed in (False, True):
-                for failed in (False, True):
-                    for pct in (0, 50, 70, 100):
-                        lines.extend(projection.provenance_words(
-                            status=status, failure_reason=reason, provenance=record,
-                            assessed=assessed, must_have_failed=failed, weight_pct=pct,
-                            applied=assessed,
-                        ))
+            lines.extend(projection.provenance_words(
+                status=status, failure_reason=reason, provenance=record,
+            ))
     return lines
 
 
@@ -160,11 +156,7 @@ def test_provenance_names_no_part_no_weight_and_no_score() -> None:
             assert part not in line, line
         for word in ("score", "weight", "percent", "%"):
             assert word not in line.lower(), line
-        digits = [char for char in line if char.isdigit()]
-        # The notice buckets are the recruiter column's own words ("within 30
-        # days"); nothing else may carry a digit.
-        if digits:
-            assert "days" in line, line
+        assert not any(char.isdigit() for char in line), line
 
 
 def test_the_resume_check_line_says_what_was_read_in_plain_words() -> None:
@@ -172,43 +164,25 @@ def test_the_resume_check_line_says_what_was_read_in_plain_words() -> None:
         status="scored", failure_reason=None,
         provenance={"components_present": ["must_have_evidenced", "nice_to_have_evidenced",
                                            "experience_level"]},
-        assessed=False, must_have_failed=False, weight_pct=70, applied=True,
     )
     assert "Resume check: skills and experience, read from the resume." in lines
-    assert "Application answers: none that could be compared." in lines
 
 
-def test_the_answers_line_uses_the_recruiter_columns_words() -> None:
+def test_the_ai_match_line_never_speaks_of_answers_or_the_assessment() -> None:
+    """Item 8 (build document 2026-12-27): notice period, pay and documents,
+    and the Tatva Assessment, are kept separate from the AI Match."""
     lines = projection.provenance_words(
         status="scored", failure_reason=None,
         provenance={"validation_parts": {"ctc": "Above range", "notice": "Immediate",
                                          "documents": "All documents available"}},
-        assessed=False, must_have_failed=False, weight_pct=70, applied=True,
     )
-    assert (
-        "Application answers: expected pay above range, available immediately "
-        "and all documents available." in lines
-    )
-
-
-def test_an_assessed_row_says_how_much_the_assessment_decides() -> None:
-    def _lines(pct, status="scored"):
-        return projection.provenance_words(
-            status=status, failure_reason=None, provenance={}, assessed=True,
-            must_have_failed=False, weight_pct=pct, applied=True,
-        )
-
-    assert "Tatva Assessment: mostly decides this grade." in _lines(70)
-    assert "Tatva Assessment: entirely decides this grade." in _lines(100)
-    assert "Tatva Assessment: does not move this grade." in _lines(0)
-    assert projection.LINE_ASSESSMENT_ALONE in _lines(70, status="pending")
+    assert lines == ["Resume check: read against this job."]
 
 
 def test_a_kept_prior_result_says_the_latest_attempt_failed() -> None:
     lines = projection.provenance_words(
         status="scored", failure_reason=None,
         provenance={"last_attempt_failed": "model_unavailable"},
-        assessed=False, must_have_failed=False, weight_pct=70, applied=True,
     )
     assert projection.LINE_LAST_ATTEMPT_FAILED in lines
 
@@ -268,8 +242,5 @@ def test_the_vhint_summary_is_the_pre_assessment_reading_in_words() -> None:
             {"text": "Python", "polarity": "positive"},
             {"text": "Kafka", "polarity": "negative"},
         ],
-        "provenance": [
-            "Resume check: skills, read from the resume.",
-            "Application answers: none that could be compared.",
-        ],
+        "provenance": ["Resume check: skills, read from the resume."],
     }
