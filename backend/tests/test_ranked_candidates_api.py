@@ -555,3 +555,47 @@ def test_a_carried_report_is_compared_only_when_the_details_match(
     compared = client.get(url, params=ids)
     assert compared.status_code == 200, compared.text
     assert [r["vhint_grade"] for r in compared.json()["results"]] == ["Very High", "High"]
+
+
+def test_a_carried_report_whose_consent_was_withdrawn_neither_shows_nor_orders(
+    client, tenant_a
+) -> None:
+    """The earlier application's consent rule holds in the SQL order as well as
+    the row: a withdrawn earlier report sorts as if there were none."""
+    from app.services import report_access
+
+    withdrawn = add_link(tenant_a, name="Aaron Withdrawn", yukti_status="scored", pre=40.0,
+                         provenance=_provenance(tenant_a), matched=True)
+    earlier = _carry(tenant_a, withdrawn, "Highly Matching")
+    better = add_link(tenant_a, name="Zed Better", yukti_status="scored", pre=90.0,
+                      provenance=_provenance(tenant_a), matched=True)
+    run(execute(
+        "INSERT INTO assessment_consents (id, tenant_id, candidate_id, job_candidate_link_id, "
+        "assessment_mode, consent_status, consented_at, consent_version, privacy_policy_version, "
+        "terms_version, report_download, report_download_version) SELECT gen_random_uuid(), "
+        "tenant_id, candidate_id, id, 'conversational', 'granted', now(), 'v1', 'v1', 'v1', :d, :v "
+        "FROM job_candidate_links WHERE id = :el",
+        {"el": str(earlier), "d": report_access.WITHDRAWN, "v": report_access.VIEWING_VERSION},
+    ))
+    page = _page(client, tenant_a)
+    row = _row(page, withdrawn)
+    assert (row["vhint_grade"], row["join_grade"], row["earlier_report"]) == (None, None, False)
+    order = [r["link_id"] for r in page["results"]]
+    # Not invited, by AI Match: the better resume first, the withdrawn report unread.
+    assert order.index(str(better)) < order.index(str(withdrawn))
+
+
+def test_a_version_five_report_gives_the_join_column(client, tenant_a) -> None:
+    """Likely to join is read from the 5.0 report shape (`join_stay.join.grade`)."""
+    link = add_link(tenant_a, name="Five", invited_days_ago=3, completed=True,
+                    analysis=("Matching", "Low"))
+    # Insert-only: a later version of the analysis, as Agent D writes one.
+    run(execute(
+        "INSERT INTO vhint_analyses (id, tenant_id, job_id, job_candidate_link_id, report_version, "
+        " settings_version, overall_phrase, recommendation, content_json) SELECT gen_random_uuid(), "
+        " tenant_id, job_id, job_candidate_link_id, '5.0', 2, overall_phrase, recommendation, "
+        " CAST(:c AS jsonb) FROM vhint_analyses WHERE job_candidate_link_id = :l",
+        {"l": str(link), "c": '{"overall": {"narrative": "Shipped."}, '
+                              '"join_stay": {"join": {"grade": "Very High"}}}'},
+    ))
+    assert _row(_page(client, tenant_a), link)["join_grade"] == "Very High"

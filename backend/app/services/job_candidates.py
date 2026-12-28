@@ -261,9 +261,16 @@ def _grade_rank_sql(column: str) -> str:
 #: The latest V-HINT Analysis of the row, only when its results may be read
 #: (`report_access.MAY_READ_SQL`): a withheld grade is absent from the row, the
 #: order and the counts alike.
+#: The Likely to join grade a report holds: the version 5.0 shape first, the
+#: version 4.0 word for an earlier report (`vhint_word` converts it).
+_JOIN_WORD_SQL = (
+    "COALESCE(va.content_json #>> '{join_stay,join,grade}', "
+    "va.content_json #>> '{joining,likelihood}')"
+)
+
 _VHINT_JOIN = f"""
     LEFT JOIN LATERAL (
-        SELECT va.overall_phrase, va.content_json -> 'joining' ->> 'likelihood' AS join_word
+        SELECT va.overall_phrase, {_JOIN_WORD_SQL} AS join_word
           FROM vhint_analyses va
          WHERE va.job_candidate_link_id = l.id
          ORDER BY va.settings_version DESC
@@ -273,13 +280,16 @@ _VHINT_JOIN = f"""
 
 #: The report a candidate carried from the earlier job holds (build document
 #: section 9): read only when this application has none of its own, shown as
-#: "From the earlier job" and never charged again. Its sharing is checked per
-#: row (`report_access.load_sharing`), on the earlier application.
-_EARLIER_JOIN = """
+#: "From the earlier job" and never charged again. The earlier application's
+#: consent rule applies in SQL (a withheld grade neither shows nor orders the
+#: list), and again per row (`report_access.load_sharing`).
+_EARLIER_JOIN = f"""
     LEFT JOIN LATERAL (
-        SELECT va.overall_phrase, va.content_json -> 'joining' ->> 'likelihood' AS join_word
-          FROM vhint_analyses va
-         WHERE va.job_candidate_link_id = l.carried_from_link_id
+        SELECT va.overall_phrase, {_JOIN_WORD_SQL} AS join_word
+          FROM job_candidate_links el
+          {report_access.CONSENT_JOIN.format(link="el")}
+          JOIN vhint_analyses va ON va.job_candidate_link_id = el.id
+         WHERE el.id = l.carried_from_link_id AND {report_access.MAY_READ_SQL}
          ORDER BY va.settings_version DESC
          LIMIT 1
     ) ev ON l.carried_from_link_id IS NOT NULL
@@ -747,8 +757,10 @@ async def compare(
                   ) vh ON {report_access.MAY_READ_SQL}
                   LEFT JOIN LATERAL (
                       SELECT va.overall_phrase, va.content_json -> 'overall' ->> 'narrative' AS narrative
-                        FROM vhint_analyses va
-                       WHERE va.job_candidate_link_id = l.carried_from_link_id
+                        FROM job_candidate_links el
+                        {report_access.CONSENT_JOIN.format(link="el")}
+                        JOIN vhint_analyses va ON va.job_candidate_link_id = el.id
+                       WHERE el.id = l.carried_from_link_id AND {report_access.MAY_READ_SQL}
                        ORDER BY va.settings_version DESC
                        LIMIT 1
                   ) ev ON l.carried_from_link_id IS NOT NULL
