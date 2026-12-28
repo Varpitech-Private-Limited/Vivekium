@@ -497,6 +497,19 @@ def _answer_for(number: int) -> str:
 ANSWERED_BEFORE_THE_CLOCK = max(FOLLOWED_UP) + 1
 
 
+def _ready(client: Client, view: dict[str, Any]) -> dict[str, Any]:
+    """Press Ready when the turn on screen waits for it: the question opens and
+    its time starts (build document section 5)."""
+    if not view.get("awaiting_ready"):
+        return view
+    status, opened = client.call(
+        "ready", "POST", f"{ASSESS}/conversations/{view['conversation_id']}/ready",
+        json={"turn_seq": view["turn_seq"]},
+    )
+    _expect("ready", status, opened, 200)
+    return opened
+
+
 def _interview(client: Client, state: JourneyState, view: dict[str, Any], *, finish: bool) -> None:
     """Answer the interview in order until the coverage closes it (there is no
     fixed number of questions). `finish=False` answers
@@ -519,6 +532,7 @@ def _interview(client: Client, state: JourneyState, view: dict[str, Any], *, fin
         if view["question_number"] != number or view["turn_kind"] != "main":
             raise JourneyError(f"question {number} is not on screen: {view['progress_label']}")
         if number in FOLLOWED_UP:
+            view = _ready(client, view)
             status, view = client.call(
                 "answer", "POST", url, json={"turn_seq": view["turn_seq"], "answer": SHORT_ANSWER},
             )
@@ -526,6 +540,7 @@ def _interview(client: Client, state: JourneyState, view: dict[str, Any], *, fin
             if view["turn_kind"] != "follow_up":
                 raise JourneyError(f"a short answer to question {number} was not followed up")
         answer = _answer_for(number)
+        view = _ready(client, view)
         status, view = client.call(
             "answer", "POST", url, json={"turn_seq": view["turn_seq"], "answer": answer},
         )
@@ -697,6 +712,20 @@ def drive(
     )
     _expect("accept_consent", status, body, 200)
     gate("proctoring_opened", state)
+
+    # Join and Stay comes first, in its own step (build document section 6):
+    # the first option of every question, so its checks are asked.
+    join_stay_url = f"{ASSESS}/conversations/links/{state.link}/join-stay"
+    status, body = client.call("join_stay", "GET", join_stay_url)
+    _expect("join_stay", status, body, 200)
+    for question in body["questions"]:
+        status, saved = client.call(
+            "join_stay_answer", "PUT", join_stay_url,
+            json={"key": question["key"], "answer": {"choices": [question["options"][0]]}},
+        )
+        _expect("join_stay_answer", status, saved, 200)
+    status, body = client.call("join_stay_finish", "POST", f"{join_stay_url}/finish")
+    _expect("join_stay_finish", status, body, 200)
 
     status, opened = client.call(
         "start", "POST", f"{ASSESS}/conversations/links/{state.link}/start"
