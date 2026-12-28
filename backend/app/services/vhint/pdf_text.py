@@ -13,7 +13,6 @@ import base64
 import io
 import logging
 import re
-import textwrap
 import unicodedata
 from functools import lru_cache
 from pathlib import Path
@@ -200,16 +199,3 @@ def markup(value: str, style: ParagraphStyle, *, pictures: bool = True) -> str:
     close()
     # One note for a run of words, not one for each word.
     return re.sub(rf"{re.escape(_UNSHOWN)}(?: {re.escape(_UNSHOWN)})+", _UNSHOWN, "".join(out))
-
-
-def plain_lines(text: str, columns: int) -> list[str]:
-    """Code, one string per drawn line: kept as typed. A line wider than the
-    page goes on below, indented past its own start."""
-    lines: list[str] = []
-    for line in _CONTROL.sub("", text).expandtabs(4).rstrip().split("\n"):
-        indent = min(len(line) - len(line.lstrip()), columns // 2)
-        lines += textwrap.wrap(
-            line.rstrip(), columns, drop_whitespace=False, replace_whitespace=False,
-            break_on_hyphens=False, subsequent_indent=" " * (indent + 4),
-        ) or [""]
-    return lines
