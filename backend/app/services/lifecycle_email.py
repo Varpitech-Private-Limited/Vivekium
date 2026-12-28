@@ -34,7 +34,6 @@ from app.models.email_log import (
     EMAIL_TYPE_APPLICATION_CONFIRMATION,
     EMAIL_TYPE_ASSESSMENT_COMPLETE,
     EMAIL_TYPE_ASSESSMENT_INVITATION,
-    EMAIL_TYPE_ASSESSMENT_REMINDER,
     EMAIL_TYPE_DATABANK_INVITATION,
     EMAIL_TYPE_HOLD,
     EMAIL_TYPE_INTERVIEW_COMPLETED,
@@ -205,11 +204,9 @@ NO_PORTAL_LINK: frozenset[str] = frozenset(
 
 #: Types nobody composes by hand: the assessment email is sent once per
 #: candidate per job, from Send assessments, and there is no reminder (build
-#: document 2026-12-27, section 10). `assessment_reminder` stays a logged type
-#: only so the rows sent before this rule stay readable.
-NOT_COMPOSED: frozenset[str] = frozenset(
-    {EMAIL_TYPE_ASSESSMENT_INVITATION, EMAIL_TYPE_ASSESSMENT_REMINDER}
-)
+#: document 2026-12-27, section 10; the reminder is not a lifecycle type at
+#: all, `email_log.RETIRED_EMAIL_TYPES`).
+NOT_COMPOSED: frozenset[str] = frozenset({EMAIL_TYPE_ASSESSMENT_INVITATION})
 NOT_COMPOSED_DETAIL = (
     "The assessment email is sent once to each candidate, from Send assessments "
     "on the Candidates page. There is no reminder."
