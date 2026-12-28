@@ -168,7 +168,10 @@ async def test_a_candidate_surface_cannot_open_an_org_workspace(monkeypatch) -> 
                     Response(), session,
                 )
         assert exc.value.status_code == 403
-        assert re.match(r"No candidate workspace is linked", exc.value.detail)
+        # Build document item 16: a company account is told it is one.
+        from app.services.candidate_identity import COMPANY_ACCOUNT_DETAIL
+
+        assert exc.value.detail == COMPANY_ACCOUNT_DETAIL
         async with factory() as session:
             out = await auth.firebase_session(
                 Request({"type": "http", "headers": []}),

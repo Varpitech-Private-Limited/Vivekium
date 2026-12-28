@@ -206,9 +206,11 @@ def test_billing_details_are_saved_per_company_and_addressed_on_the_invoice(
     assert saved.json()["gstin"] == "29ABCDE1234F1Z5"
     text = _pdf_text(http.get(f"{V1}/billing/purchases/{world.paid}/invoice").content)
     for expected in ("Name: Alpha Billing Private Limited", "Address: 4 Park Street, Bengaluru",
-                     "GSTIN: 29ABCDE1234F1Z5", "Place of supply: Karnataka (29)",
-                     "Supply type: Inter-state", "9,504.00"):
+                     "Place of supply: Karnataka (29)", "Supply type: Inter-state", "9,504.00"):
         assert expected in text, expected
+    # The GSTIN is the one stored on the purchase when it was paid (credits
+    # lane: `buyer_gstin`), so a GSTIN saved afterwards does not rewrite it.
+    assert "29ABCDE1234F1Z5" not in text
 
     other = _as(caller, world.user_b, world.b).get(f"{V1}/billing/details").json()
     assert (other["legal_name"], other["gstin"]) == ("Beta Billing Co", "")

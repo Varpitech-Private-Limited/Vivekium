@@ -128,9 +128,9 @@ async def test_no_transaction_is_open_while_the_writer_runs(world, writer, monke
         gates.append((session, tuple(scope)))
         await real_gate(session, tenant_id)
 
-    async def watched(brief: dict) -> dict:
+    async def watched(brief: dict, private_texts=()) -> dict:
         open_during_call.append(gates[0][0].in_transaction())
-        return await generate(brief)
+        return await generate(brief, private_texts)
 
     monkeypatch.setattr(jobs_api, "_require_credit", gate)
     monkeypatch.setattr(jobs_api.jd_generation, "generate_jd_document", watched)

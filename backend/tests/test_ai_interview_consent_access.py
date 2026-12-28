@@ -51,7 +51,7 @@ def test_the_start_screen_is_the_build_documents_text_with_the_audio_consent() -
         settings.assessment_consent_version,
         settings.assessment_terms_version,
         settings.assessment_privacy_policy_version,
-    ) == ("2026-12-28.2", "2026-12-28", "2026-12-28")
+    ) == ("2026-12-28.2", "2026-12-28.2", "2026-12-28")
     assert assessment_consent.SHARING_VERSION == 3
 
 

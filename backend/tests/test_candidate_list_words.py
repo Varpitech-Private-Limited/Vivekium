@@ -191,10 +191,14 @@ def test_there_is_no_reminder_and_nobody_composes_the_assessment_email() -> None
     from app.services import credit_reconciliation, email_outbox
     from app.workers import tasks
 
+    from app.models.email_log import EMAIL_TYPES, LOGGED_EMAIL_TYPES
+
     assert EMAIL_TYPE_ASSESSMENT_REMINDER not in lifecycle_email.TEMPLATES
-    assert {EMAIL_TYPE_ASSESSMENT_INVITATION, EMAIL_TYPE_ASSESSMENT_REMINDER} <= (
-        lifecycle_email.NOT_COMPOSED
-    )
+    # Not a lifecycle type at all: the request schema refuses it; earlier rows
+    # stay admitted to the log.
+    assert EMAIL_TYPE_ASSESSMENT_REMINDER not in EMAIL_TYPES
+    assert EMAIL_TYPE_ASSESSMENT_REMINDER in LOGGED_EMAIL_TYPES
+    assert EMAIL_TYPE_ASSESSMENT_INVITATION in lifecycle_email.NOT_COMPOSED
     assert not hasattr(email_outbox, "reminder_key")
     assert not hasattr(tasks, "send_assessment_reminder")
     assert not hasattr(credit_reconciliation, "REMINDER_SCHEDULE_HOURS")
