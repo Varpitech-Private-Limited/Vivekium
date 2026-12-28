@@ -44,6 +44,14 @@ describe("the demo's candidates list", () => {
     expect(order).toEqual([...order].sort());
   });
 
+  it("shows Likely to join beside every finished analysis, and nothing beside the rest", async () => {
+    const list = await rows();
+    const finished = list.filter((row) => row.progress_state === "finished" && row.vhint_grade);
+    expect(finished.length).toBeGreaterThan(0);
+    for (const row of finished) expect(row.join_grade).toMatch(/^(Very High|High|Medium|Low|Not enough information)$/);
+    for (const row of list.filter((r) => r.progress_state !== "finished")) expect(row.join_grade).toBeNull();
+  });
+
   it("states education as words, never a raw object", async () => {
     const stated = (await rows()).map((row) => row.education).filter(Boolean);
     expect(stated.length).toBeGreaterThan(0);
