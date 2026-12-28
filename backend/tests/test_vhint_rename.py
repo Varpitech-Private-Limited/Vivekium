@@ -1,4 +1,8 @@
-"""The report has one name, V-HINT Analysis (register V-16), and the code says so.
+"""The report's retired name, PRISM, is gone (register V-16).
+
+"V-HINT report" is the owner's own wording in the build document of
+2026-12-27 (sections 8, 11 and 12, the credits and the pricing page word for
+word), which is later than V-16, so it is no longer swept for.
 
 What may still carry the retired name is what is STORED: two audit action codes,
 the log token and metric the withheld-statement alarm counts, applied
@@ -11,19 +15,12 @@ import re
 
 from tests.removal_sweep import BACKEND, REPO, sweep
 
-RETIRED = re.compile(r"prism(?!a\b)|v-hint\s+reports?\b", re.I)
+RETIRED = re.compile(r"prism(?!a\b)", re.I)
 STORED = re.compile(
     r"prism_report\.(?:pdf_downloaded|citations_viewed)"
     r"|prism\.statement_withheld_for_review|prism_statement_withheld"
     r"|PrismStatementWithheld|prism_report_is_immutable"
-    # The owner's website sentence of 2026-12-21, published as written.
-    r"|the V-HINT report experience"
-    # The owner's wording of the one download button (V-HINT PDF Requirements,
-    # checklist D13). Only this exact label; the report itself is V-HINT Analysis.
-    r"|Download V-HINT Report \(PDF\)"
-    # The owner's sentence when a job's 30 days are over (build document
-    # 2026-12-27, section 9), published as written.
-    r"|new V-HINT reports will use credits"
+
 )
 ROOTS = (BACKEND / "app", BACKEND / "harness", REPO / "frontend", REPO / "infra")
 
@@ -33,12 +30,13 @@ def _unexpected(text: str) -> bool:
 
 
 def test_the_pattern_separates_stored_names_from_live_ones() -> None:
-    for bad in ("PRISM Report", "a V-HINT Report", "prism_view.report_out", "ComposedPrism"):
+    for bad in ("PRISM Report", "prism_view.report_out", "ComposedPrism"):
         assert _unexpected(bad), bad
     for good in (
         'REPORT_PDF_DOWNLOADED = "prism_report.pdf_downloaded"',
         "prisma.",
         "V-HINT Analysis",
+        "A credit is what you use to get a V-HINT report.",
     ):
         assert not _unexpected(good), good
 
