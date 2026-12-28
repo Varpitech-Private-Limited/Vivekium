@@ -1078,55 +1078,79 @@ async def _assessment_in_progress(
     await _start_under_proctoring(
         session, world, conversation=conversation, link=link, candidate=candidate
     )
-    await _as_ai_interview(session, conversation=conversation, link=link, count=count)
+    await _take_into_a_cycle(session, world, link=link)
+    await _as_ai_interview(
+        session, conversation=conversation, link=link, count=count, job=world.id("job")
+    )
 
 
 async def _as_ai_interview(
-    session: AsyncSession, *, conversation: uuid.UUID, link: uuid.UUID, count: int
+    session: AsyncSession, *, conversation: uuid.UUID, link: uuid.UUID, count: int,
+    job: uuid.UUID,
 ) -> None:
-    """Make the seeded rows the current interview format (W-106).
+    """Make the seeded rows what `generation.prepare` writes today: the
+    coverage engine's plan (a pool of prepared questions that together cover
+    every sub-parameter) and its ledger in `coverage_json`.
 
-    Without the format marker the engine treats the conversation as an older
+    Without the coverage plan the engine treats the conversation as an older
     assessment and restarts it, so the scenario would measure the restart. The
-    plan has `count` prepared main questions, at positions 1 to `count`.
+    `count` prepared questions take the ledger's sub-parameters in order, at
+    ordinals 2001 and up, and the plan binds the contract of the link's cycle.
     """
-    plan = {
-        "format": "ai_interview_v1",
-        "total": count,
-        "level": "Junior",
-        "slots": [
-            {"position": p, "slot": "concept", "skill": "Platform migration",
-             "competency_id": None, "phase": "prepared"}
-            for p in range(1, count + 1)
-        ],
-        "reserves_used": 0,
-        "degradations": [],
-    }
-    # Positions start at 1; shift through a free range so the unique
-    # (link, ordinal) check never sees two rows on one number.
-    for shift in ("ordinal + 1001", "ordinal - 1000"):
-        await session.execute(
-            sa.text(f"UPDATE candidate_questions SET ordinal = {shift} WHERE job_candidate_link_id = :link"),
-            {"link": str(link)},
-        )
-    await session.execute(
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from app.services import evaluation_cycles  # noqa: PLC0415
+    from app.services.assessment_conversation import coverage  # noqa: PLC0415
+
+    rows = (await session.execute(
         sa.text(
-            "UPDATE candidate_questions SET question_type = 'interview', "
-            " section = 'concept', "
-            " payload_json = '{\"slot\": \"concept\", \"written\": \"prepared\"}'::jsonb "
-            "WHERE job_candidate_link_id = :link"
+            "SELECT id, name, category FROM job_competencies WHERE job_id = :job AND is_active "
+            "ORDER BY created_at, id"
         ),
+        {"job": str(job)},
+    )).all()
+    skills = [SimpleNamespace(id=row.id, name=row.name, bucket=row.category, priority=n)
+              for n, row in enumerate(rows, 1)]
+    ledger = coverage.new_ledger(skills, [])
+    ids = [item["id"] for item in coverage.conversation_items(ledger)]
+    size = max(1, -(-len(ids) // count))
+    covers = [ids[at:at + size] for at in range(0, len(ids), size)] or [[]]
+    questions = (await session.execute(
+        sa.text("SELECT id FROM candidate_questions WHERE job_candidate_link_id = :link ORDER BY ordinal"),
         {"link": str(link)},
-    )
+    )).scalars().all()
+    pool = []
+    for n, question in enumerate(questions):
+        items = covers[n] if n < len(covers) else []
+        ordinal = 2001 + n
+        await session.execute(
+            sa.text(
+                "UPDATE candidate_questions SET ordinal = :ord, question_type = 'interview', "
+                " section = 'project', payload_json = CAST(:payload AS jsonb) WHERE id = :id"
+            ),
+            {"id": str(question), "ord": ordinal, "payload": json.dumps(
+                {"slot": "project", "written": "prepared", "covers": items, "kind": "past_experience"}
+            )},
+        )
+        pool.append({"ordinal": ordinal, "covers": items, "kind": "past_experience"})
+    plan = {
+        "format": "ai_interview_v1", "engine": "coverage", "total": 0, "level": "Junior",
+        "pool": pool, "writes_code": False, "degradations": [],
+    }
+    cycle = await evaluation_cycles.for_application(session, link)
+    assert cycle is not None, "the link was taken into a cycle first"
     await session.execute(
         sa.text(
-            # Started now, not at the world's fixed anchor: an interview's 60
-            # minutes run from its start, and one started at the anchor is over.
+            # Started now, not at the world's fixed anchor: the ninety minutes
+            # run from the start, and one started at the anchor is over.
             "UPDATE assessment_conversations SET mode = 'conversational', started_at = now(), "
-            " deadline_at = now() + interval '60 minutes', "
-            " composition_json = CAST(:plan AS jsonb) WHERE id = :id"
+            " deadline_at = now() + interval '90 minutes', "
+            " questions_contract_digest = :digest, contract_digest = :digest, "
+            " composition_json = CAST(:plan AS jsonb), coverage_json = CAST(:ledger AS jsonb) "
+            "WHERE id = :id"
         ),
-        {"id": str(conversation), "plan": json.dumps(plan)},
+        {"id": str(conversation), "plan": json.dumps(plan), "ledger": json.dumps(ledger),
+         "digest": cycle.contract_digest},
     )
 
 

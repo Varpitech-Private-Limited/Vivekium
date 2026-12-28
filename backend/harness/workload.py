@@ -1020,9 +1020,19 @@ def _answer_every_question(app_client: Application, ctx: ScenarioContext) -> Non
     of completion or walk past it into a 409. Each answer names the turn the
     previous response put on screen, exactly as the client does.
     """
+    from harness.doubles.golden_model import GoldenModel  # noqa: PLC0415
+
     turn_seq = _open_the_assessment(app_client, ctx)
     if turn_seq < 1:
         return
+    # The coverage reader is the model's (`interview_coverage`): the golden
+    # double reads each answer, so the interview closes when every
+    # sub-parameter is covered, as it does for a real candidate.
+    with GoldenModel().installed():
+        _answer_until_closed(app_client, ctx, turn_seq)
+
+
+def _answer_until_closed(app_client: Application, ctx: ScenarioContext, turn_seq: int) -> None:
     conversation = ctx.world.id("conversation")
     # Ready opens the question on screen and starts its time (build document
     # section 5); the browser presses it whenever the turn waits for it. A
