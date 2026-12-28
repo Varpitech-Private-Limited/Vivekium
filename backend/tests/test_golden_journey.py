@@ -333,11 +333,11 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
             l=str(state.link),
         )
         composition = record[0].composition_json
-        assert composition["format"] == "ai_interview_v1"
-        assert composition["total"] == journey.QUESTIONS, composition["total"]
-        prepared = {s["position"] for s in composition["slots"] if s["phase"] == "prepared"}
-        # The prepared positions and the two reserves are written; the rest live.
-        assert {row.ordinal for row in rows} == prepared | {1001, 1002}, rows
+        # The coverage conversation: a prepared pool that covers every
+        # sub-parameter, no fixed count (build document section 13).
+        assert (composition["format"], composition["engine"]) == ("ai_interview_v1", "coverage")
+        assert composition["pool"], composition
+        assert {row.ordinal for row in rows} == {q["ordinal"] for q in composition["pool"]}, rows
     elif name == "proctoring_opened":
         rows = await _rows(
             "SELECT outcome, face_descriptor_baseline IS NOT NULL AS has_baseline "
@@ -377,9 +377,12 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
             "JOIN candidate_questions q ON q.id = a.question_id WHERE a.conversation_id = :c",
             c=str(state.conversation),
         )
-        assert sorted(row.ordinal for row in rows) == sorted(state.answered), rows
-        extra = {row.ordinal for row in rows if row.answer_json.get("extra_kind") == "follow_up"}
-        assert extra == {n for n in journey.FOLLOWED_UP if n in state.answered}
+        # One row per answer the candidate gave: each main answer, and the
+        # short first answer each followed-up question received.
+        followed = [n for n in journey.FOLLOWED_UP if n in state.answered]
+        assert len(rows) == len(state.answered) + len(followed), rows
+        extra = [row for row in rows if row.answer_json.get("extra_kind") == "follow_up"]
+        assert len(extra) == len(followed), rows
     elif name == "completed":
         rows = await _rows(
             "SELECT status, submit_reason, started_at, completed_at, deadline_at, credit_event "
