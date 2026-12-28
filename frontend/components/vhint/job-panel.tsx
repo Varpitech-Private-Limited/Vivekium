@@ -156,7 +156,7 @@ function SettingsCard({ jobId }: { jobId: string }) {
           <p className="text-sm">
             Suggested from the duties and reporting line: {settings.suggested_level}. You can choose
             another level.
-            {lowerThanSuggested ? ` The V-HINT report will say "Assessed at ${draft.job_grade} level".` : ""}
+            {lowerThanSuggested ? ` The V-HINT Analysis will say "Assessed at ${draft.job_grade} level".` : ""}
           </p>
         ) : null}
         {settings.emphasis ? (

@@ -444,12 +444,13 @@ def test_the_analysis_without_detail_carries_no_answer_and_no_evidence(world: Wo
     # The names of the skills and the job's own outcomes keep their match words;
     # nothing else is there.
     assert set(re.findall("PRIVATE [a-z]+", short.text)) == {"PRIVATE sub", "PRIVATE outcome"}
-    # What the page reads is still there.
-    assert [block["grade"] for block in body["parameters"]] == ["Matching"] * 4
-    assert body["overall"]["grade"] == "Matching"
-    assert {"label": "Current pay, as stated", "value": "x"} in body["candidate"]["facts"]
-    assert body["stay"]["signals"] == []
-    assert body["transcript"]["sections"] == []
+    # What the page reads is still there: every grade, as the full view has it
+    # (the Version 14 shape, build document section 8); no answer is.
+    whole = full.json()
+    assert body["summary"]["overall"] == whole["summary"]["overall"]
+    assert [part["grade"] for part in body["parts"]] == [part["grade"] for part in whole["parts"]]
+    assert body["join_stay"]["join"]["grade"] == whole["join_stay"]["join"]["grade"]
+    assert body["questions_answers"]["items"] == []
     # The rest of the detail stays closed to the Recruiter.
     for path in (
         f"{V2}/assessments/reports/links/{world.link}",

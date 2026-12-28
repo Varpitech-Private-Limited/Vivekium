@@ -21,6 +21,9 @@ STORED = re.compile(
     # The owner's wording of the one download button (V-HINT PDF Requirements,
     # checklist D13). Only this exact label; the report itself is V-HINT Analysis.
     r"|Download V-HINT Report \(PDF\)"
+    # The owner's sentence when a job's 30 days are over (build document
+    # 2026-12-27, section 9), published as written.
+    r"|new V-HINT reports will use credits"
 )
 ROOTS = (BACKEND / "app", BACKEND / "harness", REPO / "frontend", REPO / "infra")
 

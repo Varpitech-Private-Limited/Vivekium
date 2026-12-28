@@ -23,7 +23,7 @@ from pypdf import PdfReader
 from app.schemas.proctoring import ProctoringReportOut, ProctoringStateOut
 from app.schemas.vhint_report_v14 import VHintReport, VHintReportOut
 from app.services import assessment_video_access as video_access
-from app.services import audit, bgv_workflow, report_access
+from app.services import audit, bgv_workflow, job_candidates, report_access
 from app.services.proctoring import phrasing
 from app.services.vhint import gate, generation, reading, spec
 from app.workers import schedule, tasks
@@ -497,8 +497,9 @@ def test_the_state_says_what_the_report_waits_for(world: World) -> None:  # noqa
 
 
 def _row(world: World) -> tuple:  # noqa: F811
+    """The Candidates list row's report facts (build document section 10)."""
     [found] = world.call("owner", "GET", f"{API}/jobs/{world.job}/candidates").json()["results"]
-    return found["has_report"], found["vhint_report_status"], found["vhint_report_detail"]
+    return found["has_report"], found["progress_state"], found["progress"]
 
 
 def _dashboard_word(world: World) -> str:  # noqa: F811
@@ -550,10 +551,9 @@ def test_a_row_offers_the_report_exactly_when_the_route_opens_it(
 
 
 def test_a_paper_ended_by_monitoring_counts_as_finished(world: World) -> None:  # noqa: F811
-    _conversation(world, mode="'paper'", status="'terminated'", submit_reason="'session_ended'")
-    assert _row(world) == (
-        False, "Processing", "The assessment is finished. The V-HINT Analysis is being written."
-    )
+    _conversation(world, mode="'paper'", status="'terminated'", submit_reason="'session_ended'",
+                  invitation_sent_at="now()")
+    assert _row(world) == (False, job_candidates.STATE_WRITING, job_candidates.PROGRESS_WRITING)
     assert _dashboard_word(world) == "Processing"
 
 
@@ -570,7 +570,7 @@ def test_the_job_list_says_an_analysis_is_being_written_or_failed(world: World) 
     sql("DELETE FROM assessment_conversations WHERE job_candidate_link_id = :l", l=world.link)
     graded(world, days_ago=0, mode="paper")
     consent(world, "consented")
-    assert _listed(world) == [_row(world)[1:] + (None,)] == [
+    assert _listed(world) == [
         ("Processing", video_access.VHINT_STATUS_DETAIL["Processing"], None)
     ]
     # One failed run is a failed report: never "being written" after failure.
@@ -978,17 +978,14 @@ def test_one_consent_decides_every_way_to_the_video(
     assert (facts["preview_available"], facts["download_available"]) == (
         play == OPEN, keep == OPEN
     )
+    # The Candidates list has no video column any more (build document section 10).
     [row] = world.call("owner", "GET", f"{API}/jobs/{world.job}/candidates").json()["results"]
-    words = ("video_status", "video_status_detail")
-    assert [row[key] for key in words] == [facts[key] for key in words]
+    assert "video_status" not in row
     if play == SHUT:
-        assert [row[key] for key in words] == ["Not shared", report_access.VIDEO_NOT_SHARED]
         assert facts["video_stage_detail"] == report_access.VIDEO_NOT_SHARED
         assert played.json()["detail"] == kept.json()["detail"] == report_access.VIDEO_NOT_SHARED
-    else:
-        assert row["video_status"] == "Ready"
-        if keep == SHUT:
-            assert facts["download_blocked_reason"] == kept.json()["detail"]
+    elif keep == SHUT:
+        assert facts["download_blocked_reason"] == kept.json()["detail"]
 
 
 def test_the_table_offers_no_report_that_may_not_be_opened(world: World) -> None:  # noqa: F811
@@ -996,10 +993,10 @@ def test_the_table_offers_no_report_that_may_not_be_opened(world: World) -> None
     store(world)
     consent(world, "consented")
 
-    assert _row(world) == (True, "Available", None)
+    assert _row(world)[0] is True
     sql("UPDATE assessment_consents SET report_download = 'withdrawn' "
         "WHERE job_candidate_link_id = :l", l=world.link)
-    assert _row(world) == (False, "Not available", report_access.REPORT_NOT_SHARED)
+    assert _row(world)[0] is False
 
 
 def test_the_consent_recorded_today_is_the_one_that_opens_both() -> None:
