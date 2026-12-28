@@ -273,6 +273,8 @@ describe("the header and footer", () => {
       ["V-HINT Analysis", "/report"],
       ["Humalligence Lab", "/humalligence"],
       ["Pricing", "/pricing"],
+      // Owner, 2026-12-28: Insights in the top navigation bar.
+      ["Insights", "/insights"],
       ["Company", "/company"],
       ["Login", "/login"],
       ["Book Demo", "/demo"],

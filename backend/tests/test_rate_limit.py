@@ -163,6 +163,9 @@ def test_the_security_routes_are_the_fail_closed_ones() -> None:
         "password_change_complete", "invite_setup", "company_register",
         "company_register_resend", "company_register_verify",
         "company_register_activate", "bgv_dispatch",
+        # The one-time code a candidate returns with after a lost connection
+        # (build document section 5): it sends a code and opens a session.
+        "assessment_resume_code", "assessment_resume_verify",
     }
 
 

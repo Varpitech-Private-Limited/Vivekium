@@ -1,13 +1,11 @@
-"""Every proctoring threshold, in one frozen object, from Settings.
+"""Every Conversation notes threshold, in one frozen object, from Settings.
 
 WHY A SECOND OBJECT WHEN SETTINGS ALREADY HOLDS THE VALUES
 ----------------------------------------------------------
 `core/config.Settings` is where an operator moves a number. This is where the
 pipeline READS them: one `ProctoringConfig` per process, built once, with the
 browser-side subset projected by `client_config()` so the client and the server
-are provably working from the same figures. A detector in the browser that
-carried its own confidence threshold would drift from the one the server
-records, and the report would describe a rule nobody was actually applying.
+are provably working from the same figures.
 
 Nothing here is a literal. Every field is read from a `proctoring_*` setting,
 and `tests/test_proctoring_config.py` asserts that no module under
@@ -26,29 +24,17 @@ __all__ = ["ProctoringConfig", "get_config", "client_config", "CLIENT_FIELDS"]
 
 @dataclass(frozen=True)
 class ProctoringConfig:
-    max_warnings: int
     focus_loss_ignore_under_seconds: float
     display_check_interval_seconds: int
     report_overdue_minutes: int
     heartbeat_interval_seconds: int
     heartbeat_gap_seconds: int
-    integrity_failure_termination_seconds: int
-    baseline_answers: int
-    fast_entry_multiplier: float
-    fast_entry_sustained_seconds: int
-    fast_entry_max_keys_per_second: int
     attempt_merge_seconds: int
     quick_answer_gap_seconds: int
     quick_answer_min_chars: int
     quick_answer_max_seconds: int
-    uniform_span_chars: int
-    uniform_max_corrections: int
-    uniform_max_pause_seconds: float
     low_ratio_min_length: int
     low_ratio_threshold: float
-    keys_recorded_share: float
-    pause_gap_seconds: float
-    burst_window_seconds: int
     mouse_sample_hz: int
     max_keystroke_samples: int
     event_batch_max: int
@@ -59,11 +45,9 @@ class ProctoringConfig:
 #: name here is also a field above; the projection is by name so a threshold
 #: added to the client list without being added to the config fails at import.
 CLIENT_FIELDS: tuple[str, ...] = (
-    "max_warnings",
     "focus_loss_ignore_under_seconds",
     "display_check_interval_seconds",
     "heartbeat_interval_seconds",
-    "integrity_failure_termination_seconds",
     "mouse_sample_hz",
     "max_keystroke_samples",
     "event_batch_max",

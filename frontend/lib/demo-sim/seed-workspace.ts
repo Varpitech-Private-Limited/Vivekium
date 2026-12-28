@@ -6,10 +6,10 @@ import type { Persona } from "./types";
 import type { AuditEntry, Kind, Ledger, Lot, Purchase, StaffMember, Workspace, WorkspaceState } from "./workspace";
 
 export const GST_PERCENT = 18;
-/** Unused reports roll over for this long after they are bought. */
+/** Unused credits carry forward for this long after they are bought. */
 export const ROLLOVER_MONTHS = 3;
-/** The Trial's reports last 30 days, not three months. */
-export const TRIAL_DAYS = 30;
+/** The Trial lasts one calendar month from purchase. */
+export const TRIAL_MONTHS = 1;
 
 export interface Plan {
   id: string;
@@ -43,7 +43,7 @@ export function addMonths(iso: string, months: number): string {
 
 /** When a plan's reports stop being spendable. */
 export const planExpiry = (plan: Plan, at: string): string =>
-  plan.oneTime ? new Date(Date.parse(at) + TRIAL_DAYS * 86_400_000).toISOString() : addMonths(at, ROLLOVER_MONTHS);
+  addMonths(at, plan.oneTime ? TRIAL_MONTHS : ROLLOVER_MONTHS);
 
 /** What the Company Workspace pages keep beside a workspace: profile facts and
  * the invoice's bill-to block. Optional, so a demo saved earlier still reads. */
@@ -290,7 +290,7 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
         ledger: newestFirst([
           oldTrial.row,
           ...used("bf", "NON_STEM", beforeItLapsed),
-          { id: "led-bf-expired", at: planExpiry(PLANS[0], daysAgo(100)), event: "expired", delta: -7, note: "Trial plan, unused after 30 days" },
+          { id: "led-bf-expired", at: planExpiry(PLANS[0], daysAgo(100)), event: "expired", delta: -7, note: "Trial plan, unused after one month" },
         ]),
       },
       {

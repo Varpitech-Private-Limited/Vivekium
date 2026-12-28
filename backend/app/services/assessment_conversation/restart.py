@@ -2,7 +2,7 @@
 
 Every assessment not yet finished, whether invited or started under the paper
 or the old chat, restarts as the interview when its candidate opens it: new
-consent, a fresh 60 minutes, new questions. Run lazily from
+consent, a fresh 90 minutes, new questions. Run lazily from
 `turns.open_interview`, under the caller's row lock, so it is safe to run
 twice: the second run finds the new format and changes nothing.
 
@@ -34,7 +34,6 @@ from app.models.assessment_paper import AssessmentCase
 from app.models.candidate import JobCandidateLink
 from app.models.dual_mode import FORMAT_AI_INTERVIEW, MODE_CONVERSATIONAL, AssessmentConsent
 from app.models.proctoring import ProctoringSession
-from app.services import assessment_consent
 from app.services.assessment_conversation import pauses
 
 logger = logging.getLogger(__name__)
@@ -59,7 +58,8 @@ async def is_older(session: AsyncSession, conversation: AssessmentConversation) 
         return True
     written_format = (conversation.composition_json or {}).get("format")
     if written_format == FORMAT:
-        return False
+        # A plan of the fixed-count engine (no coverage engine) is older too.
+        return (conversation.composition_json or {}).get("engine") != "coverage"
     if conversation.started_at is not None or written_format is not None:
         return True
     other = (
@@ -116,8 +116,6 @@ async def reset_if_older(
         .returning(ProctoringSession.id),
     )
     await pauses.close_all_open(session, conversation.id, at=now)
-    # A standing video consent is kept for its recordings, never invalidated.
-    await assessment_consent.keep_video_consent(session, conversation.id)
     consents = (
         await session.execute(
             update(AssessmentConsent)

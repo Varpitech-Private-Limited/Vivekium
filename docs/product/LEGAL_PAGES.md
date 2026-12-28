@@ -11,7 +11,7 @@
 
 ## 2. Versions
 
-A candidate agrees once per assessment, and the row stores `privacy_policy_version` and `terms_version` (`backend/app/core/config.py`). A change to the text moves the version, so each new assessment records the text it was shown. Released: privacy `2026-12-24`, terms `2026-12-24`, consent `2026-12-24.1`; W-106 moves all three in its release (the values are in `backend/app/core/config.py`). `consent_version` (`assessment_consent_version`) names the checkbox and the terms shown above it; `report_download_digest` is the digest of the download statement itself. Rows already written keep the version they were given.
+A candidate agrees once per assessment, and the row stores `privacy_policy_version` and `terms_version` (`backend/app/core/config.py`). A change to the text moves the version, so each new assessment records the text it was shown. The current values are in `backend/app/core/config.py` (section 10). `consent_version` (`assessment_consent_version`) names the checkbox and the terms shown above it; `report_download_digest` is the digest of the download statement itself. Rows already written keep the version they were given.
 
 ## 3. What the new text changes, for the owner and the lawyer
 
@@ -81,25 +81,29 @@ In a separate commit for the company's lawyer, who has not reviewed it (O-L1); r
 | Terms 10 | Adds after the unfinished-assessment sentence that this includes one ended by a camera or microphone stop |
 | Both | Effective date is the day the change goes live |
 
-## 8. The assessment terms of W-106 (the AI interview)
+## 8. The start screen (2026-12-28)
 
-**Status:** built, release pending. **Legal review:** needed. The owner's specification of 2026-12-24 (section 9) gives this as draft text and asks for it to be flagged for legal review; no review is recorded (O-L1). The candidate reads it in a scroll box on the consent screen, then ticks one checkbox, which unlocks at the end of the box:
+**Status:** built, release pending. **Legal review:** needed (O-L1; the build document of 27 December 2026, section 14, says a lawyer approves the start screen before real candidates use it). The start screen of the Final Build Document (section 5) replaces the W-106 assessment terms. Its text is `assessment_consent_text` in `backend/app/core/config.py`, word for word, with consent version `2026-12-28.2`; the one checkbox reads "I agree, and the answers will be my own." Its second block carries the audio consent ("If you speak, your voice is changed into text and then deleted automatically."), which is also recorded in the consent catalogue as `assessment_audio` with its version and time each time a candidate ticks the box. The screen says only what is noted (leaving the screen, pasting text, another voice); it makes no claim that conduct changes a result, because nothing does (owner, 2026-12-28). The Terms of Service and Privacy Policy are named under the checkbox. The W-106 text it replaces: [../history/assessment-terms-w106.md](../history/assessment-terms-w106.md).
 
-"I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to the collection and AI analysis of my answers."
+## 10. Audio only, 2026-12-28 (owner order)
 
-The draft terms, each item needing the lawyer's review:
+**Legal review:** needed (O-L1). The build document of 27 December 2026 (section 14) says a lawyer must approve the start screen and the private answers before real candidates use them.
 
-1. Vivekium AI will interview you in text. You may type or use the microphone.
-2. Your speech is converted to text as you speak. Your voice is not stored. No video is taken.
-3. We collect your answers, Join and Stay details, timings and browser activity such as leaving fullscreen, switching tabs and attempts to copy or paste.
-4. AI analyses your answers to prepare a V-HINT Analysis used to assess and rank you for this job. It can contain errors and supports a human decision.
-5. The hiring team for this job may view and download your report and transcript.
-6. Abuse or attempts to manipulate the AI are recorded and lower your result.
-7. Do not copy, paste, leave fullscreen or open other tabs.
-8. Once given, consent cannot be withdrawn from this screen or your account. To withdraw it, contact Vivekium support at the address in the Privacy Policy (`contact@vivekium.com`). Withdrawal does not undo processing already done.
-9. Data is kept and deleted as the Privacy Policy describes.
+| Place | Change |
+|---|---|
+| Terms 6 | Adds the audio consent: speech is changed into text and then deleted automatically; answers are used only for this job and only by this employer; no video is recorded. The paragraph on videos from earlier assessments is removed |
+| Privacy 1 and 7 | The voice is deleted once it is text; no video is recorded. One sentence keeps the deletion of any earlier recording when its job closes |
+| Versions | Effective date of both pages, terms and privacy `2026-12-28`, consent `2026-12-28.2` (the start screen, section 8), so an assessment not yet started asks for agreement again |
 
-**The public pages must agree** (`frontend/lib/legal/documents.ts`, built in the same change): Terms 6 and 10 no longer speak of a session recording, a camera or microphone stop, or spoken answers kept as recordings, and the existing contact-based withdrawal line stays. Each changed sentence also needs the lawyer's review.
+## 11. Lost connection and credits, 2026-12-28 (Terms version `2026-12-28.2`)
+
+**Legal review:** needed (O-L1). Terms 6 and 10 follow the build document of 27 December 2026 (section 5, "Lost internet"; section 11, credits) as built (`assessment_conversation/returns.py`, `services/credits.py`).
+
+| Place | Change |
+|---|---|
+| Terms 6 | The time no longer "does not stop when the internet connection is lost": the answer is saved every few seconds and the time stops while the candidate is away; 90 seconds without a sign from the screen is a break; the candidate returns through the same link with a new one-time code by email and the interrupted question is replaced with a similar one; two returns within 24 hours, then the assessment ends with the voice deleted, no V-HINT Analysis and no credit. The sentence that a report may be prepared from an abandoned assessment is removed |
+| Terms 10 | Credits are used only when a V-HINT report is ready and visible: 1, 2 or 4 by job level; none when the assessment is sent, completed, not completed or abandoned, or when the report fails. Replaces "used when the candidate completes the assessment" |
+| Versions | `assessment_terms_version` `2026-12-28.2` (a second text on the effective date, so an assessment not yet started agrees to it); the effective date stays 28 December 2026 |
 
 ## 9. What none of these changes touch
 

@@ -12,9 +12,10 @@ THE FOUR RULES THIS SCHEMA EXISTS TO KEEP
    Tatva matrix, by Miti, by the dashboard's triage number or by any ranking
    query. The report is appended to the V-HINT Analysis as its final,
    informational section and nowhere else.
-4. THE SERVER DECIDES. `warnings_used` is written only by the ingestion service
-   from the shared counter it holds; the browser requests a warning and the
-   server decides whether one is issued.
+4. A NOTE IS ONLY A NOTE (owner, 2026-12-28). Nothing warns the candidate or
+   ends a session for what was noted. `warnings_used`, `path`,
+   `warning_issued` and `warning_number` keep what sessions before recorded;
+   new rows store zero, `C` and no warning.
 """
 import uuid
 from datetime import datetime
@@ -39,6 +40,8 @@ from app.models.base import Base, CreatedAtMixin, UUIDPKMixin
 # ── Session outcomes (proctoring section 5) ──────────────────────────────────
 OUTCOME_ACTIVE = "active"
 OUTCOME_COMPLETED = "completed"
+#: HISTORICAL (to 2026-12-28): the monitoring ended the session. No longer
+#: written.
 OUTCOME_TERMINATED_INTEGRITY = "terminated_integrity"
 #: HISTORICAL (2026-11-30 to 2026-12-21): the recruiter stopped the exam held
 #: after the third attempt, or its job closed first. No longer written.

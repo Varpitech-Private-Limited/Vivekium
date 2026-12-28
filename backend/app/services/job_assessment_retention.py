@@ -92,6 +92,7 @@ from app.models.job import Job
 from app.services import assessment_media_retention as media_retention
 from app.services import audit, erasure
 from app.services.capabilities import RETRIEVE_DISPUTED_ASSESSMENT
+from app.services.vhint import job_settings
 
 logger = logging.getLogger(__name__)
 
@@ -232,6 +233,7 @@ async def close_posting(
     await bgv_runs.stop_for_job(session, job.id, at)
     await intelligence_events.on_job_stopped(session, job.id, SLOT_JOB_CLOSED)
     schedule_once_after_commit(session, "pickready.purge_assessment_media", at)
+    await job_settings.clear_pasted_results(session, job.id)
 
 
 def describe(job: _ClosableJob, *, now: datetime | None = None) -> RetentionState:
@@ -472,6 +474,7 @@ async def purge_job(session: AsyncSession, job: Job) -> PurgeOutcome:
             rows=None,
         )
 
+    await job_settings.clear_pasted_results(session, job.id)
     receipt = await erasure.job_closure_erasure(session, job_id=job.id)
     job.assessment_purged_at = now
     job.assessment_purge_last_failure = None

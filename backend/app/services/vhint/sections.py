@@ -1,11 +1,10 @@
-"""The parts of a V-HINT Analysis code writes, with no model (design section 4).
+"""The parts of a V-HINT Analysis code writes, with no model (Final Build
+Document section 8, the Version 14 sample).
 
-The header, the candidate and job briefs, the scale, the frozen proctoring
-section and the transcript, and the words for whatever was not assessed. Each
-says what is on record and nothing more: a session nobody monitored is "Not
-captured", a blank answer is "No response recorded", and a section without
-evidence says "Insufficient evidence" and why that is not a finding against
-the candidate.
+The header, the candidate and job lines, the meaning of the grades, the
+conversation's facts, Expects and offers, and the questions and answers. Each
+says what is on record and nothing more. Conversation notes are facts only:
+they change no grade and say nothing about a camera or a face (item 6).
 """
 from __future__ import annotations
 
@@ -17,30 +16,11 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.proctoring import (
-    OUTCOME_TERMINATED_INTEGRITY,
-    OUTCOME_TERMINATED_WARNINGS,
-    ProctoringEvent,
-    ProctoringReport,
-    ProctoringSession,
-)
-from app.services import rating, reference_code
+from app.models.proctoring import ProctoringEvent, ProctoringSession
+from app.services import reference_code
 from app.services.assessment_formats import types as question_types
 from app.services.miti import interview, paper
-from app.services.proctoring import phrasing
-from app.services.proctoring import report as proctoring_report
-from app.services.vhint import evidence, spec
-
-SCALE: tuple[dict[str, str], ...] = (
-    {"grade": rating.GRADE_HIGHLY,
-     "meaning": "The evidence meets the requirement fully and with depth."},
-    {"grade": rating.GRADE_MATCHING, "meaning": "The evidence meets the requirement."},
-    {"grade": rating.GRADE_PARTLY,
-     "meaning": "The evidence meets part of the requirement. Ask about the rest."},
-    {"grade": rating.GRADE_NOT, "meaning": "The evidence does not meet the requirement."},
-    {"grade": spec.NOT_ASSESSED,
-     "meaning": "Nothing was collected to judge this. It is not a negative finding."},
-)
+from app.services.vhint import evidence, facts, grades, job_settings, spec
 
 
 def day(value: date) -> str:
@@ -58,32 +38,25 @@ def header(link: Any, *, today: date) -> dict[str, str]:
     }
 
 
-def candidate_brief(candidate: Any, link: Any) -> dict[str, Any]:
-    """The person as they described themselves. No pay, no age, no family."""
-    form = (candidate.profile_form_json if candidate is not None else None) or {}
-    validation = link.validation_json or {}
+def _said(value: Any) -> str:
+    words = ", ".join(str(v) for v in value) if isinstance(value, list) else str(value or "")
+    return evidence.clean(words, 160)
 
-    def said(value: Any) -> str:
-        words = ", ".join(str(v) for v in value) if isinstance(value, list) else str(value or "")
-        return evidence.clean(words, 160)
 
-    role, employer = said(form.get("last_designation")), said(form.get("last_company_name"))
-    rows = (
-        ("Total experience", said(form.get("total_experience"))),
-        ("Last or current role", role),
-        ("Last or current employer", employer),
-        ("Notice period", said(validation.get("notice_period") or form.get("notice_period"))),
-        ("Preferred work mode", said(form.get("work_mode"))),
-    )
+def candidate(person: Any, *, title: str, level: str) -> dict[str, str]:
+    """"Regional Sales Manager. Managerial level. 11 years in experience." No
+    pay, no age, no family."""
+    form = (person.profile_form_json if person is not None else None) or {}
+    years = _said(form.get("total_experience"))
+    parts = [title, f"{level} level", f"{years} of experience" if years else ""]
     return {
-        "name": (candidate.full_name if candidate is not None else None) or "Candidate",
-        "headline": ", ".join(part for part in (role, employer) if part) or None,
-        "facts": [{"label": label, "value": value} for label, value in rows if value],
+        "name": (person.full_name if person is not None else None) or "Candidate",
+        "headline": ". ".join(p for p in parts if p) + ".",
     }
 
 
-def job_brief(job: Any, employer: str | None, settings: Any, level: str) -> dict[str, Any]:
-    """The job as the hiring team supplied it. Pay is shown and never prompted."""
+def job(job: Any, employer: str | None, settings: Any, level: str, suggested: str | None) -> dict[str, Any]:
+    """The job as the hiring team supplied it."""
     brief = job.jd_json or {}
     pay = window = place = None
     if settings is not None:
@@ -91,213 +64,150 @@ def job_brief(job: Any, employer: str | None, settings: Any, level: str) -> dict
             None if amount is None else f"Rs. {amount:,}"
             for amount in (settings.pay_min_inr, settings.pay_max_inr)
         )
-        pay = f"{low} to {high}" if low and high else (low or high)
+        pay = f"{low} to {high} a year" if low and high else (f"{low or high} a year" if low or high else None)
         if settings.joining_window_days is not None:
             window = f"Within {settings.joining_window_days} days"
-        needed = (settings.join_stay_json or {}).get("needed_by_date")
-        if needed:
-            by = f"needed by {day(date.fromisoformat(needed))}"
-            window = f"{window}, {by}" if window else by.capitalize()
         place = ", ".join(p for p in (settings.work_mode, settings.work_location) if p) or None
     location = brief.get("location")
     return {
         "employer": employer or "Not recorded",
         "title": job.title,
-        "grade_level": level,
+        "level": level,
+        "assessed_at": job_settings.assessed_level_note(level, suggested),
         "location": place or (str(location) if location else None),
-        "reporting_line": str(brief["reporting_to"]) if brief.get("reporting_to") else None,
-        "compensation": pay,
-        "joining_requirement": window,
+        "reporting_to": str(brief["reporting_to"]) if brief.get("reporting_to") else None,
+        "pay": pay,
+        "joining": window,
     }
 
 
-# ── What was not assessed ────────────────────────────────────────────────────
-
-NO_EVIDENCE = (
-    "Insufficient evidence. The assessment had no question on this, so it is not graded "
-    "and it is not held against the candidate."
-)
-NOT_REVIEWED = (
-    "Insufficient evidence. The candidate answered, and the answer could not be reviewed, "
-    "so it is not graded and it is not held against the candidate."
-)
-
-#: The remarks of a parameter no evidence reached: what is unknown and how to
-#: find out, never a reading of the candidate. At least the minimum length every
-#: parameter has, and four texts, because no sentence is said twice in a report.
-_NOT_ASSESSED_REMARKS = {
-    spec.JOB_REQUIREMENTS: (
-        "Insufficient evidence. The skills this job asks for could not be graded, so this "
-        "section carries no grade and none should be read into that. The hiring team said the "
-        "{title} work cannot be done without these skills, which makes them the first thing to "
-        "settle at {level} level. Ask the candidate to walk through a recent piece of work that "
-        "needed the main skill. Listen for what they did themselves, how they checked it and "
-        "what they would change now. A short practical task would settle more than a longer "
-        "conversation."
-    ),
-    spec.FUNCTIONAL_ALIGNMENT: (
-        "Insufficient evidence. Nothing recorded shows how the candidate would work inside this "
-        "function, so the fit is open and not a weakness. Knowing the work is different from "
-        "fitting the way a {title} role is run, where decisions are shared and other teams "
-        "depend on the result. At {level} level that difference shows early. In the next "
-        "conversation, ask who they worked with last, what was theirs to decide and how a "
-        "disagreement with another team ended. A person who worked beside them can confirm the "
-        "answer."
-    ),
-    spec.BUSINESS_MATCH: (
-        "Insufficient evidence. The assessment gathered nothing that shows how the candidate "
-        "reads a business like this one. Good practice in one company can be the wrong choice "
-        "in another, because customers, money and pace differ. For a {title} at {level} level, "
-        "that judgement is worth testing before an offer is made. Describe a real choice this "
-        "business faced and ask what they would have wanted to know before deciding. The "
-        "questions they ask back will say a great deal. Leave this part out of any comparison "
-        "with other candidates until that has happened."
-    ),
-    spec.PERFORMANCE_OUTCOMES: (
-        "Insufficient evidence. What results the candidate would deliver is not known from this "
-        "assessment, so the section is left without a grade. A {title} is judged on what the "
-        "work achieves, and a resume can only claim that. At {level} level, ask for a result "
-        "they are known for, how people knew it was real and what it cost to reach. Then ask "
-        "what happened to it after they moved on. Check the account with a person who saw the "
-        "work, and weigh it beside the parts of this analysis that do carry a grade."
-    ),
-}
-
-
-def not_assessed_remarks(key: str, *, title: str, level: str) -> str:
-    return _NOT_ASSESSED_REMARKS[key].format(title=title, level=level)
-
-
-OVERALL_NOT_ASSESSED = (
-    "Insufficient evidence. No answer in this assessment could be graded, so there is no "
-    "overall grade and none should be inferred from its absence. This says nothing about the "
-    "candidate's ability. It says that the hiring team does not yet have an observed basis for "
-    "a decision. Look at the transcript first, because it shows what was asked and what was "
-    "recorded. If the candidate was stopped by a technical problem, a fresh assessment is the "
-    "fair next step. Until there is evidence to weigh, the recommendation is to hold, and the "
-    "resume should not be used in place of an assessment."
+SCALE_NOTE = (
+    "Agreed before the first candidate. The same meaning is used for everyone in this job. "
+    "Beside each grade you will see the proof level: Shown, Only stated or Not shown."
 )
 
 
-# ── The proctoring section, frozen into the report ───────────────────────────
+def scale() -> dict[str, Any]:
+    return {"note": SCALE_NOTE, "rows": [{"grade": g, "meaning": m} for g, m in grades.MEANINGS]}
 
-NOT_CAPTURED = {
-    "status": "Not captured",
-    "summary": (
-        "This assessment was taken without a monitored session, so there is no camera, sound "
-        "or screen record of it. Nothing can be said about how it was taken."
-    ),
-    "checks": [],
-    "events": [],
-    "review_note": None,
-}
-REVIEW_NOTE = (
-    "Something the monitoring recorded needs a person to look at it. It changes no grade in "
-    "this analysis and does not decide anything about the candidate."
+
+# ── Conversation notes ───────────────────────────────────────────────────────
+
+NOTES_NOTE = (
+    "Facts only. They do not change any grade, and they are not proof of anything by themselves."
 )
-_BLIND = frozenset({"INTEGRITY_CHECK_WARNING", "MONITORING_INTERRUPTED"})
-_NOT_FULLY = "Could not be checked for the whole session"
+IDENTITY = "Identity: to be checked by the employer at the first meeting"
+_LEFT = frozenset({"FULLSCREEN_EXITED", "WINDOW_FOCUS_LOST"})
+_WHOLE = frozenset({"WHOLE_ANSWER_AT_ONCE"})
 
-#: (label, the events that answer it, what is said when one was recorded, what
-#: is said when none was).
-_CHECKS: tuple[tuple[str, frozenset[str], str, str], ...] = (
-    ("Camera permission",
-     frozenset({"CAMERA_PERMISSION_LOST", "CAMERA_STREAM_FAILED", "CAMERA_STREAM_INTERRUPTED"}),
-     "Lost for part of the session", "Kept for the whole session"),
-    ("Face presence",
-     frozenset({"FACE_ABSENT_BRIEF", "FACE_ABSENT_MODERATE", "FACE_ABSENT_EXTENDED",
-                "CAMERA_OBSTRUCTED"}),
-     "Not visible for part of the session", "No absence recorded"),
-    ("Multiple-face events", frozenset({"SECOND_PERSON_DETECTED"}),
-     "Another person was seen", "None recorded"),
-    ("Tab or window changes", frozenset({"FULLSCREEN_EXITED", "WINDOW_FOCUS_LOST"}),
-     "Recorded", "None recorded"),
-    ("Session interruptions",
-     frozenset({"MONITORING_INTERRUPTED", "DEVICE_RECOVERED", "MIC_PERMISSION_LOST",
-                "MIC_STREAM_FAILED", "CAMERA_PERMISSION_LOST", "CAMERA_STREAM_FAILED"}),
-     "Recorded", "None recorded"),
+
+def _times(count: int) -> str:
+    return "Once" if count == 1 else f"{count} times"
+
+
+def notes(
+    events: Sequence[tuple[str, int | None, Mapping[str, Any]]], modes: Sequence[str],
+    minutes: int | None, conduct: str | None = None, extra_time: str | None = None,
+) -> list[dict[str, str]]:
+    """The conversation's facts (section 5, "Fair checks, without a camera").
+    `events` are (type, duration in milliseconds, metadata). Pure."""
+    left = [ms for kind, ms, _ in events if kind in _LEFT]
+    pasted = [1 for kind, _, meta in events
+              if kind == "BLOCKED_ACTION_ATTEMPTED" and str(meta.get("action")) == "paste"]
+    voices = [1 for kind, _, _ in events if kind == "SECOND_VOICE_DETECTED"]
+    screens = [1 for kind, _, _ in events if kind == "MULTIPLE_DISPLAYS_DETECTED"]
+    whole = [1 for kind, _, _ in events if kind in _WHOLE]
+    seconds = sum(ms or 0 for ms in left) // 1000
+    rows = [
+        ("Answered by voice", str(sum(1 for m in modes if m == "Voice"))),
+        ("Answered by typing", str(sum(1 for m in modes if m == "Typed"))),
+        ("Time taken", f"{minutes} minutes" if minutes is not None else "Not recorded"),
+        *((("Extra time", extra_time),) if extra_time else ()),
+        ("Left the screen", f"{_times(len(left))}, {seconds} seconds" if left else "None"),
+        ("Paste attempts", _times(len(pasted)) if pasted else "None"),
+        ("Second screen", _times(len(screens)) if screens else "None noticed"),
+        ("A whole answer appeared at once", _times(len(whole)) if whole else "None noticed"),
+        ("Second voice", _times(len(voices)) if voices else "None noticed"),
+        *((("Conduct", conduct),) if conduct else ()),
+        ("Identity", "Employer to check"),
+    ]
+    return [{"label": label, "value": value} for label, value in rows]
+
+
+async def recorded_events(
+    session: AsyncSession, link_id: uuid.UUID
+) -> list[tuple[str, int | None, Mapping[str, Any]]]:
+    rows = await session.execute(
+        select(ProctoringEvent.event_type, ProctoringEvent.duration_ms, ProctoringEvent.metadata_json)
+        .join(ProctoringSession, ProctoringSession.id == ProctoringEvent.proctoring_session_id)
+        .where(ProctoringSession.job_candidate_link_id == link_id)
+    )
+    return [(kind, ms, meta or {}) for kind, ms, meta in rows]
+
+
+# ── Expects and offers ───────────────────────────────────────────────────────
+
+MEETS = "Meets the need"
+DISCUSS = "Please discuss"
+_MEETS = {facts.WITHIN_RANGE, facts.BELOW_RANGE, facts.WITHIN_WINDOW, facts.MATCHES}
+
+
+def expects_offers(compared: Mapping[str, Any], job_line: Mapping[str, Any]) -> list[dict[str, str]]:
+    """Both sides, with the difference, for what the records hold. A side
+    nobody stated is not compared."""
+    rows = []
+    for point, key, offered in (
+        ("Pay", "expected_pay", job_line.get("pay")),
+        ("Location and work mode", "work_mode_location", job_line.get("location")),
+        ("Joining", "notice", job_line.get("joining")),
+    ):
+        fact = compared.get(key) or {}
+        said = fact.get("value")
+        if not said or said == facts.NOT_ANSWERED or not offered:
+            continue
+        rows.append({
+            "point": point, "expects": str(said), "offers": str(offered),
+            "result": MEETS if fact.get("vs_requirement") in _MEETS else DISCUSS,
+        })
+    return rows
+
+
+# ── Questions and answers ────────────────────────────────────────────────────
+
+QA_NOTE = (
+    "Every question was prepared for this candidate. The answers are shown as given. Q and J "
+    "numbers in this report refer to these questions. The exact words of private answers are "
+    "not shown."
 )
-#: The checks a camera that could not see answers for nobody.
-_NEEDS_SIGHT = frozenset({"Face presence", "Multiple-face events"})
 
 
-def proctoring_words(
-    content: Mapping[str, Any], events: Sequence[proctoring_report.EventView], *, outcome: str
-) -> dict[str, Any]:
-    """The written proctoring report in the contract's shape. Pure."""
-    found = {
-        key: [line for line in lines if line not in phrasing.CLEAR_LINES]
-        for key, lines in content["findings"].items()
-    }
-    flagged = any(found.values()) or outcome in (
-        OUTCOME_TERMINATED_INTEGRITY, OUTCOME_TERMINATED_WARNINGS
-    )
-    seen = {event.event_type for event in events}
-    blind = bool(seen & (_BLIND | _CHECKS[0][1])) or any(event.camera_analysis_failing for event in events)
-    checks = []
-    for label, types, recorded, clear in _CHECKS:
-        if seen & types:
-            status = recorded
-        elif blind and label in _NEEDS_SIGHT:
-            status = _NOT_FULLY
-        else:
-            status = clear
-        checks.append({"label": label, "status": status})
-    checks.append(
-        {"label": "Integrity flag", "status": "Raised for review" if flagged else "None raised"}
-    )
-    checks.append(
-        {
-            "label": "Monitoring",
-            "status": "Incomplete for part of the session"
-            if content.get("monitoring_was_incomplete") else "Complete for the whole session",
-        }
-    )
-    return {
-        "status": "Flagged for review" if flagged else "No flags observed",
-        "summary": f"{content['outcome']} {content['summary']}".strip(),
-        "checks": checks,
-        "events": [
-            {
-                "at": entry["time"],
-                "label": entry["what_happened"],
-                "detail": f"{entry['how_long']}. {entry['what_the_system_did']}",
-            }
-            for entry in content["activity_log"]
-        ],
-        "review_note": REVIEW_NOTE if flagged else None,
-    }
+JOIN_STAY_KIND = "Join and Stay"
 
 
-async def proctoring(session: AsyncSession, link_id: uuid.UUID) -> dict[str, Any]:
-    """The proctoring report as it stands when the Analysis is written. The
-    gate (`vhint.gate`) has already seen that a monitored session has one."""
-    found = (
-        await session.execute(
-            select(ProctoringSession, ProctoringReport)
-            .join(ProctoringReport, ProctoringReport.proctoring_session_id == ProctoringSession.id)
-            .where(ProctoringSession.job_candidate_link_id == link_id)
-        )
-    ).first()
-    if found is None:
-        return dict(NOT_CAPTURED)
-    ps, report = found
-    events = await session.scalars(
-        select(ProctoringEvent).where(ProctoringEvent.proctoring_session_id == ps.id)
-    )
-    return proctoring_words(
-        report.report_content,
-        [proctoring_report.EventView.of(event) for event in events],
-        outcome=ps.outcome,
-    )
+def join_stay_answers(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The Join and Stay questions (`join_stay.employer_items`) as J1, J2 and
+    so on. A private answer is its topic only, never its words; the page and
+    the PDF print the sentence around it. A skipped one says it was skipped."""
+    return [
+        {"ref": f"J{item['number']}", "kind": JOIN_STAY_KIND, "mode": "Typed",
+         "question": str(item["question"]),
+         "answer": None if item.get("topic") else str(item["answer"]),
+         "private_topic": item.get("topic")}
+        for item in items
+    ]
 
 
-# ── Background verification ──────────────────────────────────────────────────
-
-#: A previous employer may answer after this row is written, the row cannot be
-#: changed, and not every reader may see the findings (`view_bgv_findings`). So
-#: they are not frozen here: the reader fills this section from live records.
-BACKGROUND = {"status": "Read from the live record when the report is opened.", "employers": []}
+def answers(asked: Sequence[Any]) -> list[dict[str, Any]]:
+    """The stored questions in ask order, each with its follow-up as its own
+    numbered line, as the report refers to them."""
+    out = []
+    for question in asked:
+        out.append({
+            "ref": question.ref, "kind": question.kind, "mode": question.mode,
+            "question": question.question, "answer": question.answer or evidence.NO_RESPONSE,
+            "private_topic": None,
+        })
+    return out
 
 
 # ── The transcript ───────────────────────────────────────────────────────────
@@ -417,8 +327,9 @@ NOT_REACHED = "The interview ended before this question was asked, so it counts 
 def interview_transcript(
     questions: Sequence[Any], answers: Mapping[str, Any], messages: Sequence[Any]
 ) -> dict[str, Any]:
-    """An AI interview (W-106): each main question the candidate was shown, its
-    one extra turn, the answers as the candidate gave them, and the word and
+    """An AI interview (W-106): each main question the candidate was shown,
+    every follow-up on it in order (`follow_ups`; the first also as the extra
+    turn), the answers as the candidate gave them, and the word and
     reason the grading stored on the answer row. A question of the plan the
     interview ended before is listed too: it is graded as unanswered. No
     numbers but the position."""
@@ -431,12 +342,13 @@ def interview_transcript(
         said = thread.get(str(question.id), [])
         replies = [message for message in said if message.speaker == "candidate"]
         asked = next((m.content for m in said if m.speaker != "candidate"), question.prompt)
-        extra_question = None
-        if len(replies) > 1:
-            before = said[: said.index(replies[1])]
-            extra_question = next(
-                (m.content for m in reversed(before) if m.speaker != "candidate"), None
-            )
+        follow_ups = []
+        for reply in replies[1:]:
+            before = said[: said.index(reply)]
+            prompt = next((m.content for m in reversed(before) if m.speaker != "candidate"), None)
+            if prompt is not None:
+                follow_ups.append({"question": prompt, "answer": reply.content.strip() or evidence.NO_RESPONSE})
+        extra_question = follow_ups[0]["question"] if follow_ups else None
         word, reason = interview.report_word(answers.get(str(question.id)))
         if not said:
             reason = NOT_REACHED
@@ -448,8 +360,8 @@ def interview_transcript(
             "result": None if first else evidence.NO_RESPONSE,
             "correct_answer": None, "explanation": None,
             "extra_question": extra_question,
-            "extra_answer": (replies[1].content.strip() or evidence.NO_RESPONSE)
-            if len(replies) > 1 else None,
+            "extra_answer": follow_ups[0]["answer"] if follow_ups else None,
+            "follow_ups": follow_ups,
             "grade_word": word, "reason": reason,
         })
     return {

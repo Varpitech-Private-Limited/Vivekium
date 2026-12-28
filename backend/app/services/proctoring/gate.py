@@ -3,18 +3,20 @@
     require_active(session, conversation)       may this conversation proceed?
     load_for_conversation(session, id)          the session row, or None
 
-PROCTORING IS MANDATORY. The interview's start and every answer call
-`require_active`, so an interview cannot be opened or advanced without a
-consented, still-running proctoring session. There is no flag that relaxes
-this and no role that bypasses it: a candidate who declines the consent screen
-does not take the assessment, which is what "no proctoring means no
-assessment" has to mean in code.
+A CONSENTED SESSION IS REQUIRED. The interview's start and every answer call
+`require_active`, so an interview cannot be opened or advanced without the
+candidate having read and agreed to the notice of what is noted.
 
-Deliberately tiny. It reads rows; it decides nothing about warnings or
-terminations, which is `ingestion.py`'s job. The API depends on THIS module so
-that the ingestion pipeline can change shape without the assessment API
-noticing. There is no device pause (W-106): a lost microphone only hides the
-mic button, so nothing here holds an answer back.
+A NOTE NEVER STOPS A CONVERSATION (owner, 2026-12-28). Nothing in this package
+ends a session because of what was noted: there is no warning limit, no
+monitoring termination and no heartbeat termination. A session is over only
+when the candidate finished (`completed`), stopped answering and did not
+return (`abandoned`, the reconciler), or ended in a technical failure. The
+two outcomes a behavioural note once produced (`terminated_integrity`,
+`terminated_warnings`) are no longer written; a session that ended that way
+before stays ended, because its credit was settled and its report written.
+
+Deliberately tiny. It reads rows and decides nothing else.
 """
 from __future__ import annotations
 
@@ -42,12 +44,11 @@ __all__ = [
 #: screen before ever calling `start`, so a candidate reads this only when a
 #: session row was lost or a stale tab is retried.
 CONSENT_REQUIRED_DETAIL = (
-    "This assessment is monitored and cannot begin until you have read and "
-    "agreed to the monitoring notice."
+    "This conversation cannot begin until you have read and agreed to the "
+    "notice of what is noted."
 )
 SESSION_ENDED_DETAIL = (
-    "This assessment has ended. Your answers up to that point were saved and "
-    "the hiring team has been informed why it ended."
+    "This conversation has ended. Your answers up to that point were saved."
 )
 
 

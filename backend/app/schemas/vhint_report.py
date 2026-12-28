@@ -15,7 +15,7 @@ from app.schemas.matching import ActivityOut
 
 Match = Literal["Highly Matching", "Matching", "Partly Matching", "Not Matching", "Not assessed"]
 Confidence = Literal["Strong evidence", "Moderate evidence", "Limited evidence"]
-Likelihood = Literal["Very High", "High", "Medium", "Low", "Not assessed"]
+Likelihood = Literal["Very High", "High", "Medium", "Low", "Not enough information"]
 ParameterKey = Literal[
     "job_requirements", "functional_alignment", "business_match", "performance_outcomes"
 ]
@@ -150,19 +150,27 @@ class Parameter(_Strict):
     probes: list[str]
 
 
-class Signal(_Strict):
+class Check(_Strict):
+    """One of the seven checks of Likely to join or Likely to stay."""
+
+    key: str
     label: str
-    reading: str
+    grade: Likelihood
+    reason: str
 
 
-class Prediction(_Strict):
-    grade: Match
-    likelihood: Likelihood
-    statement: str
-    rationale: str
-    signals: list[Signal]
-    unknowns: list[str]
-    probes: list[str]
+class Likely(_Strict):
+    """Likely to join, or Likely to stay for the employer's years (section 6)."""
+
+    title: str
+    grade: Likelihood
+    #: At least 75 words.
+    remark: str
+    checks: list[Check]
+    #: The survey line; it never affects the grade.
+    survey: str
+    #: Three to five questions for the interview team.
+    questions: list[str]
     limits: str
 
 
@@ -227,6 +235,9 @@ class TranscriptItem(_Strict):
     #: and the short reason for it.
     grade_word: Match | None = None
     reason: str | None = None
+    #: How the report names the question when it is not "Q" and the number:
+    #: "J1" for a Join and Stay question. Absent from reports written before.
+    reference: str | None = None
 
 
 class TranscriptSection(_Strict):
@@ -250,8 +261,8 @@ class VHintReport(_Strict):
     overall: Overall
     #: Exactly four, in `ParameterKey` order.
     parameters: list[Parameter]
-    joining: Prediction
-    stay: Prediction
+    joining: Likely
+    stay: Likely
     proctoring: Proctoring
     background: Background
     transcript: Transcript
@@ -279,7 +290,7 @@ class VHintReportOut(VHintReport, DecisionOut):
 class ReportStateOut(_Strict):
     """Where an application's report stands, in words."""
 
-    state: Literal["ready", "being_written", "waiting", "failed"]
+    state: Literal["ready", "being_written", "waiting", "failed", "waiting_for_credits"]
     message: str
     #: What has to happen first, one plain sentence each. Empty unless waiting.
     waiting_for: list[str]

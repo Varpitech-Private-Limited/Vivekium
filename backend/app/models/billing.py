@@ -33,15 +33,17 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, CreatedAtMixin, UUIDPKMixin
 
-# ── Credit arithmetic (spec §3.1) ────────────────────────────────────────────
-# Consumption is fractional: 1, 1/3, 1/15 and 1/20 of a credit. Floats would
-# compound rounding error over thousands of transactions and eventually make a
-# customer's balance indefensible in a dispute, so every quantity in this module
-# is an INTEGER number of sub-units. LCM(1, 3, 15, 20) = 60, so one credit is
-# 60 sub-units and all four rates divide it exactly.
+# ── Credit arithmetic ────────────────────────────────────────────────────────
+# Every quantity is an INTEGER number of sub-units so no balance ever carries a
+# float. One credit is 60 sub-units (a ledger convention from the first credit
+# model, kept so historical rows read unchanged). One report used to be one
+# credit, so converting report balances to credits is the identity (owner,
+# final build document 2026-12-27, section 11).
 SUBUNITS_PER_CREDIT = 60
 
 EVENT_GRANT = "grant"
+#: Historical: a completed assessment charged before the charge moved to the
+#: ready report. No new row is written with it.
 EVENT_COMPLETED = "completed_assessment"
 EVENT_INCOMPLETE = "incomplete_assessment"
 EVENT_NO_SHOW = "no_show"
@@ -49,12 +51,13 @@ EVENT_OLD_PROFILE_REVIEW = "old_profile_review"
 EVENT_ADJUSTMENT = "adjustment"
 #: A credit lot reaching its expiry with sub-units still on it. Written by
 #: `credit_lots.expire_due`, one row per lot, so the balance stays the plain
-#: SUM of the ledger and a customer reading a statement can see WHY it fell.
-#: Deliberately NOT a consumption event: `consumption_subunits` must never
-#: return a rate for it, and `summarize` reports it on its own line rather
-#: than folding it into "used", which would bill the customer in the UI for
-#: work nobody performed.
+#: SUM of the ledger. Reported on its own line, never as "used".
 EVENT_EXPIRY = "expiry"
+#: A V-HINT report became ready and visible to the company: the one moment
+#: credits are used (final build document, section 11).
+EVENT_REPORT_READY = "report_ready"
+#: A credit returned for a report that failed or never became ready.
+EVENT_REPORT_REFUND = "report_refund"
 
 LEDGER_EVENT_TYPES: tuple[str, ...] = (
     EVENT_GRANT,
@@ -64,37 +67,40 @@ LEDGER_EVENT_TYPES: tuple[str, ...] = (
     EVENT_OLD_PROFILE_REVIEW,
     EVENT_ADJUSTMENT,
     EVENT_EXPIRY,
+    EVENT_REPORT_READY,
+    EVENT_REPORT_REFUND,
 )
 
-#: Sub-units consumed per billable event for a NON-STEM job. Positive numbers;
-#: the ledger stores the negated value as `subunits_delta`.
-CONSUMPTION_SUBUNITS: dict[str, int] = {
-    EVENT_COMPLETED: SUBUNITS_PER_CREDIT,
-}
+#: The events that pay for one application's report, and its refund. Their
+#: sum per application is what that application has paid so far.
+REPORT_PAYMENT_EVENTS: tuple[str, ...] = (
+    EVENT_COMPLETED,
+    EVENT_REPORT_READY,
+    EVENT_REPORT_REFUND,
+)
 
 ROLE_STEM = "STEM"
 ROLE_NON_STEM = "NON_STEM"
 
-#: Role classification remains in the audit trail, but it does not change the
-#: allowance: one completed assessment is one credit for every job.
-STEM_CONSUMPTION_SUBUNITS: dict[str, int] = CONSUMPTION_SUBUNITS
+#: Credits for one V-HINT report at each job level (final build document,
+#: section 2). The level and its credits are fixed on the job at publish.
+JOB_LEVEL_CREDITS: dict[str, int] = {
+    "Entry Level": 1,
+    "Junior": 1,
+    "Managerial": 2,
+    "Leadership": 4,
+    "CXO": 4,
+}
 
 
-def consumption_subunits(event_type: str, role_classification: str | None) -> int | None:
-    """Sub-unit cost of one billable event at the job's classified rate.
+def credits_for_level(level: str) -> int:
+    """Credits one V-HINT report uses at this job level. An unknown level
+    raises: a typo must never price a report."""
+    try:
+        return JOB_LEVEL_CREDITS[level]
+    except KeyError:
+        raise ValueError(f"unknown job level: {level!r}") from None
 
-    Part 5 Rule 9: the classification comes from the Job record and NOWHERE
-    else, and a NULL/unknown value bills at the non-STEM rate (the
-    commercially safe direction) rather than failing the deduction.
-    Returns None for a non-billable event type, mirroring the dict lookup the
-    callers previously did.
-    """
-    table = (
-        STEM_CONSUMPTION_SUBUNITS
-        if role_classification == ROLE_STEM
-        else CONSUMPTION_SUBUNITS
-    )
-    return table.get(event_type)
 
 class BillingTransaction(Base, UUIDPKMixin, CreatedAtMixin):
     """One Razorpay money event. `razorpay_payment_id` is UNIQUE so a webhook
@@ -217,7 +223,7 @@ LEGACY_STARTER_TOPUP_SLUG = "starter_pack_75"
 
 
 class BillingPlan(Base):
-    """One C-11 plan: a fixed number of reports for a price excluding GST.
+    """One C-11 plan: a fixed number of credits for a price excluding GST.
 
     The single price source (V-48). Seeded by migration
     `0140_credits_billing_plans`; the application only reads it. The id is
@@ -228,8 +234,8 @@ class BillingPlan(Base):
 
     id: Mapped[str] = mapped_column(String(20), primary_key=True)
     name: Mapped[str] = mapped_column(String(40), nullable=False)
-    #: Reports, each one V-HINT Analysis with its BGV section (one credit, V-39).
-    reports: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: Credits the plan grants (migration 0173; `reports` is the old column, dropped later).
+    credits: Mapped[int] = mapped_column(Integer, nullable=False)
     price_inr: Mapped[int] = mapped_column(Integer, nullable=False)
     #: A one-time plan (the Trial, shown as First Time Purchase) can be bought
     #: once per company, ever.
@@ -237,10 +243,10 @@ class BillingPlan(Base):
     popular: Mapped[bool] = mapped_column(Boolean, nullable=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False, unique=True)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    #: Days the reports stay spendable, for a plan that overrides the
-    #: three-month roll-over. Only the Trial has one (30); NULL means the
-    #: calendar-month rule (`CREDIT_VALIDITY_MONTHS`).
-    validity_days: Mapped[int | None] = mapped_column(Integer)
+    #: Calendar months the credits stay spendable, for a plan that overrides
+    #: the three-month carry forward. Only the Trial has one (1, migration
+    #: 0173); NULL means `CREDIT_VALIDITY_MONTHS`.
+    validity_months: Mapped[int | None] = mapped_column(Integer)
 
     @property
     def gst_inr(self) -> int:
@@ -324,6 +330,75 @@ class CreditPurchase(Base, UUIDPKMixin, CreatedAtMixin):
     #: The Trial's term in days, as sold. When set it is the term and months is
     #: NULL; see `credit_packs.validity_phrase`.
     credit_validity_days: Mapped[int | None] = mapped_column(Integer)
+    #: When each Trial reminder went out (7 days and 1 day before the end,
+    #: migration 0173). NULL until sent; the sweep sends each once.
+    trial_reminder_7_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: The buyer's GSTIN as this invoice prints it, written at settlement
+    #: (migration 0173). A Trial elsewhere with the same GSTIN is reviewed,
+    #: never refused.
+    buyer_gstin: Mapped[str | None] = mapped_column(String(20))
+    #: A paid Trial's identity keys, written at settlement: the verified
+    #: registration email domain (free mail hosts excluded) and the
+    #: normalised company name. A Trial under another account with either is
+    #: refused (`credit_packs.trial_used_elsewhere`).
+    trial_domain_key: Mapped[str | None] = mapped_column(String(255))
+    trial_name_key: Mapped[str | None] = mapped_column(String(255))
+    trial_reminder_1_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ReportCreditReservation(Base, UUIDPKMixin, CreatedAtMixin):
+    """The credits one report being prepared holds (migration 0173). Reserved
+    at the grading gate under a per-company lock, settled by the charge when
+    the report is written, released when it fails. Active while neither end
+    is set; the available balance is the ledger less the active ones."""
+
+    __tablename__ = "report_credit_reservations"
+    __table_args__ = (
+        UniqueConstraint("job_candidate_link_id", name="uq_report_credit_reservations_link"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    job_candidate_link_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("job_candidate_links.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False
+    )
+    credits: Mapped[int] = mapped_column(Integer, nullable=False)
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ReportCreditWait(Base, UUIDPKMixin, CreatedAtMixin):
+    """A finished assessment whose V-HINT report waits for credits (migration
+    0173). One row per application: `created_at` is when it started waiting,
+    `released_at` when credits allowed its report to be prepared. The
+    candidate is never stopped; only the report waits."""
+
+    __tablename__ = "report_credit_waits"
+    __table_args__ = (
+        UniqueConstraint("job_candidate_link_id", name="uq_report_credit_waits_link"),
+        Index("ix_report_credit_waits_tenant_open", "tenant_id", "released_at"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    job_candidate_link_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("job_candidate_links.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False
+    )
+    job_level: Mapped[str | None] = mapped_column(String(16))
+    credits_needed: Mapped[int] = mapped_column(Integer, nullable=False)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 # ── Credit lots: FIFO draw-down with expiry (change request 25) ──────────────

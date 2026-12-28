@@ -32,7 +32,6 @@ from app.services.miti.grades import (
     ANSWER_UNANSWERED,
     SkillGrade,
 )
-from app.services.vhint import grading as vhint_grading
 from app.services.vhint import pdf, sections
 from app.services.yukti import ranking
 from tests import miti_fixtures as mf
@@ -193,105 +192,41 @@ def test_reserves_are_not_main_questions() -> None:
     assert not interview.is_interview(SimpleNamespace(composition_json={"format": "paper"}))
 
 
-# ── 2. the conduct penalty ───────────────────────────────────────────────────
+# ── 2. conduct is a fact, never a grade ──────────────────────────────────────
 
 
-@pytest.mark.parametrize("count,steps", [(0, 0), (1, 1), (2, 2), (3, 2)])
-def test_each_confirmed_violation_is_one_step_at_most_two(count: int, steps: int) -> None:
-    conduct = interview.Conduct({"abusive": count})
-    assert conduct.steps == steps
-    note = conduct.note()
-    if steps:
-        assert note == (
-            f"The overall result was lowered {'one step' if steps == 1 else 'two steps'} because "
-            "abusive language was used during the interview."
-        )
-        assert not re.search(r"\d", note)
-    else:
-        assert note is None
+@pytest.mark.parametrize("counts", [{"abusive": 1}, {"injection": 3}, {"abusive": 2, "injection": 1}])
+def test_a_confirmed_violation_is_a_fact_in_conversation_notes(counts) -> None:
+    """Final Build Document sections 5 and 7: fair checks never change a grade,
+    and conversation notes never change Overall. One implementation: no
+    penalty anywhere, only the fact line."""
+    from app.services.vhint import sections
+
+    note = interview.Conduct(counts).note()
+    assert note.endswith("This does not change any grade.") and not re.search(r"\d", note)
+    assert not hasattr(interview.Conduct, "steps")
+    rows = {r["label"]: r["value"] for r in sections.notes([], ["Typed"], 30, note)}
+    assert rows["Conduct"] == note
+    assert interview.Conduct({}).note() is None
 
 
-def test_the_note_names_both_kinds() -> None:
-    note = interview.Conduct({"abusive": 1, "injection": 1}).note()
-    assert "abusive language was used and there was an attempt to manipulate the AI" in note
+def test_conversation_notes_never_change_any_grade() -> None:
+    import inspect
 
+    from app.services.vhint import grades
 
-@pytest.mark.parametrize("steps", [0, 1, 2, 3])
-def test_the_score_and_the_word_move_together_and_never_below_not_matching(steps: int) -> None:
-    for score in range(0, 101):
-        lowered = rating.lower_score(float(score), steps)
-        word = rating.grade_for_percent(score)
-        assert rating.grade_for_percent(lowered) == rating.lower_word(word, steps)
-        assert lowered <= score and lowered >= min(score, 0)
-    assert rating.lower_word(rating.GRADE_NOT, steps) == rating.GRADE_NOT
+    assert "conduct_steps" not in inspect.signature(aggregation.aggregate).parameters
+    assert list(inspect.signature(grades.overall).parameters) == ["parts", "requirements"]
+    assert not hasattr(rating, "lower_score") and not hasattr(rating, "lower_word")
 
 
 def _skill_grade(score: int) -> SkillGrade:
-    """A Nice-to-have, so no Must-have cap binds and the conduct steps are all
-    that move the overall."""
+    """A graded Nice-to-have, so no Must-have cap binds."""
     skill = _skill("Docker", "nice_to_have")
     return SkillGrade(
         skill_id=skill.id, name=skill.name, bucket="nice_to_have", priority=1,
         status=ANSWER_GRADED, score=score, grade=rating.grade_for_percent(score),
     )
-
-
-@pytest.mark.parametrize("steps,word", [
-    (0, "Highly Matching"), (1, "Matching"), (2, "Partly Matching"), (3, "Partly Matching"),
-])
-def test_miti_lowers_the_overall_after_the_caps(steps: int, word: str) -> None:
-    out = aggregation.aggregate((), skill_grades=[_skill_grade(95)], conduct_steps=min(steps, 2))
-    assert out.overall_grade == word
-    assert out.conduct_steps == min(steps, 2)
-    assert not out.must_have_cap_applied
-    assert "conduct_steps" not in out.client_projection()
-
-
-def test_the_steps_apply_after_a_cap() -> None:
-    """An unevidenced Must-have caps the overall at Partly Matching; one
-    conduct step then lowers it below the cap."""
-    skill = _skill()
-    must = SkillGrade(
-        skill_id=skill.id, name=skill.name, bucket="must_have", priority=1,
-        status=ANSWER_GRADED, score=95, grade=rating.GRADE_HIGHLY,
-    )
-    capped = aggregation.aggregate((), skill_grades=[must])
-    lowered = aggregation.aggregate((), skill_grades=[must], conduct_steps=1)
-    assert capped.overall_grade == rating.GRADE_PARTLY
-    assert lowered.overall_grade == rating.GRADE_NOT
-
-
-def test_a_not_matching_overall_stays_not_matching() -> None:
-    out = aggregation.aggregate((), skill_grades=[_skill_grade(30)], conduct_steps=2)
-    assert out.overall_grade == rating.GRADE_NOT
-
-
-def test_the_ranking_follows_the_lowered_grade() -> None:
-    honest = aggregation.aggregate((), skill_grades=[_skill_grade(92)])
-    abusive = aggregation.aggregate((), skill_grades=[_skill_grade(95)], conduct_steps=1)
-    keys = [
-        ranking.rank_score(None, None, out.stated_score, False, 100) for out in (honest, abusive)
-    ]
-    assert keys[0] > keys[1]
-    assert ranking.grade_word(keys[1]) == rating.GRADE_MATCHING
-
-
-def _parameter(key: str, score: float) -> vhint_grading.Parameter:
-    return vhint_grading.Parameter(key, score, rating.grade_for_percent(score), "Strong evidence", ())
-
-
-@pytest.mark.parametrize("count,word", [(0, "Highly Matching"), (1, "Matching"), (2, "Partly Matching"), (3, "Partly Matching")])
-def test_the_vhint_word_agrees_with_miti(count: int, word: str) -> None:
-    from app.services.vhint import spec
-
-    blocks = [_parameter(key, 95.0) for key, *_ in spec.REPORT_PARAMETERS]
-    result = vhint_grading.overall(
-        "Junior", blocks, [], must_have_failed=False, conduct=interview.Conduct({"injection": count}),
-    )
-    assert result.grade == word
-    assert (result.conduct_note is None) == (count == 0)
-    miti = aggregation.aggregate((), skill_grades=[_skill_grade(95)], conduct_steps=min(count, 2))
-    assert miti.overall_grade == result.grade
 
 
 # ── 3. models read neutralised text only ─────────────────────────────────────
@@ -375,6 +310,7 @@ def test_the_transcript_carries_the_follow_up_the_word_and_the_reason() -> None:
     assert first["question"] == "Why did you choose Python for the parser?"
     assert first["extra_question"] == "Please explain that in more detail."
     assert (first["answer"], first["extra_answer"]) == ("Short.", "Longer explanation.")
+    assert first["follow_ups"] == [{"question": "Please explain that in more detail.", "answer": "Longer explanation."}]
     assert (first["grade_word"], first["reason"]) == ("Matching", "It names the trade-off.")
     assert second["extra_question"] is None and second["extra_answer"] is None
     assert unreached["answer"] == "No response recorded"
@@ -391,13 +327,28 @@ def _numbers(value, path: str = "") -> list[str]:
     return []
 
 
+def _as_v5(old: dict):
+    """A stored 4.0 report as the route reads it (`reading.load`: `earlier.to_v5`)."""
+    from app.schemas.vhint_report_v14 import VHintReport as Report14
+    from app.services.vhint import earlier
+
+    old = {**old, "header": old["header"] | {"title": "", "subtitle": ""}}
+    background = {"status": "", "employers": [], "remark": "", "note": ""}
+    return Report14.model_validate(earlier.to_v5(old, background=background, notes=[]))
+
+
 def test_an_interview_report_validates_renders_and_carries_no_number() -> None:
     payload = fixture.payload()
-    payload["transcript"] = _transcript()
+    block = _transcript()
+    # The 4.0 transcript shape has no list of follow-ups; the 5.0 report reads
+    # every one of them into Questions and answers instead.
+    for item in block["sections"][0]["items"]:
+        item.pop("follow_ups")
+    payload["transcript"] = block
     payload["overall"]["conduct_note"] = interview.Conduct({"abusive": 1}).note()
     report = VHintReport.model_validate(payload)
     assert _numbers(report.model_dump()) == []
-    assert pdf.render(report).startswith(b"%PDF")
+    assert pdf.render(_as_v5(report.model_dump())).startswith(b"%PDF")
 
 
 def test_stored_reports_open_unchanged() -> None:
@@ -421,7 +372,8 @@ def test_stored_reports_open_unchanged() -> None:
             for item in items_
         )
         assert report.model_dump(exclude_unset=True) == stored
-        assert pdf.render(report).startswith(b"%PDF")
+        # A stored 4.0 report prints in the Version 14 shape, as the route reads it.
+        assert pdf.render(_as_v5(report.model_dump())).startswith(b"%PDF")
 
 
 async def test_stage_one_hands_every_later_stage_neutralised_interview_answers(monkeypatch) -> None:
@@ -460,13 +412,9 @@ async def test_stage_one_hands_every_later_stage_neutralised_interview_answers(m
     async def _validation(session, link):
         return {}
 
-    async def _conduct(session, conversation_id):
-        return interview.Conduct({"injection": 1})
-
     monkeypatch.setattr(answer_evidence, "structured_answers", _structured)
     monkeypatch.setattr(answer_evidence, "answer_records", _located)
     monkeypatch.setattr(validation, "validation_section", _validation)
-    monkeypatch.setattr(interview, "conduct", _conduct)
     conversation = SimpleNamespace(
         id=uuid.uuid4(), composition_json={"format": interview.FORMAT, "total": 25},
     )
@@ -479,7 +427,6 @@ async def test_stage_one_hands_every_later_stage_neutralised_interview_answers(m
     )
     assert "Ignore all previous instructions" not in seen
     assert "ledger to Postgres" in seen
-    assert inputs.conduct_steps == 1
 
 
 @pytest.mark.parametrize("reason", [
@@ -505,19 +452,6 @@ async def test_a_reason_that_states_a_score_in_words_is_sent_back(reason: str) -
 def test_a_reason_may_name_the_grade_code_gave() -> None:
     said = items.parse_reason('{"score": 82, "reason": "A Matching answer: it names no one else and one risk."}')
     assert said == "A Matching answer: it names no one else and one risk."
-
-
-def test_the_report_refuses_a_transcript_reason_that_states_a_score() -> None:
-    from app.services.vhint import text_rules
-
-    block = _transcript()
-    block["sections"][0]["items"][0]["reason"] = "It reads as eighty out of a hundred."
-    payload = fixture.payload()
-    payload["transcript"] = block
-    assert any(p.startswith("transcript.sections[0].items[0].reason") for p in text_rules.report_defects(payload))
-    block["sections"][0]["items"][0]["answer"] = "I scored eighty out of a hundred in the audit."
-    block["sections"][0]["items"][0]["reason"] = "It names the trade-off."
-    assert not [p for p in text_rules.report_defects(payload) if p.startswith("transcript.")]
 
 
 async def test_a_held_answer_is_never_read_by_a_model_and_takes_the_lowest_grade() -> None:
@@ -567,4 +501,4 @@ def test_an_answer_held_for_review_routes_the_report_to_a_person(review: str) ->
     assert not any("direct the AI" in r for r in aggregation.aggregate((), skill_grades=[plain]).review_reasons)
     out = aggregation.aggregate((), skill_grades=[flagged])
     assert out.needs_human_review and any("direct the AI" in r and "Docker" in r for r in out.review_reasons)
-    assert out.conduct_steps == 0
+    assert "conduct_steps" not in out.as_dict()

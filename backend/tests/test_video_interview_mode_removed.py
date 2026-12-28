@@ -169,8 +169,8 @@ def test_the_old_rows_still_have_their_vocabulary() -> None:
         RECORDING_KINDS,
         RECORDING_VIDEO_INTERVIEW,
     )
-    from app.services import assessment_video_access
+    from app.services import assessment_report_status
 
     assert MODE_VIDEO_INTERVIEW in ASSESSMENT_MODES
     assert RECORDING_VIDEO_INTERVIEW in RECORDING_KINDS
-    assert assessment_video_access.mode_label(MODE_VIDEO_INTERVIEW) == "Video interview"
+    assert assessment_report_status.mode_label(MODE_VIDEO_INTERVIEW) == "Video interview"

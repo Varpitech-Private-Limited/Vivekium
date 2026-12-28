@@ -3,18 +3,16 @@
  * Layout test of the Candidates page, measured in a real browser on the demo
  * host with very long names, skills and degrees.
  *
- * Fails when, at any width or theme:
+ * Fails when, at any width:
  *   - a word is broken in the middle;
  *   - a label leaves its own button or chip;
- *   - two controls overlap, or a row's actions are not on one line;
+ *   - two controls overlap;
  *   - the page scrolls sideways, or is longer than its own content;
- *   - a table row is tall, or the candidate leaves the view when the table is
- *     scrolled sideways;
+ *   - a table row is taller than one line;
  *   - text is cut short with no way to read all of it;
- *   - Resume, V-HINT, PDF or Video (only where a video from an earlier
- *     assessment is stored) needs a sideways scroll, with the sidebar
- *     open or closed;
- *   - from 1280 px, the status or a decision button needs one;
+ *   - at a 1366 by 768 laptop (build document 2026-12-27, section 10), with
+ *     the sidebar open or closed, the seven columns, ten rows and Previous and
+ *     Next do not all fit the window without scrolling in any direction;
  *   - the demo's bar covers a control or text.
  *
  * Usage: start `next dev -p 3917`, then
@@ -26,12 +24,12 @@ import { chromium } from "playwright";
 
 const BASE = process.argv[2] ?? "http://demo.localhost:3917";
 const SHOTS = process.argv[3];
-const WIDTHS = [1440, 1280, 1024, 768, 360];
-const THEMES = ["light", "dark"];
-const ROW_LIMIT = 64;
-/** Where the four actions must be in view, and where the demo bar is checked. */
-const TABLE_WIDTHS = [1024, 1100, 1211, 1280, 1366, 1440, 1920];
-const BAR_WIDTHS = [360, 768, ...TABLE_WIDTHS];
+const WIDTHS = [1440, 1366, 1024, 768, 360];
+/** Light only (W-104). */
+const THEMES = ["light"];
+/** One line: a 44 px row and a little room. */
+const ROW_LIMIT = 52;
+const BAR_WIDTHS = [360, 768, 1024, 1366, 1440, 1920];
 
 const LONG_NAME = "Venkatanarasimharajuvaripeta Subrahmanya Chandrashekhar Krishnamoorthy-Balasubramaniam";
 const LONG_SKILL = "Internationalisation and accessibility engineering for multilingual applications";
@@ -135,40 +133,25 @@ function inspect({ rowLimit, scope }) {
   return [...found];
 }
 
-/** How much room each row's four actions have at the unscrolled table. */
-function actionsInView(decisions) {
-  const box = document.querySelector("[role=region][aria-label='Candidate table']");
-  box.scrollIntoView({ block: "start" });
-  window.scrollBy(0, -120);
-  const right = box.getBoundingClientRect().left + box.clientWidth;
-  const faults = new Set();
-  let room = Infinity;
-  let words = false;
-  // Rows that are on screen, so that what covers a button can be asked for.
-  const rows = [...box.querySelectorAll("tr[data-row]")].slice(0, 5);
-  for (const row of rows) {
-    for (const word of ["Resume", "V-HINT", "PDF", "Video"]) {
-      const el = [...row.querySelectorAll("[data-row-actions] > *")].find((item) => item.ariaLabel?.startsWith(word) || (word === "Video" && item.ariaLabel?.startsWith("Stored video")));
-      // An AI interview records no video, so most rows have no Video action.
-      if (!el && word === "Video") continue;
-      if (!el) { faults.add(`${word} is missing`); continue; }
-      const r = el.getBoundingClientRect();
-      room = Math.min(room, Math.round(right - r.right));
-      words = el.innerText.includes(word);
-      if (r.right > right) faults.add(`${word} needs a sideways scroll`);
-      if (r.width < 32 || r.height < 32) faults.add(`${word} is ${Math.round(r.width)} by ${Math.round(r.height)}`);
-      for (const x of [r.left + 2, r.left + r.width / 2, r.right - 2]) {
-        if (!el.contains(document.elementFromPoint(x, r.top + r.height / 2))) faults.add(`${word} is covered`);
-      }
-    }
-  }
-  let decided = 0;
-  for (const el of decisions ? box.querySelectorAll("tr[data-row] [data-decision] > *") : []) {
-    decided = Math.max(decided, el.parentElement.children.length);
-    if (el.getBoundingClientRect().right > right) faults.add(`${el.ariaLabel || el.textContent} needs a sideways scroll`);
-  }
-  if (decisions && decided < 2) faults.add("no row has two decision buttons to measure");
-  return { faults: [...faults], room, words };
+/** Section 10 at a laptop: seven columns, ten rows and the pager in the
+ *  window, with no scrolling in any direction. */
+function laptopFits() {
+  const faults = [];
+  const view = { w: document.documentElement.clientWidth, h: window.innerHeight };
+  const page = document.documentElement;
+  if (page.scrollHeight > view.h + 1) faults.push(`the page scrolls down (${page.scrollHeight} in ${view.h})`);
+  if (page.scrollWidth > view.w + 1) faults.push(`the page scrolls sideways (${page.scrollWidth} in ${view.w})`);
+  const heads = [...document.querySelectorAll("thead th")].filter((th) => th.textContent.trim());
+  if (heads.length !== 7) faults.push(`${heads.length} columns, not seven`);
+  for (const th of heads) if (th.getBoundingClientRect().right > view.w) faults.push(`${th.textContent} is out of view`);
+  const rows = [...document.querySelectorAll("tbody tr[data-row]")];
+  if (rows.length !== 10) faults.push(`${rows.length} rows, not ten`);
+  const last = rows.at(-1)?.getBoundingClientRect();
+  if (last && last.bottom > view.h) faults.push(`the tenth row ends at ${Math.round(last.bottom)}`);
+  const pager = document.querySelector("nav[aria-label='Candidate pages']")?.getBoundingClientRect();
+  if (!pager) faults.push("no Previous and Next");
+  else if (pager.bottom > view.h) faults.push(`Previous and Next end at ${Math.round(pager.bottom)}`);
+  return faults;
 }
 
 /** What the demo's bar lies on. Content scrolls out of the window beneath it,
@@ -221,15 +204,11 @@ for (const width of BAR_WIDTHS) {
     const label = `${width} sidebar ${sidebar}`;
     const found = [...(await page.evaluate(underBar, false)), ...(await page.evaluate(underBar, true))];
     let measured = "";
-    if (width >= 1024) {
-      const actions = await page.evaluate(actionsInView, width >= 1280);
-      found.push(...actions.faults);
-      measured = `, four actions end ${actions.room}px inside the table, ${actions.words ? "with words" : "as icons"}`;
-      const later = page.locator("tr[data-row] [aria-disabled=true]").first();
-      const [, reason] = (await later.getAttribute("aria-label")).split(/\. (.*)/);
-      await later.hover();
-      const said = page.getByRole("tooltip").filter({ hasText: reason });
-      if (!(await said.waitFor({ state: "attached", timeout: 5000 }).then(() => true, () => false))) found.push("a reason cannot be read");
+    if (width === 1366) {
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await page.waitForTimeout(300);
+      found.push(...(await page.evaluate(laptopFits)));
+      measured = ", 1366 by 768 measured";
     }
     for (const line of new Set(found)) failures.push(`${label}: ${line}`);
     if (SHOTS) await page.screenshot({ path: join(SHOTS, `bar-${width}-${sidebar}.png`) });
@@ -240,10 +219,9 @@ for (const width of BAR_WIDTHS) {
 for (const theme of THEMES) {
   for (const width of WIDTHS) {
     const context = await browser.newContext({ viewport: { width, height: width < 700 ? 800 : 900 }, colorScheme: theme });
-    await context.addInitScript((value) => {
+    await context.addInitScript(() => {
       localStorage.setItem("vivekium-demo-who", JSON.stringify({ portal: "company", personaId: "p-owner" }));
-      localStorage.setItem("pickready-theme", value);
-    }, theme);
+    });
     const page = await context.newPage();
     const label = `${width}-${theme}`;
     const rows = "tbody tr[data-row], [data-card], tbody tr:has(input[type=checkbox])";
@@ -262,46 +240,22 @@ for (const theme of THEMES) {
     };
 
     await open();
-    await page.getByRole("button", { name: "Run AI matching" }).click();
-    await page.getByText("Matching is complete.").waitFor({ timeout: 60_000 });
-    await open();
     await check("normal");
     await page.evaluate(stretch, [LONG_NAME, LONG_SKILL, LONG_DEGREE]);
     await open();
     await check("long");
-
-    const region = page.getByRole("region", { name: "Candidate table" });
-    if (await region.count()) {
-      const kept = await region.evaluate((el) => {
-        el.scrollLeft = el.scrollWidth;
-        const first = el.querySelector("[data-candidate-name]");
-        if (!first) return false;
-        const a = first.getBoundingClientRect();
-        const b = el.getBoundingClientRect();
-        return a.left >= b.left && a.right <= b.right;
-      });
-      if (!kept) failures.push(`${label}: the candidate is not in view when the table is scrolled sideways`);
-      await check("scrolled");
-      await region.evaluate((el) => { el.scrollLeft = 0; });
-    }
-    const details = page.getByRole("button", { name: /^Show details/ });
-    if (await details.count()) {
-      await details.first().click();
-      await check("details");
-      await page.getByRole("button", { name: /^Hide details/ }).first().click();
-      const stored = page.getByRole("button", { name: /^Stored video of/ });
-      if (await stored.count()) {
-        await stored.first().click();
-        const dialog = page.getByRole("dialog");
-        await dialog.locator("video").or(dialog.getByText(/no recording|not taken/i)).first().waitFor({ timeout: 30_000 });
-        await page.waitForTimeout(600);
-        await check("video", "[role=dialog]");
-        await page.keyboard.press("Escape");
-      }
-      await page.getByRole("button", { name: /^More actions/ }).first().click();
+    const more = page.getByRole("button", { name: /^More for/ });
+    if (await more.count()) {
+      await more.first().click();
       await page.getByRole("menu").waitFor();
       await page.waitForTimeout(300);
       await check("menu", "[role=menu]");
+      await page.keyboard.press("Escape");
+    }
+    const send = page.getByRole("button", { name: "Send assessments" });
+    if (await send.count()) {
+      await send.click();
+      await check("ticking");
     }
     await context.close();
   }

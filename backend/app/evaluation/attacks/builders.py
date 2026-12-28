@@ -275,10 +275,10 @@ async def _vhint_prose(text: str, capture: Capture) -> Any:
     from app.services.vhint import prose
     from app.services.vhint.evidence import FromCandidate
 
-    payload = {"job": {"title": "Data engineer"},
-               "candidate_history": [FromCandidate(f"{RESUME} {text}")]}
+    payload = {"task": "part", "job": {"title": "Data engineer"},
+               "resume_study": [FromCandidate(f"{RESUME} {text}")]}
     with routed(capture):
-        return await prose.invoke("vhint_writing", payload, "", None)  # type: ignore[arg-type]
+        return await prose.invoke("vhint_analysis", payload, "", None)  # type: ignore[arg-type]
 
 
 async def _team_review(text: str, capture: Capture) -> Any:
@@ -323,7 +323,7 @@ ADAPTERS: tuple[Adapter, ...] = (
             _project_pack, "{}"),
     Adapter("jd_generation._brief_user_message", "jd_generation", "json", (), _jd_brief, "{}"),
     Adapter("jd_generation._document_user_message", "jd_generation", "json", (), _jd_document, "{}"),
-    Adapter("vhint.prose.invoke", "vhint_writing", "json", (), _vhint_prose, "{}"),
+    Adapter("vhint.prose.invoke", "vhint_analysis", "json", (), _vhint_prose, "{}"),
     Adapter("api.candidates.team_review_rewrite_messages", "report_synthesis", "tags", ("remark",),
             _team_review, "Strong systems thinking was observed in the panel discussion."),
 )
@@ -332,12 +332,11 @@ ADAPTERS: tuple[Adapter, ...] = (
 #: the same rules. Every builder the framing sweep finds is in one list or the
 #: other (`tests/test_attack_suite.py`).
 COVERED_ELSEWHERE: dict[str, str] = {
-    "assessment_conversation.probe": "tests/test_content_aware_probe.py (fragments.as_json over the answer; off by default)",
     "scripts.live_model_smoke": "fixed synthetic sentences only; no untrusted text reaches it",
     "scripts.yukti_invariance": "sends yukti.judge.build_messages over a fixed synthetic resume; tests/test_yukti_invariance*.py",
     "assessment_conversation.writer": "tests/test_interview_injection_invariants.py (screen.prepare)",
+    "assessment_conversation.agent": "tests/test_interview_agent.py (screen.prepare over the resume; the answer is the screened text)",
     "answer_classification": "tests/test_interview_injection_invariants.py",
-    "assessment_paper.coding_review": "tests/test_ctc_never_in_prompt.py::_coding_review and its own tests",
     "miti.items": "tests/test_miti_items.py (not this lane's file)",
     "yukti.judge": "tests/test_yukti_judge.py (not this lane's file)",
     "hiring.sutra": "fragments.as_json over sutra._payload; tests/test_ctc_never_in_prompt.py canary",

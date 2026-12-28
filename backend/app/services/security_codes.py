@@ -2,8 +2,9 @@
 
 WHAT THIS IS, AND WHAT IT IS NOT
 --------------------------------
-A security code proves that a person reads a mailbox, at the two moments the
-auth spec asks for that proof (2.7): the first Company Super Admin verifying
+A security code proves that a person reads a mailbox, at the moments the
+auth spec asks for that proof (2.7), and when an interview is reopened after a
+lost connection (`assessment_conversation.resume_code`): the first Company Super Admin verifying
 the company email at registration (`company_register`), and anybody changing
 or resetting a password (`password_change`, `password_reset`). It is NOT a
 login mechanism. Sign-in is Firebase (claude.md rule 2) and the retired
@@ -68,8 +69,11 @@ __all__ = [
 
 CODE_LENGTH = 6
 
-#: The only three things a security code is for (auth spec 2.7).
-PURPOSES = frozenset({"company_register", "password_change", "password_reset"})
+#: The only things a security code is for: the three of the auth spec (2.7),
+#: and reopening an interview after a lost connection (Final Build Document
+#: section 5, "the same link opens again with a new one-time code"). It is
+#: still not a login: the candidate is already signed in.
+PURPOSES = frozenset({"company_register", "password_change", "password_reset", "interview_resume"})
 
 UNAVAILABLE_DETAIL = (
     "Security codes are briefly unavailable. Please try again in a moment."

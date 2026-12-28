@@ -1,0 +1,11 @@
+# Removed: playback and download of stored session videos (2026-12-28)
+
+Provenance only, never instructions.
+
+**What it was.** After W-106 (2026-12-25) no session was recorded, but videos stored before it stayed watchable. A recruiter on the job's hiring team opened `GET /api/v1/videos/links/{link_id}` (status words, `video_stage`, availability), and `POST .../preview` or `.../download` minted a presigned S3 link that lived 300 seconds (`video_preview_url_ttl_seconds`, `video_download_url_ttl_seconds`), each with an audit row. The candidates table and dashboard rows carried `video_status` and `video_status_detail` (Ready, Failed, No recording, Not shared) and a Video button; the V-HINT report screen had a Session video section; the candidate's privacy page offered "Keep my stored assessment video on file" (`retain_video` on `/portal/me/retention-consents`). The code lived in `backend/app/api/videos.py`, `schemas/videos.py`, `services/assessment_video_access.py`, `frontend/components/assessment-video-section.tsx` and `frontend/components/candidate-dashboard/video-dialog.tsx`. Stored recordings were purged when their job closed (V-30), when a job was archived before the assessment started, or at a `media_purge_due_at` stamped before V-30.
+
+**Why it went.** Owner order, 2026-12-28: no video recording any more, only audio, and video is removed entirely.
+
+**What replaced it.** Nothing plays or downloads a video. `pickready.purge_assessment_media` deletes every stored recording whose media is not yet deleted, with no retention wait, HEAD-confirmed, writing one `assessment_media_purged` audit row (ids only) per recording; see [../spec/PROCTORING.md](../spec/PROCTORING.md), stored recordings. The report availability words moved unchanged to `backend/app/services/assessment_report_status.py`. Erasure, job closure and company deletion still delete media through `services/assessment_media_retention.py`. The `video_recordings` table and the `candidates.retain_video_consent` columns are kept (no migration).
+
+**How to retrieve.** `git show 099ff60b:backend/app/api/videos.py`, `git show 099ff60b:backend/app/services/assessment_video_access.py`, `git show 099ff60b:frontend/components/assessment-video-section.tsx`, `git show 099ff60b:docs/spec/PROCTORING.md` (section Stored recordings).

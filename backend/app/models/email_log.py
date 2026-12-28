@@ -42,7 +42,6 @@ EMAIL_TYPE_DATABANK_INVITATION = "databank_invitation"
 
 EMAIL_TYPES: tuple[str, ...] = (
     EMAIL_TYPE_APPLICATION_CONFIRMATION,
-    EMAIL_TYPE_ASSESSMENT_REMINDER,
     EMAIL_TYPE_SHORTLIST,
     EMAIL_TYPE_REJECTED,
     EMAIL_TYPE_HOLD,
@@ -91,7 +90,13 @@ LEADER_EMAIL_TYPES: tuple[str, ...] = (
     "role_confirmed",
 )
 
+#: RETIRED 2026-12-28: one assessment email per candidate per job, no reminder
+#: (build document section 10). Rows sent before stay in the log; nothing
+#: drafts or sends one.
+RETIRED_EMAIL_TYPES: tuple[str, ...] = (EMAIL_TYPE_ASSESSMENT_REMINDER,)
+
 NON_LIFECYCLE_EMAIL_TYPES: tuple[str, ...] = (
+    *RETIRED_EMAIL_TYPES,
     EMAIL_TYPE_BGV_VERIFICATION,
     EMAIL_TYPE_MESSAGE_NOTIFICATION,
     EMAIL_TYPE_BGV_NOTICE,

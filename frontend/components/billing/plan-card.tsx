@@ -21,7 +21,7 @@ export function PlanCard({
         {plan.one_time ? <Badge variant="outline">{FIRST_TIME_PURCHASE}</Badge> : null}
       </h3>
       <p className="mt-2 text-xl font-semibold tabular-nums">{formatInr(plan.price_inr)}</p>
-      <p className="mt-2 text-sm">{plan.reports.toLocaleString("en-IN")} reports</p>
+      <p className="mt-2 text-sm">{plan.credits.toLocaleString("en-IN")} credits</p>
       <p className="mt-2 text-xs">
         GST {formatInr(plan.gst_inr)}. Total {formatInr(plan.total_inr)}.
       </p>

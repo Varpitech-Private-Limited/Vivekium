@@ -1,12 +1,13 @@
 """Candidate data-retention consent (Consent & Privacy spec, 2026-09-05).
 
-Two consents, captured per candidate on their own profile and stored on the
-`candidates` row beside the databank consent they extend:
+One consent read here, stored on the `candidates` row beside the databank
+consent it extends:
 
   * ``retain_assessment_consent``: retain the completed assessment (the V-HINT
     Analysis and its underlying record) for future jobs, or for this job only.
-  * ``retain_video_consent``: retain any consented video record for future
-    jobs, or for this job only.
+
+(The video consent column stays for rows written earlier; there is no video
+any more, owner 2026-12-28, so nothing reads it.)
 
 Semantics of each stored value:
 
@@ -19,8 +20,7 @@ The spec (Consent & Privacy, "How it would work") wires the flag straight into
 client-portal permission logic: **Download is enabled if Yes, View-only if
 No.** On-screen viewing is unchanged either way; only the taking-a-copy verb
 is gated. These helpers are that permission logic, in one place, so the PDF
-route, the report serializer and the future video-delivery path cannot drift
-apart on what a NULL means.
+route and the report serializer cannot drift apart on what a NULL means.
 
 The helpers are pure functions over the candidate row. They accept ``None``
 for the candidate itself because a report can outlive a deleted candidate
@@ -49,22 +49,9 @@ def assessment_download_allowed(candidate: Any) -> bool:
     return _explicitly_true(getattr(candidate, "retain_assessment_consent", None))
 
 
-def video_download_allowed(candidate: Any) -> bool:
-    """May a client-portal user DOWNLOAD this candidate's video record?
-
-    Reads ``candidates.retain_video_consent`` with the same rule as
-    :func:`assessment_download_allowed`: an explicit True enables download,
-    an explicit False or a never-asked NULL keeps the record view-only.
-    Stable import surface for the video delivery path.
-    """
-    return _explicitly_true(getattr(candidate, "retain_video_consent", None))
-
-
 # `reuse_across_jobs_allowed` USED TO LIVE HERE and was deleted on
 # 2026-09-22 rather than deprecated: this module's flag speaks about
 # RETENTION and is wired to the DOWNLOAD verb, and reading it for reuse would
 # have stretched one consent over two purposes. The reuse it would have
 # gated was itself retired on 2026-09-25 (every item of every assessment is
 # asked), together with its own catalogue item (`consent_catalog.RETIRED_KEYS`).
-
-

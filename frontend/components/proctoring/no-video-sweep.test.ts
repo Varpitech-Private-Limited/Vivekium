@@ -6,10 +6,12 @@
  * the ways back: a `getUserMedia` call that asks for video, a
  * `MediaRecorder`, `video: true`, the word for the device in anything a
  * candidate could read (comments are stripped first, so an explanation is
- * not a hit), and the withdraw control and its route. (The choice to keep an
- * already stored video stays on the privacy page for a candidate who said
- * yes, so it can be turned off.) Test files are not swept: they name these
- * things to assert their absence.
+ * not a hit), and the withdraw control and its route. Test files are not
+ * swept: they name these things to assert their absence.
+ *
+ * Video is removed everywhere (owner, 2026-12-28: only audio), so the whole
+ * of `app`, `components` and `lib` is swept as well, for any video capture
+ * or recorder and for the retired video playback route.
  */
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -119,6 +121,52 @@ describe("the candidate side without video", () => {
       "lib/proctoring/recorder.ts",
       "public/proctoring/cv.worker.js",
       "public/proctoring/identity.worker.js",
+    ]) {
+      expect(existsSync(join(frontendRoot, deleted)), deleted).toBe(false);
+    }
+  });
+});
+
+/** Each built from parts, so this file's own text is never a hit. */
+const ANYWHERE: Array<[string, RegExp]> = [
+  ...CODE.slice(0, 3),
+  ["a camera facing mode", new RegExp("facing" + "Mode")],
+  ["the video playback route", new RegExp("/vid" + "eos/links")],
+];
+
+function everyFile(): string[] {
+  return ["app", "components", "lib"].flatMap((root) => walk(join(frontendRoot, root)));
+}
+
+describe("the whole product without video", () => {
+  it("sweeps a real tree, not an empty one", () => {
+    expect(everyFile().length).toBeGreaterThan(400);
+  });
+
+  it("catches what it is looking for", () => {
+    const samples = [
+      "getUserMedia({ video: { width: 640 } })",
+      "new Media" + "Recorder(stream)",
+      "{ vid" + "eo: true }",
+      '{ facing' + 'Mode: "user" }',
+      "apiGet(`/vid" + "eos/links/${id}`)",
+    ];
+    ANYWHERE.forEach(([name, pattern], index) => expect(pattern.test(samples[index]), name).toBe(true));
+  });
+
+  it("captures, records and plays no video anywhere", () => {
+    const found = everyFile().flatMap((file) => {
+      const text = readFileSync(file, "utf-8");
+      return ANYWHERE.filter(([, pattern]) => pattern.test(text)).map(([name]) => `${rel(file)} has ${name}`);
+    });
+    expect(found).toEqual([]);
+  });
+
+  it("no longer ships the video playback files", () => {
+    for (const deleted of [
+      "components/assessment-video-section.tsx",
+      "components/candidate-dashboard/video-dialog.tsx",
+      "public/demo/assessment-session.mp4",
     ]) {
       expect(existsSync(join(frontendRoot, deleted)), deleted).toBe(false);
     }

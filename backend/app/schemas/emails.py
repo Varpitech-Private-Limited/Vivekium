@@ -9,7 +9,6 @@ from app.models.email_log import EMAIL_TYPES
 
 EmailType = Literal[
     "application_confirmation",
-    "assessment_reminder",
     "shortlist",
     "rejected",
     "hold",

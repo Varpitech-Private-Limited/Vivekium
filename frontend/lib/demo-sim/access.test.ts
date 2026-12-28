@@ -57,6 +57,7 @@ it("holds publishing until the requisition is approved, step by step", async () 
   await demoCompanyAccess.savePolicy({ ...(await demoCompanyAccess.policy()), requisition_approval_required: true });
   const publish = () => update((draft) => {
     draft.hiring.setups["job-fleet"].skillsSaved = true;
+    draft.hiring.setups["job-fleet"].analysis.resultsConfirmed = true;
     publishJob(draft, "job-fleet");
   });
   expect(publish).toThrow(/approves a requisition/);

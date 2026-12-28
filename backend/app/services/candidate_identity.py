@@ -44,11 +44,12 @@ import uuid
 from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.security import _ORG_ROLES
 from app.models.candidate import Candidate, JobCandidateLink
-from app.models.enums import PipelineStatus
+from app.models.enums import PipelineStatus, UserStatus
 from app.models.user import User
 from app.services import engagement
 from app.services.audit import audit
@@ -70,6 +71,18 @@ NO_CANDIDATE_DETAIL = (
 )
 
 
+#: One sentence for the sign-in refusal and the invitation refusal.
+COMPANY_ACCOUNT_DETAIL = (
+    "This email belongs to a company account, so it cannot be used as a candidate. "
+    "Company team members sign in on the Client login page."
+)
+
+
+def is_company_seat(user: User) -> bool:
+    """A company team account that is still open (sign-in's own question)."""
+    return user.role.value in _ORG_ROLES and user.status != UserStatus.disabled
+
+
 def normalise_email(email: str | None) -> str | None:
     """Trimmed and lower-cased; an empty or absent address is None.
 
@@ -82,6 +95,38 @@ def normalise_email(email: str | None) -> str | None:
         return None
     cleaned = email.strip().lower()
     return cleaned or None
+
+
+async def company_account_email(
+    session: AsyncSession, email: str | None, *, tenant_id: uuid.UUID
+) -> bool:
+    """Whether this address is a proven seat on `tenant_id`'s own team.
+
+    ONLY the asking tenant's accounts count: an employer is never told, by a
+    refusal or otherwise, what another tenant holds. Sign-in is where a person
+    learns their own address is a company account.
+
+    A seat counts when it is active and proven (a verified address or a bound
+    identity), so an invitation nobody accepted blocks nothing. The answer
+    reads only the asking tenant's own rows: whether a candidate account exists
+    elsewhere never changes what an employer is told.
+    """
+    address = normalise_email(email)
+    if address is None:
+        return False
+    seat = await session.execute(
+        select(User.id)
+        .where(
+            User.tenant_id == tenant_id,
+            func.lower(User.email) == address,
+            User.role.in_(_ORG_ROLES),
+            User.status == UserStatus.active,
+            or_(User.email_verified_at.is_not(None), User.firebase_uid.is_not(None)),
+            User.public_demo.is_(False),
+        )
+        .limit(1)
+    )
+    return seat.first() is not None
 
 
 async def resolve_candidate_id(

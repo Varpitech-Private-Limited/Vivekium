@@ -129,13 +129,28 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "tests/test_leadership_draft.py::test_the_leadership_draft_carries_no_compensation",
     ),
     # ── Phase 3 / 4: the assessment ─────────────────────────────────────────
-    "app/services/assessment_conversation/writer.py::_question.execute": Builder(
-        "W-106 the interview's question",
-        "the job, its outcomes, leadership input and both hiring philosophies; "
-        "the resume and project evidence; earlier answers for a live question",
+    "app/services/assessment_conversation/writer.py::_invoke_set": Builder(
+        "Final Build 13B the question set for one candidate",
+        "the job, its outcomes, leadership input and both hiring philosophies; the coverage "
+        "checklist (agreed results redacted); the resume study; the resume and project evidence; "
+        "earlier answers for a live question",
         CANARY,
-        "InterviewInputs.for_writer and screen.prepare redact every free text; "
+        "InterviewInputs.for_writer, writer.about and screen.prepare redact every free text; "
         "test_the_interview_writer_prompt_carries_no_compensation",
+    ),
+    "app/services/assessment_conversation/agent.py::_invoke_study": Builder(
+        "Final Build section 3 the resume study",
+        "the job title and level, the needs (agreed results redacted) and the screened resume and projects",
+        CANARY,
+        "screen.prepare redacts every resume text; test_the_interview_writer_prompt_carries_no_compensation",
+    ),
+    "app/services/assessment_conversation/agent.py::_invoke_assess": Builder(
+        "Final Build 13C the conversation agent",
+        "the question, the screened answers on it, what each covered sub-parameter is about and "
+        "what is missing",
+        CANARY,
+        "the answers are the text answer_classification.screened stored, pay removed; writer.about "
+        "redacts an agreed result; test_the_conversation_agent_carries_no_compensation",
     ),
     "app/services/assessment_conversation/writer.py::_rubric.execute": Builder(
         "W-106 the interview's hidden rubric",
@@ -157,18 +172,6 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "the grader's request for a model-written sample answer and the rubric; no candidate text",
         REVIEWED,
         "the answers graded are the sample writer's own; Miti's grader builds the request",
-    ),
-    "app/services/assessment_conversation/probe.py::missing": Builder(
-        "L4 the content-aware probe (CONTENT_AWARE_PROBE)",
-        "the question, the rubric's criteria and the screened answer",
-        REVIEWED,
-        "the answer is the text answer_classification.screened stored, pay removed; the criteria read the job only",
-    ),
-    "app/services/assessment_paper/coding_review.py::review.execute": Builder(
-        "W-89 the assessment paper, kept to drain reviews completed papers owe",
-        "the coding question, its reviewer notes and the candidate's program",
-        CANARY,
-        "every comment is emptied; a program that states pay in a string or a name is sent to no model",
     ),
     "app/services/answer_classification.py::classify._execute": Builder(
         "Phase 3", "the question and the candidate's answer", CANARY
@@ -611,7 +614,7 @@ async def test_the_vhint_prompts_carry_no_compensation(monkeypatch) -> None:
     is given: names, evidence, the resume, projects, history and answers."""
     from datetime import date
 
-    from app.services.vhint import evidence, generation, grading, predictions, prose, spec
+    from app.services.vhint import analysis, evidence, generation, job_settings, likely, prose
 
     said = PAY(f"CTC {AMOUNT} {SENTINEL}")
     router = CapturingRouter(lambda task, messages: "{}")
@@ -620,25 +623,24 @@ async def test_the_vhint_prompts_carry_no_compensation(monkeypatch) -> None:
         f"Data Engineer {said}", "Junior", role_summary=JD_WITH_PAY, leaders_need=(said,),
         about_the_employer=said,
     )
-    unit = evidence.Unit(
-        "e1", f"Python {said}", spec.MUST_HAVE, "Assessment", 82.0, 1.0, "strongest choice",
-        f"The task. {said}", f"The candidate said {said}",
+    asked = (
+        analysis.Asked("Q1", f"Python {said}", f"The task. {said}", f"The candidate said {said}"),
+        analysis.Asked("Q2", f"Python {said}", f"Why? {said}", f"Because {said}", parent="Q1"),
     )
-    skills = [
-        grading.Skill(unit.skill, spec.MUST_HAVE, 1, 82.0),
-        grading.Skill(f"Kafka {said}", spec.MUST_HAVE, 2, None),
-    ]
-    block = grading.requirements(skills, [unit], must_have_failed=False)
-    context = prose.Context(
-        brief=brief,
-        support={unit.skill: prose.Support(resume=(RESUME_WITH_PAY,), projects=({"name": said},))},
-        history=(said,), projects=({"name": said},), names=(unit.skill,),
+    specs = analysis.checklist(
+        [analysis.Skill(f"Python {said}", "must_have"), analysis.Skill(f"Kafka {said}", "must_have")],
+        [{"text": said}], asked,
     )
-    finished = {
-        key: [said] for key in ("aligned", "partial", "gaps", "contradictions")
-    } | {"label": "Job", "grade": "Matching", "confidence": "Limited", "coverage": said,
-         "remarks": said}
-    result = grading.overall("Junior", [block], skills, must_have_failed=False)
+    base = {
+        "job": brief.payload(),
+        "agreed_results": [{"key": "result_1", "text": said}],
+        "resume_study": {"history": [evidence.FromCandidate(said)],
+                         "resume": evidence.FromCandidate(RESUME_WITH_PAY)},
+        "questions": [{"ref": q.ref, "kind": q.kind, "follows": q.parent, "mode": q.mode,
+                       "question": q.question, "answer": evidence.FromCandidate(q.answer)}
+                      for q in asked],
+    }
+    known = {q.ref: q for q in asked}
     # The buy-out limit is money, and the candidate's own words may state pay.
     inputs = {
         "stay_horizon_years": 3, "needed_by_date": "2027-01-31", "max_notice_days": 30,
@@ -652,36 +654,62 @@ async def test_the_vhint_prompts_carry_no_compensation(monkeypatch) -> None:
         "past_leavers_note": f"Two left over {said}.",
     }
     answers = {
-        "notice": {"notice_days": 90, "negotiable": "Yes"},
-        "reason_looking_now": {"text": f"My current {said}."},
-        "keep_words": {"text": f"Above {said}."},
-        "top_drivers": {"drivers": ["growth", "pay_path"]},
-        "past_jobs": {"jobs": [{
-            "employer": "Acme", "from": "2020-01", "to": "2022-01",
-            "reason": f"My {said}.", "ended_by": "My choice",
-        }]},
+        "urgency": {"choices": ["I need to move soon"], "explanation": f"My current {said}."},
+        "top_three": {"choices": ["Pay", "Role", "Career growth"], "explanation": f"Above {said}."},
+        "leave_reason": {"choices": ["Pay"], "explanation": f"My {said}."},
+        "two_offers": {"choices": ["Pay"], "explanation": f"Whoever offers {said}."},
+        "must_be_true": {"choices": ["Regular pay increases"], "explanation": f"At least {said}."},
+        "growth": {"choices": ["The next grade"], "explanation": None},
+        "manager": {"choices": ["Regular check-ins"], "explanation": None},
     }
-    readings = (
-        predictions.joining(answers, inputs, pay_fit="Within range", today=date(2026, 12, 1)),
-        predictions.stay(answers, inputs),
-    )
+    stated = {
+        "expected_pay": {"value": said, "vs_requirement": "Within range"},
+        "notice": {"value": "30 days", "vs_requirement": "Within the joining window"},
+        "work_mode_location": {"value": "Office", "vs_requirement": "Matches"},
+    }
+    readings = likely.readings(answers, inputs, stated)
     assert all(reading.assessed for reading in readings)
     job = SimpleNamespace(title="Data Engineer", jd_markdown=JD_WITH_PAY)
     for call in (
-        lambda: prose.tag(
-            None, brief=brief, units=[unit], outcomes=[{"id": "o1", "text": said}]
+        *(
+            (lambda key=key: generation.write_part(None, base, key, specs[key], known))
+            for key in analysis.PART_KEYS
         ),
-        lambda: prose.parameter(None, block, context=context),
-        lambda: prose.overall(None, context=context, result=result, blocks=[finished], said={}),
         lambda: prose.joining_and_stay(None, title=brief.title, readings=readings, names=()),
         lambda: generation.suggest_outcomes(None, job=job, job_grade="Junior", kpi_text=said),
         lambda: generation.suggest_role_offer(None, job=job, job_grade="Junior"),
+        lambda: job_settings.ask_model_for_level(
+            None, title=f"Data Engineer {said}", duties=JD_WITH_PAY, reporting_to=said
+        ),
     ):
         before = len(router.sent)
         with pytest.raises(generation.VHintGenerationFailed):
             await call()
         assert len(router.sent) > before
     _assert_no_pay(router)
+
+
+@every_disguise
+async def test_the_vhint_summary_carries_no_compensation(monkeypatch) -> None:
+    """Agent D's summary call: the Pay row of Expects and offers is code's and
+    never sent, whether the amount is written bare, in lakh or as words; what
+    the candidate stated on the other rows is screened as theirs."""
+    from app.services.vhint import generation
+
+    said = PAY(f"CTC {AMOUNT} {SENTINEL}")
+    router = CapturingRouter(lambda task, messages: "{}")
+    monkeypatch.setattr(llm_router, "invoke_llm", router)
+    offers = [
+        {"point": "Pay", "expects": "7319000", "offers": "Rs. 73 lakh a year", "result": "Please discuss"},
+        {"point": "Pay", "expects": "73.19 lakh", "offers": "Rs. 7,319,000 a year", "result": "Please discuss"},
+        {"point": "Joining", "expects": said, "offers": "Within 30 days", "result": "Please discuss"},
+    ]
+    base = {"job": {"title": "Data Engineer"}, "agreed_results": [], "resume_study": {}, "questions": []}
+    with pytest.raises(generation.VHintGenerationFailed):
+        await generation._summary(None, base, [], [], offers, {}, [])
+    _assert_no_pay(router)
+    sent = router.text()
+    assert "73 lakh" not in sent and "73.19 lakh" not in sent and "Pay" not in sent
 
 
 @every_disguise
@@ -699,41 +727,74 @@ def test_the_sutra_payload_carries_no_compensation() -> None:
 
 @every_disguise
 async def test_the_interview_writer_prompt_carries_no_compensation(monkeypatch) -> None:
-    """Every slot kind, with the sentinel in every free text the writer reads:
-    the job, the leaders, the resume, the projects and an earlier answer, as a
-    caller that forgot to redact would hold them."""
+    """The resume study, the question set and each rubric, with the sentinel in
+    every free text they read: the job, the agreed results, the leaders, the
+    resume, the projects and an earlier answer, as a caller that forgot to
+    redact would hold them."""
     from app.services.assessment_contract import ContractSkill
-    from app.services.assessment_conversation import inputs, slots, writer
+    from app.services.assessment_conversation import agent, coverage, inputs, writer
 
     skills = tuple(
         ContractSkill(id=uuid.uuid4(), name=f"Skill {bucket}", bucket=bucket, priority=1, evidence_line=RESUME_WITH_PAY)
         for bucket in ("must_have", "behavioural")
     )
-    job = inputs.InterviewInputs(
-        contract=SimpleNamespace(role_summary=RESUME_WITH_PAY, skills=skills), title="Senior Data Engineer",
-        level="Junior", level_inferred=False, job_description=JD_WITH_PAY, outcomes=(RESUME_WITH_PAY,),
-        leadership=({"from": "Department head", "text": RESUME_WITH_PAY},
-                    {"from": "Company leadership", "text": RESUME_WITH_PAY}),
-    )
     personal = inputs.personal_context(
         parsed={}, resume_text=RESUME_WITH_PAY, project_evidence=RESUME_WITH_PAY, passages=(RESUME_WITH_PAY,),
         degraded=(), answers=[(QUESTION, RESUME_WITH_PAY)],
     )
+
     def answer(task, messages):
         request = json.loads(messages[1]["content"])
-        if "candidate" not in request:
-            return "{}"
-        return json.dumps({"question": f"How did you use {request['slot']['skill']} on the payroll ledger you ran?"})
+        if "checklist" in request:
+            ids = [row["id"] for row in request["checklist"]]
+            return json.dumps({"questions": [
+                {"question": f"How did you use that on the payroll ledger you ran, number {n}, and what changed?",
+                 "covers": [item], "kind": "business", "project": "", "code": ""}
+                for n, item in enumerate(ids)
+            ]})
+        if "needs" in request:
+            return json.dumps({"needs": []})
+        return "{}"
 
     router = CapturingRouter(answer)
     _install(monkeypatch, router)
     for level in ("Junior", "CXO"):
-        for slot in {s.slot: s for s in slots.plan_for(skills, level)}.values():
-            await writer.write(None, slot, job, personal, avoid=[RESUME_WITH_PAY], related=[RESUME_WITH_PAY], attempts=1)
+        job = inputs.InterviewInputs(
+            contract=SimpleNamespace(role_summary=RESUME_WITH_PAY, skills=skills), title="Senior Data Engineer",
+            level=level, level_inferred=False, job_description=JD_WITH_PAY, outcomes=(RESUME_WITH_PAY,),
+            leadership=({"from": "Department head", "text": RESUME_WITH_PAY},
+                        {"from": "Company leadership", "text": RESUME_WITH_PAY}),
+        )
+        ledger = coverage.new_ledger(skills, job.outcomes)
+        await agent.study(None, job, personal, ledger)
+        written = await writer.write_set(None, job, personal, ledger, avoid=[RESUME_WITH_PAY], attempts=1)
+        await writer.write_set(None, job, personal, ledger, avoid=[RESUME_WITH_PAY], attempts=1,
+                               write_for=[coverage.conversation_items(ledger)[0]["id"]])
+        for n, question in enumerate(written.questions[:2]):
+            await writer.rubric_for(None, job, writer.rubric_slot(job, question, n + 1), attempts=1, deadline=10.0)
     _assert_no_pay(router)
     assert "Owned the Kafka ingestion pipeline" in router.text()
-    rubric_calls = [m for m in router.sent if '"candidate"' not in m[1]["content"]]
+    rubric_calls = [m for m in router.sent if '"slot"' in m[1]["content"]]
     assert rubric_calls, "the rubric writer was reached"
+
+
+@every_disguise
+async def test_the_conversation_agent_carries_no_compensation(monkeypatch) -> None:
+    """The agent reads the screened answers and what each sub-parameter is
+    about; an agreed result is redacted by `writer.about`."""
+    from app.services import answer_classification
+    from app.services.assessment_conversation import agent, writer
+
+    router = CapturingRouter(lambda task, messages: "{}")
+    _install(monkeypatch, router)
+    said = answer_classification.screened(QUESTION, RESUME_WITH_PAY) or ""
+    result_item = {"id": "result:1", "group": "agreed_result", "label": RESUME_WITH_PAY}
+    await agent.assess(
+        level="Junior", question=QUESTION, answers=[said],
+        covers=[{"id": "result:1", "about": writer.about(result_item), "missing": ["result"]}], minutes_left=30,
+    )
+    _assert_no_pay(router)
+    assert "Owned the Kafka ingestion pipeline" in router.text()
 
 
 @every_disguise
@@ -826,19 +887,6 @@ async def _judge_criteria() -> None:
     )
 
 
-async def _coding_review() -> None:
-    from app.services.assessment_paper import coding_review
-
-    said = PAY(f"My current CTC is {AMOUNT} ({SENTINEL})")
-    await coding_review.review(None, coding_review.CodingAnswerInput(
-        prompt="Reverse a list.", constraints="", language="python", expected_approach="Slice it.",
-        code=(
-            f"team = '{KEPT}'  # {said}\n# {said}\ndef reverse(items):\n"
-            f"    \"\"\"{said}\"\"\"\n    return items[::-1]\n"
-        ),
-    ))
-
-
 async def _remark() -> None:
     """The remark reads the answers the skill was graded on, as the grade left them."""
     from app.services.assessment_contract import BUCKET_MUST_HAVE
@@ -889,7 +937,7 @@ async def _project() -> None:
 
 @every_disguise
 @pytest.mark.parametrize("ask", [
-    _classify, _evaluate, _judge_item, _judge_criteria, _coding_review, _remark, _probes,
+    _classify, _evaluate, _judge_item, _judge_criteria, _remark, _probes,
     _project,
 ])
 async def test_what_a_candidate_wrote_reaches_no_model_with_pay(monkeypatch, ask) -> None:

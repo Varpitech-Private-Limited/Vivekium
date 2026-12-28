@@ -538,13 +538,12 @@ def _brief() -> JDGenerateIn:
     """The reworked Create Job brief (2026-07-28).
 
     No `company_context` (the field is gone), an experience BAND instead of a
-    free-text level, and the old "requirements brief" folded into `skills`.
-    `key_requirements` is still sent here on purpose: it is the deprecated
-    alias, and it must keep working.
+    free-text level. The private brief alias `key_requirements` is gone too
+    (build document item 11): only public fields, `duties` among them.
     """
     return JDGenerateIn(
         title="Backend Engineer",
-        key_requirements=["Build APIs"],
+        duties="Build APIs",
         skills=["Python"],
         experience_min_years=3,
         experience_max_years=6,
@@ -567,13 +566,22 @@ async def test_generate_jd_calls_service(monkeypatch) -> None:
 
     monkeypatch.setattr(jobs_api, "tenant_transaction", _same)
 
-    async def _gen(brief: dict) -> dict:
+    async def _private(session, tenant_id) -> list[str]:
+        return ["Our board wants this hire to replace the vendor quietly."]
+
+    monkeypatch.setattr(jobs_api.leadership_context, "private_statements", _private)
+
+    async def _gen(brief: dict, private: list[str]) -> dict:
         # The request's reads committed before the model was asked (REL-D12).
         assert session.commits == 1
         assert brief["title"] == "Backend Engineer"
-        # `key_requirements` is merged INTO skills, and company_context is gone.
-        assert brief["skills"] == ["Python", "Build APIs"]
+        # Only public fields: the skills and the duties, never a private brief.
+        assert brief["skills"] == ["Python"]
+        assert brief["duties"] == "Build APIs"
         assert "company_context" not in brief
+        # Leaders' input is what the draft is checked against, never a brief key.
+        assert private == ["Our board wants this hire to replace the vendor quietly."]
+        assert not any(private[0] in str(value) for value in brief.values())
         assert brief["experience_min_years"] == 3
         assert brief["experience_max_years"] == 6
         return {
@@ -657,20 +665,23 @@ def test_generate_brief_requires_both_experience_bounds() -> None:
         JDGenerateIn.model_validate({"title": "X", "skills": ["Go"]})
 
 
-def test_generate_brief_drops_company_context_and_merges_legacy_requirements() -> None:
+def test_generate_brief_never_carries_a_private_brief() -> None:
+    """Item 11: the private brief box was sent as `key_requirements`, folded into
+    the skills and so copied into the public description. It is gone: a client
+    that still sends it is ignored, never published."""
     body = JDGenerateIn.model_validate(
         {
             "title": "X",
-            "skills": ["Python"],
-            "key_requirements": ["Build APIs", "Python"],
+            "skills": ["Python", "Python"],
+            "key_requirements": ["Private: replace the current lead"],
             "company_context": "ignored, the field no longer exists",
             "experience_min_years": 2,
             "experience_max_years": 6,
         }
     )
     assert not hasattr(body, "company_context")
-    # Deprecated alias folded in, de-duplicated, recruiter's own box first.
-    assert body.merged_skills() == ["Python", "Build APIs"]
+    assert not hasattr(body, "key_requirements")
+    assert body.skill_list() == ["Python"]
 
 
 # ── the reporting-to dropdown ────────────────────────────────────────────────
@@ -747,6 +758,20 @@ def _stub_publish_deps(monkeypatch) -> dict:
         return None
 
     monkeypatch.setattr(jobs_api.hiring_approvals, "publication_refusal", _no_approval)
+
+    async def _no_freeze(session, job, **_kwargs):
+        return None
+
+    async def _no_event(session, job, kind, **_kwargs):
+        return None
+
+    # The lock at publication and its event have their own suites
+    # (`test_job_lock_at_publish.py`, `test_job_validity.py`).
+    monkeypatch.setattr(jobs_api.assessment_contract, "freeze_at_publish", _no_freeze)
+    monkeypatch.setattr(jobs_api.job_lifecycle, "record", _no_event)
+    # The agreed results have their own suite (`test_job_setup_agreed_results_db.py`).
+    monkeypatch.setattr(jobs_api.vhint_job_settings, "agreed_results_refusal", _no_approval)
+    monkeypatch.setattr(jobs_api.vhint_job_settings, "get", lambda session, job_id: _no_approval(session, None))
 
     async def _fake_record(session, **kwargs):
         calls["audit"] = kwargs
@@ -1102,7 +1127,7 @@ async def test_job_creation_is_blocked_when_the_credit_pool_is_exhausted(
             session=_FakeSession(),
         )
     assert caught.value.status_code == 402
-    assert "reports are used up" in caught.value.detail
+    assert "credits are used up" in caught.value.detail
     assert "buy a plan" in caught.value.detail.lower()
 
 

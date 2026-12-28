@@ -1020,12 +1020,32 @@ def _answer_every_question(app_client: Application, ctx: ScenarioContext) -> Non
     of completion or walk past it into a 409. Each answer names the turn the
     previous response put on screen, exactly as the client does.
     """
+    from harness.doubles.golden_model import GoldenModel  # noqa: PLC0415
+
     turn_seq = _open_the_assessment(app_client, ctx)
     if turn_seq < 1:
         return
+    # The coverage reader is the model's (`interview_coverage`): the golden
+    # double reads each answer, so the interview closes when every
+    # sub-parameter is covered, as it does for a real candidate.
+    with GoldenModel().installed():
+        _answer_until_closed(app_client, ctx, turn_seq)
+
+
+def _answer_until_closed(app_client: Application, ctx: ScenarioContext, turn_seq: int) -> None:
     conversation = ctx.world.id("conversation")
+    # Ready opens the question on screen and starts its time (build document
+    # section 5); the browser presses it whenever the turn waits for it. A
+    # fresh start shows a question that waits.
+    awaiting = True
     for turn in range(_MAX_TURNS):
         ctx.facts["assessment_last_turn"] = turn_seq
+        if awaiting:
+            app_client.request(
+                ctx, "answer_every_question", "POST",
+                f"{V2}/assessments/conversations/{conversation}/ready",
+                json={"turn_seq": turn_seq}, note=f"ready {turn + 1}",
+            )
         observed = app_client.request(
             ctx,
             "answer_every_question",
@@ -1044,6 +1064,7 @@ def _answer_every_question(app_client: Application, ctx: ScenarioContext) -> Non
             ctx.stage("assessment_completed")
             return
         turn_seq = int(observed.body.get("turn_seq") or 0)
+        awaiting = bool(observed.body.get("awaiting_ready"))
     ctx.facts["assessment_turns"] = _MAX_TURNS
     ctx.stage("assessment_did_not_complete")
 
@@ -1287,9 +1308,9 @@ def _drive_the_golden_journey(app_client: Application, ctx: ScenarioContext) -> 
     after = [row["link_id"] for row in state.responses["ranked_after"]["results"]]
     ctx.facts["golden_rival_ranked_first_before"] = before[:1] == [str(state.rival_link)]
     ctx.facts["golden_assessed_ranked_first_after"] = after[:1] == [str(state.link)]
-    # CONTRACT v10: the posting was previewed by name, and the first genuine
-    # application (not the invitation, not the start) froze the job.
-    ctx.facts["golden_frozen_at_application"] = bool(
+    # The posting was previewed by name, and publication (not an application,
+    # the invitation or the start) locked the job.
+    ctx.facts["golden_locked_at_publication"] = bool(
         state.responses["frozen_setup"].get("frozen")
     )
 
@@ -1312,9 +1333,13 @@ def _prepare_an_interview(ctx: ScenarioContext, *, writer_works: bool) -> None:
         request = json.loads(messages[-1]["content"])
         sent.append(messages[-1]["content"])
         said = interview_model.ANSWERS[interview_model.WRITE_TASK](request)
-        if not writer_works and "question" in said:
-            # Two questions in one turn, naming a file: the style check refuses it.
-            said = {"question": "What is in settle.py? And which test failed?"}
+        if not writer_works and "questions" in said:
+            # Two questions in one turn, naming a file: the style check refuses
+            # every one. Covers and kind stay, so only the wording is at fault.
+            said = {"questions": [
+                {**question, "question": "What is in settle.py? And which test failed?"}
+                for question in said["questions"]
+            ]}
         return said
 
     model = GoldenModel(script={interview_model.WRITE_TASK: _answer, interview_model.RUBRIC_TASK: _answer})

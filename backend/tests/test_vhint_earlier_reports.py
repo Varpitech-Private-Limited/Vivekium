@@ -56,13 +56,12 @@ def test_a_version_three_analysis_keeps_its_recorded_grades() -> None:
     assert [line["grade"] for line in outcomes] == [
         "Highly Matching", "Partly Matching", "Not Matching"
     ]
-    assert (report["joining"]["likelihood"], report["joining"]["grade"]) == ("High", "Matching")
-    assert (report["stay"]["likelihood"], report["stay"]["grade"]) == ("Medium", "Partly Matching")
-    tenure = report["stay"]["signals"][-1]
-    assert tenure == {
-        "label": "Tidewater Labs",
-        "reading": "Apr 2023 to Aug 2025. The project ended. (From the candidate)",
-    }
+    # Read in today's shape: the stored word is the grade; the old signals
+    # carried no grade, so there are no checks.
+    assert (report["joining"]["grade"], report["stay"]["grade"]) == ("High", "Medium")
+    assert report["stay"]["remark"] == "Growth matters most to this candidate."
+    assert report["stay"]["questions"] == ["What would keep you here for two years?"]
+    assert report["joining"]["checks"] == report["stay"]["checks"] == []
 
 
 def test_the_skill_rows_carry_what_was_found_and_where() -> None:
@@ -101,16 +100,16 @@ def test_a_report_older_than_the_analysis_says_what_it_never_collected() -> None
         assert (block["grade"], block["remarks"]) == (NOT_ASSESSED, legacy.NOT_COLLECTED)
         assert block["groups"] == block["chart"] == block["probes"] == block["gaps"] == []
     for key in ("joining", "stay"):
-        assert (report[key]["grade"], report[key]["likelihood"]) == (NOT_ASSESSED, NOT_ASSESSED)
-        assert report[key]["rationale"] == legacy.NOT_COLLECTED
+        assert report[key]["grade"] == "Not enough information"
+        assert report[key]["remark"] == legacy.NOT_COLLECTED
 
 
 def test_nothing_recorded_means_nothing_said() -> None:
     """No skill, no summary, no answer: every grade reads Not assessed."""
     report = built(content=None, report=None, dims=[], exchanges=[], facts={}, group_grades={})
-    grades = {report["overall"]["grade"], *(p["grade"] for p in report["parameters"]),
-              report["joining"]["grade"], report["stay"]["grade"]}
+    grades = {report["overall"]["grade"], *(p["grade"] for p in report["parameters"])}
     assert grades == {NOT_ASSESSED}
+    assert report["joining"]["grade"] == report["stay"]["grade"] == "Not enough information"
     assert report["overall"]["strengths"] == report["overall"]["gaps"] == []
     assert report["candidate"]["facts"] == []
     assert report["transcript"]["sections"] == []

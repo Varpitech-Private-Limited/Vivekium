@@ -1,8 +1,7 @@
-// V-HINT Analysis 4.0, exactly as docs/spec/V_HINT_ANALYSIS.md section 13 and
-// backend/app/schemas/vhint_report.py fix it. One payload feeds the screen, the server PDF and the demo
-// PDF. Every grade is a word; nothing here holds a score.
-
-import type { AiActivityPayload } from "@/lib/ai-activity";
+// V-HINT Analysis 4.0, as backend/app/schemas/vhint_report.py fixes it. The
+// screen and both PDFs read 5.0 (lib/vhint-report-v14.ts); this shape remains
+// the demo's own record of its sample people, read into 5.0 by
+// lib/demo-sim/analysis.ts. Every grade is a word; nothing here holds a score.
 
 export type Match = "Highly Matching" | "Matching" | "Partly Matching" | "Not Matching" | "Not assessed";
 export type Confidence = "Strong evidence" | "Moderate evidence" | "Limited evidence";
@@ -19,18 +18,6 @@ export type Evidence = {
     | "Contradictory";
   text: string;
 };
-
-const STANDING: Record<Exclude<Evidence["status"], "Observed in assessment">, string> = {
-  Verified: "verified",
-  "Candidate-reported": "as the candidate stated it",
-  "Employer-reported": "as the employer reported it",
-  "Document-supported": "supported by a document",
-  Pending: "not confirmed yet",
-  Contradictory: "does not agree with other evidence",
-};
-
-/** The words before an evidence line on the screen and in the PDF. What was seen in the assessment names its own place. */
-export const evidenceLead = ({ source, status }: Evidence): string => (status === "Observed in assessment" ? "" : `${source}, ${STANDING[status]}: `);
 
 export type Line = { name: string; grade: Match; finding: string; evidence: Evidence[] };
 
@@ -56,14 +43,25 @@ export type ReportParameter = {
   probes: string[];
 };
 
-export type Prediction = {
-  grade: Match;
-  likelihood: "Very High" | "High" | "Medium" | "Low" | "Not assessed";
-  statement: string;
-  rationale: string;
-  signals: { label: string; reading: string }[];
-  unknowns: string[];
-  probes: string[];
+export type LikelyGrade = "Very High" | "High" | "Medium" | "Low" | "Not enough information";
+
+/** One of the seven checks of Likely to join or Likely to stay. */
+export type LikelyCheck = { key: string; label: string; grade: LikelyGrade; reason: string };
+
+/** Likely to join, or Likely to stay for the employer's years (build document section 6). */
+/** The survey line of each part (sample report V14); it never affects a grade. */
+export const SURVEY = {
+  join: "In a Gartner survey in early 2025, about a third of candidates said they had withdrawn after accepting an offer. This does not affect the grade.",
+  stay: "In India, nearly two in three employees expect to look for a new job within a year (Ipsos, 2026). This does not affect the grade.",
+} as const;
+
+export type Likely = {
+  title: string;
+  grade: LikelyGrade;
+  remark: string;
+  checks: LikelyCheck[];
+  survey: string;
+  questions: string[];
   limits: string;
 };
 
@@ -94,6 +92,8 @@ export type TranscriptItem = {
   result: Result | null;
   correct_answer: string | null;
   explanation: string | null;
+  /** "J1" for a Join and Stay question; absent elsewhere. */
+  reference?: string | null;
 };
 
 /** One main question of an AI interview (AI_INTERVIEW_DESIGN.md section 6): the
@@ -164,8 +164,8 @@ export type VHintReport = {
     must_have_note: string | null;
   };
   parameters: ReportParameter[];
-  joining: Prediction;
-  stay: Prediction;
+  joining: Likely;
+  stay: Likely;
   proctoring: {
     status: "No flags observed" | "Flagged for review" | "Not captured" | "Not enabled";
     summary: string;
@@ -182,42 +182,11 @@ export type VHintReport = {
   };
 };
 
-/** What `GET /vhint/links/{link_id}` adds beside the report for the reader: the
- * manager's recorded decision, and whether this person may record one. */
-export type VHintReportResponse = VHintReport & {
-  job_id?: string;
-  decision?: { choice: string; reason: string | null; at: string } | null;
-  can_decide?: boolean;
-};
-
-/** `GET /vhint/links/{link_id}/state`: where a report stands before it can be read. */
-export type ReportState = {
-  state: "ready" | "being_written" | "waiting" | "failed";
-  message: string;
-  /** What has to happen first, one sentence each. */
-  waiting_for: string[];
-  /** The writing run's milestones, once one has started: the block AI Matching shows. */
-  activity?: AiActivityPayload | null;
-};
-
 /** The company behind the report, printed in its header. */
 export const LEGAL_NAME = "Varpitech Private Limited";
 
 /** Best first. Order is all a reader sees of it; no rank is shown. */
 export const MATCH_WORDS = ["Highly Matching", "Matching", "Partly Matching", "Not Matching"] as const;
-
-/** How far a chart reaches for a grade. Geometry only, never shown. */
-export function reach(grade: Match): number {
-  const index = (MATCH_WORDS as readonly string[]).indexOf(grade);
-  return index < 0 ? 0 : MATCH_WORDS.length - index;
-}
-
-/** The options of a question with several correct answers, one a line. Null for any other text: a line break there is the writer's own. */
-export const optionsIn = ({ kind }: TranscriptItem, text: string): string[] | null =>
-  kind === "More than one correct answer" && text.includes("\n") ? text.split("\n") : null;
-
-export const correctLabel = (item: TranscriptItem): string =>
-  item.case_title ? "Strongest choice" : optionsIn(item, item.correct_answer ?? "") ? "Correct answers" : "Correct answer";
 
 /** Blocks of text separated by a blank line. */
 export const paragraphs = (text: string): string[] =>

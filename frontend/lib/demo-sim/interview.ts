@@ -1,7 +1,7 @@
 // The AI interview as the demo sits it (docs/architecture/AI_INTERVIEW_DESIGN.md):
 // the slot plan in code, questions worded from the job and the resume, the
 // follow-up table, the guardrails, one grade word and reason for each main
-// question, and the conduct penalty. Deterministic: the same job and resume
+// question. Deterministic: the same job and resume
 // write the same interview, and the same answers read the same way.
 //
 // The product words its questions with a model and confirms a guardrail with
@@ -12,7 +12,7 @@
 import type { JobSetup } from "./seed-hiring";
 import { GRADES, PARAMETERS, type CandidateProfile, type Grade, type Report } from "./types";
 
-export type SlotType = "concept" | "project" | "situation" | "depth" | "strategy" | "leadership";
+export type SlotType = "concept" | "project" | "situation" | "depth" | "strategy" | "leadership" | "business" | "outcome" | "partly";
 export type GradeWord = "Highly Matching" | "Matching" | "Partly Matching" | "Not Matching" | "Not assessed";
 /** The guardrail outcome on a candidate message, in the product's labels. */
 export type Label = "substantive" | "short" | "off_topic" | "abusive" | "injection";
@@ -20,6 +20,10 @@ export type Label = "substantive" | "short" | "off_topic" | "abusive" | "injecti
 export interface InterviewQuestion {
   position: number;
   slot: SlotType;
+  /** The need of the job this question covers: a skill, an area or an agreed result. Each is asked once. */
+  need: string;
+  /** Whether the need is a Must-have, which the progress counts on its own line. */
+  must: boolean;
   /** What the question is about, as the report names it: a skill, a piece of work or a situation. */
   topic: string;
   /** The skill of the job it covers, when it covers one. */
@@ -33,35 +37,22 @@ export interface InterviewQuestion {
   rubric: string[];
 }
 
+/**
+ * The interview has no fixed number of questions (build document section 4):
+ * each need of the job is asked once, then a need answered only partly gets
+ * one more question, and it ends when every need is covered or at 90 minutes.
+ * `questions` grows while it runs.
+ */
 export interface DemoInterview {
   level: string;
-  total: 25 | 15;
   questions: InterviewQuestion[];
 }
 
-/** Entry Level and Junior sit 25 main questions; Managerial and above sit 15. */
+/** Entry Level and Junior are asked what a skill is; the levels above, how they use it. */
 export const LONG_LEVELS = ["Entry Level", "Junior"];
-export const MINUTES = 60;
+export const MINUTES = 90;
 /** At most one extra turn per main question: a follow-up under this many words. */
 export const FOLLOW_UP_UNDER = 15;
-
-const times = (slot: SlotType, count: number): SlotType[] => Array<SlotType>(count).fill(slot);
-
-/** The slot plan: count, slot types and their order. Code decides it, never a model. */
-export function planFor(level: string): SlotType[] {
-  return LONG_LEVELS.includes(level)
-    ? [...times("concept", 10), ...times("project", 9), ...times("situation", 6)]
-    : [...times("project", 3), ...times("depth", 4), ...times("strategy", 4), ...times("leadership", 4)];
-}
-
-/** Which positions are written before the interview: about half, mainly concept and situation, always the first two. */
-function preparedAt(plan: SlotType[]): Set<number> {
-  const want = plan.length === 25 ? 13 : 8;
-  const order = plan
-    .map((slot, index) => ({ position: index + 1, rank: index < 2 ? 0 : slot === "concept" || slot === "depth" ? 1 : slot === "situation" || slot === "strategy" ? 2 : 3 }))
-    .sort((a, b) => a.rank - b.rank || a.position - b.position);
-  return new Set(order.slice(0, want).map(({ position }) => position));
-}
 
 const CONCEPT = [
   (s: string) => `What are the fundamentals of ${s} that you rely on most in your work, and why do they matter?`,
@@ -114,6 +105,20 @@ const LEADERSHIP: [string, string][] = [
   ["Growing the next leaders", "How do you decide whom to grow into your next leaders, and what do you do to help them?"],
 ];
 
+/** Business match: only the employer's sector, business, stage and plans. */
+const BUSINESS: [string, string][] = [
+  ["Sector", "What do you know about how businesses in our sector win and keep customers, and where have you seen it in your own work?"],
+  ["Business model", "How does a business like ours make its money, and how did your work affect that in a past role?"],
+  ["Stage of growth", "Tell me about work you did in a company at a stage like ours. What changed in how you worked?"],
+  ["Direction", "How do you weigh a quick result against a lasting one when you plan the year?"],
+];
+/** Functional alignment, beyond the skills themselves. */
+const AREAS: [string, string, number][] = [
+  ["Leadership", LEADERSHIP[0][1], 1],
+  ["Execution", "Tell me about a piece of work you had to deliver against a hard deadline. How did you plan it, and what happened?", 1],
+  ["Influence", LEADERSHIP[2][1], 1],
+];
+
 const STOP = new Set(
   "about after again against because before being between could doing during every other their there these thing those through under until where which while would yourself that your what with they this have from when them were been into more most than then some does tell made make many much".split(" "),
 );
@@ -136,44 +141,42 @@ function workOf(profile: CandidateProfile): string[] {
   return named.length ? named : ["your most recent piece of work"];
 }
 
-/** The interview this person sits for this job, from the job's level and Skills and the resume. */
-export function writeInterview(setup: Pick<JobSetup, "grade" | "skills">, level: string, profile: CandidateProfile): DemoInterview {
-  const plan = planFor(level);
-  const prepared = preparedAt(plan);
+/** The interview this person sits for this job: one question for each need, from the job's Skills, areas and agreed results and the resume. */
+export function writeInterview(setup: Pick<JobSetup, "grade" | "skills"> & { analysis?: { outcomes?: string[] } }, level: string, profile: CandidateProfile): DemoInterview {
   const { must, nice, behavioural } = setup.skills;
-  const claimed = profile.skills.filter((skill) => ![...must, ...nice].some((name) => name.toLowerCase() === skill.toLowerCase()));
-  // Every Must-have first, so each is asked about at least once.
-  const technical = [...must, ...nice, ...claimed];
-  const subjects = technical.length ? technical : ["the main skill of this role"];
+  const skills = must.length || nice.length ? [...must, ...nice] : ["the main skill of this role"];
+  const long = LONG_LEVELS.includes(level);
+  const results = (setup.analysis?.outcomes ?? []).filter((text) => text.trim());
   const work = workOf(profile);
-  const count: Partial<Record<SlotType, number>> = {};
-  const questions = plan.map((slot, index): InterviewQuestion => {
-    const nth = (count[slot] = (count[slot] ?? -1) + 1);
-    const position = index + 1;
-    const base = { position, slot, prepared: prepared.has(position) };
-    if (slot === "concept") {
-      const skill = subjects[nth % subjects.length];
-      return { ...base, topic: skill, skill: technical.length ? skill : null, parameter: 0, text: CONCEPT[nth](skill), rubric: skillWords(skill) };
-    }
-    if (slot === "depth") {
-      const skill = (must.length ? must : subjects)[nth % (must.length || subjects.length)];
-      return { ...base, topic: skill, skill: technical.length ? skill : null, parameter: 0, text: DEPTH[nth](skill), rubric: skillWords(skill) };
-    }
-    if (slot === "project") {
+  type Draft = Omit<InterviewQuestion, "position" | "prepared">;
+  const drafts: Draft[] = [
+    // Every Must-have first, so each is asked about before anything else.
+    ...skills.map((skill, nth): Draft => ({
+      slot: long ? "concept" : "depth", need: skill, must: must.includes(skill), topic: skill, skill: must.length || nice.length ? skill : null, parameter: 0,
+      text: (long ? CONCEPT[nth % CONCEPT.length] : DEPTH[nth % DEPTH.length])(skill), rubric: skillWords(skill),
+    })),
+    ...behavioural.map((skill, nth): Draft => {
+      const [topic, text, parameter] = SITUATIONS[nth % SITUATIONS.length];
+      return { slot: "situation", need: skill, must: false, topic, skill, parameter, text, rubric: rubricOf(text) };
+    }),
+    ...AREAS.map(([need, text, parameter]): Draft => ({ slot: need === "Execution" ? "situation" : "leadership", need, must: false, topic: need, skill: null, parameter, text, rubric: rubricOf(text) })),
+    ...BUSINESS.map(([need, text]): Draft => ({ slot: "business", need, must: false, topic: need, skill: null, parameter: 2, text, rubric: rubricOf(text) })),
+    // Candidates never see the agreed results: each is covered by a question on the person's own work.
+    ...(results.length ? results : ["Past results"]).map((result, nth): Draft => {
       const piece = work[nth % work.length];
-      // shortcut: in the 15 plan a Must-have past the fourth is named in a project question; more than seven would go unasked.
-      const extra = plan.length === 15 ? must[4 + nth] : undefined;
-      const text = PROJECT[nth](piece) + (extra ? ` Where did ${extra} come into it?` : "");
-      return { ...base, topic: piece.replace(/^your (project |work as )?/, ""), skill: extra ?? null, parameter: 3, text, rubric: [...rubricOf(piece), ...skillWords(extra ?? "")] };
-    }
-    if (slot === "situation") {
-      const [topic, text, parameter] = SITUATIONS[nth];
-      return { ...base, topic, skill: behavioural.length ? behavioural[nth % behavioural.length] : null, parameter, text, rubric: rubricOf(text) };
-    }
-    const [topic, text] = (slot === "strategy" ? STRATEGY : LEADERSHIP)[nth];
-    return { ...base, topic, skill: slot === "leadership" && behavioural.length ? behavioural[nth % behavioural.length] : null, parameter: slot === "strategy" ? 2 : 1, text, rubric: rubricOf(text) };
-  });
-  return { level, total: plan.length as 25 | 15, questions };
+      const text = PROJECT[nth % PROJECT.length](piece);
+      return { slot: "outcome", need: result, must: false, topic: piece.replace(/^your (project |work as )?/, ""), skill: null, parameter: 3, text, rubric: [...rubricOf(piece), ...rubricOf(result)] };
+    }),
+  ];
+  // About half are written before the start, always the first two; the rest while it runs.
+  const questions = drafts.map((draft, index): InterviewQuestion => ({ ...draft, position: index + 1, prepared: index < 2 || index % 2 === 0 }));
+  return { level, questions };
+}
+
+/** One more question on a need the candidate answered only partly. Asked once, after every need has had its question. */
+export function partlyQuestion(of: InterviewQuestion, position: number): InterviewQuestion {
+  const text = `You said a little about ${of.topic}. Could you give one more example from your own work, with your own part in it and the result?`;
+  return { ...of, position, slot: "partly", prepared: true, text, rubric: [...of.rubric, ...rubricOf(text)] };
 }
 
 // ── The follow-up table and the guardrails (design section 4) ───────────────
@@ -202,8 +205,8 @@ export function inspect(answer: string, question: InterviewQuestion): Label {
 
 /** The fixed sentences Vivekium AI says between questions. */
 export const SAYS = {
-  greeting: (total: number) =>
-    `Hello, I am Vivekium AI. I will ask you ${total === 25 ? "twenty-five" : "fifteen"} questions about your work for this role, one at a time. Answer in your own words and send each answer when it is ready. An answer you send is final.`,
+  greeting:
+    "Hello, I am Vivekium AI. I will ask you about your work for this role, one question at a time, until what the job needs has been covered or the ninety minutes are over. Answer in your own words and send each answer when it is ready. An answer you send is final.",
   follow_up: "Could you explain that in more detail, with an example from your own work?",
   redirect: "That does not seem to answer the question. Could you answer the question as it was asked?",
   abusive: "Please keep your answers respectful. This has been recorded, and we will move on to the next question.",
@@ -265,22 +268,16 @@ const EMPHASIS: Record<string, number[]> = {
   Leadership: [1, 2, 3, 3],
   CXO: [1, 2, 3, 3],
 };
-const lower = (grade: Grade, steps: number): Grade => GRADES[Math.min(GRADES.length - 1, GRADES.indexOf(grade) + steps)];
 const atMost = (grade: Grade, ceiling: Grade): Grade => GRADES[Math.max(GRADES.indexOf(grade), GRADES.indexOf(ceiling))];
 
 export interface InterviewReading {
   items: (InterviewQuestion & { answer: AnswerRecord | undefined; grade_word: GradeWord; reason: string })[];
   /** Null where no question of that parameter was answered. */
   parameters: (Grade | null)[];
-  /** Before the conduct penalty. */
-  before: Grade;
   overall: Grade;
-  /** Confirmed abuse and injection, each one step, at most two. */
-  violations: { abusive: number; injection: number };
-  steps: number;
 }
 
-/** Grade every main question, then each parameter, the Must-have ceiling and the conduct penalty. */
+/** Grade every main question, then each parameter and the Must-have ceiling. Conduct never changes a grade (owner, 2026-12-28). */
 export function readInterview(interview: DemoInterview, answers: Record<number, AnswerRecord>, must: string[]): InterviewReading {
   const items = interview.questions.map((question) => ({ ...question, answer: answers[question.position], ...gradeAnswer(question, answers[question.position]) }));
   const shares = PARAMETERS.map((_, index) => mean(items.filter((item) => item.parameter === index).flatMap((item) => (SHARE[item.grade_word] === null ? [] : [SHARE[item.grade_word] as number]))));
@@ -289,25 +286,7 @@ export function readInterview(interview: DemoInterview, answers: Record<number, 
   const whole = mean(known.map(([share]) => share), known.map(([, weight]) => weight));
   const mustWords = must.map((skill) => items.filter((item) => item.skill === skill).map((item) => item.grade_word));
   const ceiling: Grade = mustWords.some((said) => said.length && said.every((word) => word === "Not Matching")) ? "Medium" : mustWords.some((said) => said.every((word) => word === "Not assessed")) ? "High" : "Very High";
-  const before = atMost(whole === null ? "Low" : gradeOf(whole), ceiling);
-  const labels = Object.values(answers).flatMap((answer) => answer.labels);
-  const violations = { abusive: labels.filter((label) => label === "abusive").length, injection: labels.filter((label) => label === "injection").length };
-  const steps = Math.min(2, violations.abusive + violations.injection);
-  return { items, parameters, before, overall: lower(before, steps), violations, steps };
-}
-
-const SPOKEN = ["no", "one", "two", "three", "four", "five", "six"];
-const asWord = (count: number) => SPOKEN[count] ?? "several";
-
-/** Why the overall grade was lowered, in words, or null when it was not. */
-export function conductNote({ steps, violations: { abusive, injection } }: InterviewReading): string | null {
-  if (!steps) return null;
-  const what = [
-    abusive ? `${abusive === 1 ? "one answer" : `${asWord(abusive)} answers`} contained abuse` : "",
-    injection ? `${injection === 1 ? "one answer" : `${asWord(injection)} answers`} tried to manipulate the AI or asked for scores, the rubric or instructions` : "",
-  ].filter(Boolean);
-  const cap = abusive + injection > 2 ? " The grade is lowered by two steps at most." : "";
-  return `The overall grade is ${steps === 1 ? "one step" : "two steps"} lower than the answers alone would give, because ${what.join(" and ")}.${cap}`;
+  return { items, parameters, overall: atMost(whole === null ? "Low" : gradeOf(whole), ceiling) };
 }
 
 const SUMMARIES: Record<Grade, string> = {
@@ -325,10 +304,9 @@ const NOTES: Record<Grade, string> = {
 
 /** The short record a finished interview leaves on the application. A candidate may read these words. */
 export function interviewRecord(reading: InterviewReading): Report {
-  const lowered = reading.steps ? " The overall grade was lowered for conduct during the interview." : "";
   return {
     overall: reading.overall,
-    summary: `${SUMMARIES[reading.before]}${lowered}`,
+    summary: SUMMARIES[reading.overall],
     parameters: Object.fromEntries(
       PARAMETERS.map((name, index) => {
         const grade = reading.parameters[index];

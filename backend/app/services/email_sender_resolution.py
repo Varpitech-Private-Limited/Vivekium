@@ -55,6 +55,7 @@ PLATFORM_TEMPLATES: frozenset[str] = frozenset(
         "credit_warning_low",
         "credit_warning_critical",
         "credit_invoice",
+        "trial_ending",
     }
 )
 

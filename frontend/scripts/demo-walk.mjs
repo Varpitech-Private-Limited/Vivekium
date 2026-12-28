@@ -11,7 +11,7 @@
  * through the navigation once more by clicking, and signs out.
  *
  * Two whole AI interviews are taken as well (`INTERVIEWS`), an Entry Level one
- * of 25 main questions and a CXO one of 15: the hiring team sends the
+ * and a CXO one, each asking every need of the job once: the hiring team sends the
  * invitation, the candidate opens the email, scrolls the terms to the end and
  * ticks them, answers Join and Stay, passes the system check and goes
  * fullscreen, answers every question in the chat (the first one too short, so
@@ -35,8 +35,9 @@
  *   - a control that is shown and cannot be pressed;
  *   - a word about the provider side of the product or the staff host;
  *   - a number shown as a candidate's score or percentage;
- *   - an interview that is not exactly 25 or 15 main questions, a short answer
- *     with no follow-up, or a microphone shown in the demo;
+ *   - an interview that does not ask every need once and end there, a counter
+ *     that changes its total or goes back, a short answer with no follow-up, a
+ *     report whose conversation is not every answer sent, or a microphone shown in the demo;
  *   - a page that scrolls sideways at 1440 or 360 px.
  *
  * Usage: start `next dev -p <port>`, then
@@ -69,13 +70,14 @@ const REACH = { "p-owner": 8, "p-hr": 8, "p-admin": 8, "p-chro": 8 };
 const partsOf = (person) => (person.portal !== "company" ? 1 : Number(process.env.PARTS ?? (SHARDS > 1 ? (REACH[person.id] ?? 2) : 1)));
 
 /**
- * The interviews taken from the invitation to the PDF: Entry Level (25 main
- * questions) and CXO (15). Each candidate applies first, the job's level is
- * set, and the job is matched.
+ * The interviews taken from the invitation to the PDF: Entry Level and CXO, each
+ * ending once every need of the job is covered (there is no fixed number of
+ * questions: build document section 4). Each candidate applies first, the job's
+ * level is set, and the job is matched.
  */
 const INTERVIEWS = [
-  { id: "interview-entry", job: "job-accounts-assistant", level: "Entry Level", total: 25, title: "Accounts Assistant", candidate: "cand-isha", team: "p-owner" },
-  { id: "interview-cxo", job: "job-backend", level: "CXO", total: 15, title: "Senior Backend Engineer", candidate: "cand-devika", team: "p-owner" },
+  { id: "interview-entry", job: "job-accounts-assistant", level: "Entry Level", title: "Accounts Assistant", candidate: "cand-isha", team: "p-owner" },
+  { id: "interview-cxo", job: "job-backend", level: "CXO", title: "Senior Backend Engineer", candidate: "cand-devika", team: "p-owner" },
 ];
 /** Vivekium AI's fixed follow-up (`lib/demo-sim/interview.ts` SAYS.follow_up). */
 const FOLLOW_UP = "Could you explain that in more detail, with an example from your own work?";
@@ -111,6 +113,14 @@ const HUB = /^\/(|demo|login|company\/login|portal\/login)$/;
  *  email opens) is the same for everyone: the first person of each workspace walks it. */
 const WORKSPACE = /^\/(org|portal|apply)\b/;
 
+/** Why an invitation may not start (`job_posting.py`): the page that says one is the product's answer, not an error. */
+const START_REFUSED = [
+  "This job has closed, so this interview can no longer be started.",
+  "This job is on hold, so this assessment cannot be started now.",
+  "The 30 days for this job are over, so this assessment can no longer be started.",
+];
+const refusedStart = (text) => START_REFUSED.some((sentence) => text.includes(sentence));
+
 /**
  * Answers the product gives too, so not faults: `[method, path, statuses, why]`,
  * and the sentence it must hold where another answer there would be a fault.
@@ -134,8 +144,9 @@ const EXPECTED = [
   ["POST", /^\/api\/v2\/assessments\/jobs\/[^/]+\/skills(\/bulk)?$/, [409], "adding a skill that is already in another list; the walk types the same words everywhere", "is already an entry under"],
   ["POST", /\/skills\/save$/, [409], "saving the skills of a job that has no must-have skill"],
   ["POST", /^\/(auth\/password-(change|reset)|company-onboarding\/code)\//, [400, 429], "a security code that is wrong, or asked for twice within a minute"],
-  ["POST", /^\/jobs\/generate-jd$/, [402], "a company whose plan is used up; the page shows this sentence", "Your reports are used up, so new jobs cannot be created."],
+  ["POST", /^\/jobs\/generate-jd$/, [402], "a company whose credits are used up; the page shows this sentence", "Your credits are used up, so new jobs cannot be created."],
   ["POST", /^\/auth\/firebase\/session$/, [403], "joining by signing in, with an address that has no account yet"],
+  ...START_REFUSED.map((sentence) => ["GET", /^\/api\/v2\/assessments\/conversations\/links\/[^/]+\/consent$/, [409], "an invitation on a job that is closed, held or past its 30 days; the page says why it cannot start", sentence]),
 ];
 
 /** Runs in every page before its own code: records what the page says and gets. */
@@ -356,7 +367,10 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
       if (kind === "status" && projects && / GET \/repos\//.test(text)) continue;
       fault(kind, text);
     }
-    for (const [kind, text] of await page.evaluate(inspect).catch(() => [])) fault(kind, text);
+    for (const [kind, text] of await page.evaluate(inspect).catch(() => [])) {
+      if (kind === "error screen" && refusedStart(await page.locator("main").innerText({ timeout: 2000 }).catch(() => ""))) continue;
+      fault(kind, text);
+    }
   };
   const shot = async (name) => SHOTS && page.screenshot({ path: join(SHOTS, `${interview?.id ?? projects ?? person.id}${name.replace(/[^\w-]+/g, "_").slice(0, 90)}.png`) }).catch(() => undefined);
 
@@ -434,31 +448,38 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
     fault("project", `the assessment did not say ${words.source} but "${(await page.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 200)}"`);
   };
   /** Sit the interview that is open: the screens before it, then every question in the
-   *  chat. `total` is what the job's level asks for, or null to take the count the page shows. */
-  const converse = async (total) => {
+   *  chat. There is no fixed number of questions: the page counts the needs covered (one
+   *  line for the Must-haves, one for the rest), and the interview ends when every need is covered. */
+  let answersSent = 0;
+  const converse = async () => {
     const main = () => page.locator("main").innerText({ timeout: 2000 }).catch(() => "");
-    let expected = total;
+    let expected = null;
     let steps = 0;
     let sent = 0;
-    let reached = 0;
+    let covered = 0;
     let followed = false;
     let idle = 0;
     const end = Date.now() + 20 * 60_000;
     while (Date.now() < end && idle < 200) {
       const text = await main();
-      const at = /Question (\d+) of (\d+)/.exec(text);
+      const at = /Must-have needs: (\d+) of (\d+) covered(?:\.?\s+Other needs: (\d+) of (\d+) covered)?/.exec(text);
       if (at) {
-        expected ??= Number(at[2]);
-        reached = Math.max(reached, Number(at[1]));
-        if (Number(at[2]) !== expected || ![25, 15].includes(expected)) fault("interview not whole", `"${at[0]}" in an interview of ${expected} questions`);
+        const needs = Number(at[2]) + Number(at[4] ?? 0);
+        expected ??= needs;
+        const now = Number(at[1]) + Number(at[3] ?? 0);
+        if (needs !== expected) fault("interview not whole", `"${at[0]}" in an interview of ${expected} needs`);
+        if (now < covered) fault("interview not whole", `"${at[0]}" after ${covered} were covered`);
+        covered = Math.max(covered, now);
       }
       if (/your interview is complete/i.test(text)) {
         await shot(`${interview ? "" : where}_done`);
-        if (reached !== expected) fault("interview not whole", `reached question ${reached} of ${expected}`);
-        // Every main question once, and the first one twice: its follow-up.
-        if (sent !== expected + 1) fault("interview not whole", `${sent} answers sent for ${expected} questions and one follow-up`);
+        // The counter shows the needs covered before the question on screen, so the last question is need covered + 1.
+        if (covered + 1 < expected) fault("interview not whole", `ended at need ${covered + 1} of ${expected}`);
+        // Every need once, and the short first answer once more: its follow-up. Full answers leave nothing to ask again.
+        if (sent !== expected + 1) fault("interview not whole", `${sent} answers sent for ${expected} needs and one follow-up`);
         if (!followed) fault("interview not whole", "the short first answer earned no follow-up");
         if (process.env.VERBOSE) console.log(`  ${person.id} ${where}: ${sent} answers, ${steps} presses`);
+        answersSent = sent;
         return steps;
       }
       if (/A project needs your attention/.test(text)) {
@@ -594,9 +615,9 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
     await press(page.getByRole("button", { name: "Start assessment" }), "Start assessment");
     await sitUntil(/Your project is still being read|Your questions draw on the projects you added/);
     await shot("_waits");
-    if (/Question \d+ of \d+/.test(await page.locator("main").innerText())) fault("project", "the interview started while a project was being read");
+    if (/needs: \d+ of \d+ covered/.test(await page.locator("main").innerText())) fault("project", "the interview started while a project was being read");
     release();
-    await sitUntil(/Question \d+ of \d+/);
+    await sitUntil(/needs: \d+ of \d+ covered/);
 
     // Nothing is asked of GitHub again by opening the page.
     where = `${projects}: the page opened again`;
@@ -610,7 +631,7 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
 
   /** One interview from the invitation to the PDF, on one set of sample data. */
   if (interview) {
-    const { job, title, id, level, total } = interview;
+    const { job, title, id, level } = interview;
     where = `${id}: applying and matching`;
     last = OPENING;
     await open("/portal");
@@ -636,9 +657,17 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
 
     where = `${id}: sending the invitation`;
     await load(`/org/candidates?job=${job}`);
-    const row = page.getByRole("checkbox", { name: new RegExp(person.name, "i") }).first();
-    await press(row, `tick ${person.name}`);
-    await press(page.getByRole("button", { name: "Send assessment invitations" }), "Send assessment invitations");
+    await press(page.getByRole("button", { name: "Send assessments", exact: true }), "Send assessments");
+    // Ten rows to a page: the candidate may be on a later one.
+    const tick = page.getByRole("checkbox", { name: `Tick ${person.name}` }).first();
+    for (let turn = 0; turn < 10 && !(await tick.isVisible().catch(() => false)); turn += 1) {
+      const next = page.getByRole("button", { name: "Next", exact: true });
+      if (!(await next.isEnabled().catch(() => false))) break;
+      await press(next, "Next page");
+    }
+    await press(tick, `tick ${person.name}`);
+    await press(page.getByRole("group", { name: "Send assessments" }).getByRole("button", { name: "Send", exact: true }), "Send");
+    await press(page.getByRole("dialog").getByRole("button", { name: "OK", exact: true }), "OK, send the email");
     await shot("_invited");
 
     where = `${id}: opening the invitation`;
@@ -649,16 +678,16 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
     await page.waitForURL(`**/portal/assessments/${link}`, { timeout: 30_000 }).catch(() => fault("navigation", `the invitation opened ${page.url()}`));
     await quiet(page);
     where = `${id}: sitting`;
-    presses += await converse(total);
+    presses += await converse();
 
     where = `${id}: reading the report`;
     await become(team);
     await load(`/org/jobs/${job}/vhint/${link}`);
     await collect();
-    // One grade word for each main question, and the follow-up beside the first.
-    const words = await page.locator("#vhint-transcript h4").count();
-    if (words !== total) fault("interview not whole", `the report shows ${words} questions for ${total}`);
-    if (!(await page.locator("#vhint-transcript").getByText(FOLLOW_UP).count())) fault("interview not whole", "the report does not show the follow-up");
+    // One numbered line for each answer sent, the follow-up's as a line of its own.
+    const lines = await page.locator("#vhint-conversation li").count();
+    if (lines !== answersSent) fault("interview not whole", `the report shows ${lines} lines for ${answersSent} answers sent`);
+    if (!(await page.locator("#vhint-conversation").getByText(FOLLOW_UP).count())) fault("interview not whole", "the report does not show the follow-up");
     await shot("_report");
     last = "Download V-HINT Report (PDF)";
     const file = page.waitForEvent("download", { timeout: 60_000 }).catch(() => null);
@@ -866,7 +895,8 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
     if (path.startsWith("/portal/assessments/")) {
       where = `${path} (sitting)`;
       await open(path);
-      presses += await converse(null);
+      // An invitation that may no longer start says why; there is nothing to sit.
+      if (!refusedStart(await page.locator("main").innerText({ timeout: 2000 }).catch(() => ""))) presses += await converse();
     }
   }
 

@@ -14,10 +14,12 @@ import {
   formatDate,
   formatMoment,
   hasResult,
+  narrowQuery,
   periodWords,
   targetWords,
   type IntelligenceSource,
   type MetricDetail,
+  type MetricSegment,
 } from "@/lib/intelligence";
 import { countsLine, MetricResult, StatusWord } from "./metric-result";
 import { SelectField } from "./schema-fields";
@@ -39,12 +41,17 @@ function Detail({
   currency,
   jobHref,
   onSegment,
+  narrowed,
+  onNarrow,
 }: {
   metric: MetricDetail;
   timezone?: string;
   currency?: string;
   jobHref: (id: string) => string;
   onSegment: (value: string) => void;
+  /** The breakdown row whose records are shown, if one was opened. */
+  narrowed: MetricSegment | null;
+  onNarrow: (segment: MetricSegment | null) => void;
 }) {
   const { evidence } = metric;
   return (
@@ -107,7 +114,22 @@ function Detail({
               {metric.segments.map((segment) => (
                 <tr key={segment.label} className="border-t border-border align-top">
                   <th scope="row" className="break-words py-2 pr-3 text-left font-medium">{segment.label}</th>
-                  <td className="break-words py-2 pr-3">{segment.value === null || !segment.display ? "N/A" : segment.display}</td>
+                  <td className="break-words py-2 pr-3">
+                    {segment.value === null || !segment.display ? (
+                      "N/A"
+                    ) : segment.word || segment.job_id ? (
+                      <button
+                        type="button"
+                        className="font-semibold underline underline-offset-2"
+                        aria-label={`Open the records for ${segment.label}`}
+                        onClick={() => onNarrow(segment)}
+                      >
+                        {segment.display}
+                      </button>
+                    ) : (
+                      segment.display
+                    )}
+                  </td>
                   <td className="break-words py-2">{countsLine({ ...segment, unit: metric.unit }) ?? "No records"}</td>
                 </tr>
               ))}
@@ -118,6 +140,14 @@ function Detail({
         )}
       </Block>
       <Block title="Records">
+        {narrowed ? (
+          <p className="mb-2">
+            Records for {narrowed.label}.{" "}
+            <button type="button" className="underline underline-offset-2" onClick={() => onNarrow(null)}>
+              Show every record
+            </button>
+          </p>
+        ) : null}
         {metric.records.length ? (
           <>
             <p>Showing {countWords(metric.records.length)} of {countWords(metric.records_total)} records you may open.</p>
@@ -179,8 +209,17 @@ export function MetricPanel({
   const [loaded, setLoaded] = React.useState<{ key: string; query: string; metric?: MetricDetail; error?: string } | null>(null);
   const [attempt, setAttempt] = React.useState(0);
   const [segment, setSegment] = React.useState("");
-  React.useEffect(() => setSegment(""), [metricId]);
-  const asked = [query, segment ? `segment_by=${encodeURIComponent(segment)}` : ""].filter(Boolean).join("&");
+  const [narrowed, setNarrowed] = React.useState<MetricSegment | null>(null);
+  React.useEffect(() => {
+    setSegment("");
+    setNarrowed(null);
+  }, [metricId]);
+  const regroup = (value: string) => {
+    setSegment(value);
+    setNarrowed(null);
+  };
+  const base = narrowed ? narrowQuery(query, narrowed) : query;
+  const asked = [base, segment ? `segment_by=${encodeURIComponent(segment)}` : ""].filter(Boolean).join("&");
   const key = `${metricId}?${asked}#${attempt}`;
   // Regrouping keeps the panel on screen; another measure or filter does not.
   const current = loaded && (loaded.key === key || (loaded.metric?.id === metricId && loaded.query === query)) ? loaded : null;
@@ -221,7 +260,15 @@ export function MetricPanel({
             action={<Button variant="outline" onClick={() => setAttempt((count) => count + 1)}>Try again</Button>}
           />
         ) : current?.metric ? (
-          <Detail metric={current.metric} timezone={timezone} currency={currency} jobHref={jobHref} onSegment={setSegment} />
+          <Detail
+            metric={current.metric}
+            timezone={timezone}
+            currency={currency}
+            jobHref={jobHref}
+            onSegment={regroup}
+            narrowed={narrowed}
+            onNarrow={setNarrowed}
+          />
         ) : (
           <LoadingText lines={8} label="Loading the definition" />
         )}

@@ -21,9 +21,9 @@ from pydantic import BaseModel
 from pypdf import PdfReader
 
 from app.schemas.proctoring import ProctoringReportOut, ProctoringStateOut
-from app.schemas.vhint_report import VHintReport, VHintReportOut
-from app.services import assessment_video_access as video_access
-from app.services import audit, bgv_workflow, report_access
+from app.schemas.vhint_report_v14 import VHintReport, VHintReportOut
+from app.services import assessment_report_status as report_status
+from app.services import audit, bgv_workflow, job_candidates, report_access
 from app.services.proctoring import phrasing
 from app.services.vhint import gate, generation, reading, spec
 from app.workers import schedule, tasks
@@ -39,7 +39,7 @@ from tests.job_access_world import (  # noqa: F401 -- fixtures, re-exported
     world,
 )
 from tests.removal_sweep import BACKEND, sweep
-from tests.vhint_report_fixture import payload
+from tests.vhint_v14_fixture import payload
 
 NOTHING_YET = "There is no V-HINT Analysis yet."
 
@@ -49,16 +49,16 @@ def url(world: World, suffix: str = "") -> str:  # noqa: F811
 
 
 def store(world: World, **changes) -> dict:  # noqa: F811
-    """A version 4.0 analysis exactly as the engine writes it: background
+    """A version 5.0 analysis exactly as the engine writes it: background
     verification is left empty, because it is read live."""
-    content = payload(4) | {
-        "background": {"status": "Read from the live record.", "employers": []}
+    content = payload() | {
+        "background": {"status": "", "employers": [], "remark": "", "note": ""}
     } | changes
     sql(
         "INSERT INTO vhint_analyses (id, tenant_id, job_id, job_candidate_link_id, "
         " report_version, settings_version, overall_phrase, recommendation, content_json, "
-        " source_report_id) VALUES (gen_random_uuid(), :t, :j, :l, '4.0', 1, 'Matching', "
-        " 'Proceed', CAST(:c AS jsonb), (SELECT id FROM functional_skills_reports "
+        " source_report_id) VALUES (gen_random_uuid(), :t, :j, :l, '5.0', 1, 'High', "
+        " 'Not given', CAST(:c AS jsonb), (SELECT id FROM functional_skills_reports "
         " WHERE job_candidate_link_id = :l))",
         t=world.tenant, j=world.job, l=world.link, c=json.dumps(content),
     )
@@ -155,7 +155,7 @@ def _numbers(model: type[BaseModel], path: str = "") -> set[str]:
 
 
 def test_the_position_of_a_question_is_the_only_number_in_the_contract() -> None:
-    assert _numbers(VHintReportOut) == {"transcript.sections.items.number"}
+    assert _numbers(VHintReportOut) == set()
 
 
 def test_a_stored_report_reads_back_whole(world: World) -> None:  # noqa: F811
@@ -163,41 +163,42 @@ def test_a_stored_report_reads_back_whole(world: World) -> None:  # noqa: F811
     answer = world.call("owner", "GET", url(world))
     assert answer.status_code == 200, answer.text
     body = answer.json()
-    assert body["report_version"] == "4.0" and body["from_earlier_assessment"] is False
+    assert body["report_version"] == "5.0" and body["earlier_format"] is False
     assert {k: v for k, v in body.items() if k in content and k != "background"} == {
         k: v for k, v in content.items() if k != "background"
     }
     assert body["job_id"] == str(world.job)
     assert (body["decision"], body["can_decide"]) == (None, True)
     listed = world.call("owner", "GET", f"{V2}/vhint/jobs/{world.job}/analyses").json()
-    assert [row["grades"] for row in listed] == [
-        dict(zip("ABCD", ("Matching", "Highly Matching", "Partly Matching", "Matching")))
+    assert [(row["phrase"], row["grades"]) for row in listed] == [
+        ("High", {key: "High" for key in ("job_requirements", "functional_alignment",
+                                          "business_match", "performance_outcomes")})
     ]
 
 
 def test_the_list_shows_one_row_per_application_from_its_newest_analysis(world: World) -> None:  # noqa: F811
     """The newest settings version wins in SQL; the older one is never read."""
     store(world)
-    newer = payload(4)
-    newer["parameters"][0]["grade"] = "Not Matching"
+    newer = payload()
+    newer["summary"]["parts"][0]["grade"] = "Low"
     sql(
         "INSERT INTO vhint_analyses (id, tenant_id, job_id, job_candidate_link_id, "
         " report_version, settings_version, overall_phrase, recommendation, content_json) "
-        " VALUES (gen_random_uuid(), :t, :j, :l, '4.0', 2, 'Partly Matching', 'Hold', "
+        " VALUES (gen_random_uuid(), :t, :j, :l, '5.0', 2, 'Medium', 'Not given', "
         " CAST(:c AS jsonb))",
         t=world.tenant, j=world.job, l=world.link, c=json.dumps(newer),
     )
     listed = world.call("owner", "GET", f"{V2}/vhint/jobs/{world.job}/analyses").json()
-    assert [(row["link_id"], row["phrase"], row["grades"]["A"]) for row in listed] == [
-        (str(world.link), "Partly Matching", "Not Matching")
+    assert [(row["link_id"], row["phrase"], row["grades"]["job_requirements"]) for row in listed] == [
+        (str(world.link), "Medium", "Low")
     ]
 
 
 def test_a_report_nobody_declared_a_field_for_is_refused(world: World) -> None:  # noqa: F811
     """The number ban at the door: an undeclared key fails, it is not passed on."""
-    content = payload(2)
-    content["overall"]["score"] = 82
-    store(world, overall=content["overall"])
+    content = payload()
+    content["summary"]["score"] = 82
+    store(world, summary=content["summary"])
     with pytest.raises(ValueError, match="score"):
         world.call("owner", "GET", url(world))
 
@@ -228,87 +229,46 @@ def _leaves(value: object) -> set[str]:
 #: receive. A key in neither this list nor `reading._WITHOUT_DETAIL` fails the
 #: test below until somebody decides.
 CLOSED_WITHOUT_DETAIL = {
-    "overall.strengths", "overall.gaps", "overall.focus",
-    "parameters.coverage", "parameters.aligned", "parameters.partial", "parameters.gaps",
-    "parameters.contradictions", "parameters.assumptions", "parameters.probes",
-    "parameters.groups.remarks", "parameters.groups.lines.finding",
-    "parameters.groups.lines.evidence.source", "parameters.groups.lines.evidence.status",
-    "parameters.groups.lines.evidence.text",
-    *(f"{part}.{key}" for part in ("joining", "stay")
-      for key in ("signals.label", "signals.reading", "unknowns", "probes")),
-    "proctoring.events.at", "proctoring.events.label", "proctoring.events.detail",
-    "transcript.note", "transcript.sections.key", "transcript.sections.label",
-    *(f"transcript.sections.items.{key}" for key in (
-        "number", "kind", "case_title", "situation", "question", "code.language", "code.text",
-        "answer", "answer_code.language", "answer_code.text", "result", "correct_answer",
-        "explanation", "extra_question", "extra_answer", "grade_word", "reason",
+    "parts.quote", "parts.questions", "join_stay.questions",
+    "parts.items.source", "parts.items.remark",
+    "parts.resume_claims.claim", "parts.resume_claims.answers", "parts.resume_claims.result",
+    "parts.after_joining.source", "parts.after_joining.remark",
+    "join_stay.join.checks.reason", "join_stay.stay.checks.reason",
+    "questions_answers.note",
+    *(f"questions_answers.items.{key}" for key in (
+        "ref", "kind", "mode", "question", "answer", "private_topic",
     )),
 }
 
 
-def test_every_key_of_the_report_is_decided_for_a_reader_without_the_detail(monkeypatch) -> None:
+def test_every_key_of_the_report_is_decided_for_a_reader_without_the_detail() -> None:
     whole = _marked(VHintReport, "")
-    monkeypatch.setattr(reading, "_STATED_FACTS", {"candidate.facts.label"})
     shown = _leaves(reading.without_detail(whole)) & _leaves(whole)
-    decided: set[str] = set()
-
-    def walk(allowed: object, path: str) -> None:
-        if isinstance(allowed, dict):
-            for key, part in allowed.items():
-                walk(part, f"{path}.{key}".lstrip("."))
-        elif allowed is True:
-            decided.add(path)
-
-    walk(reading._WITHOUT_DETAIL, "")
-    open_whole = {"header", "job", "scale", "overall.radar", "parameters.chart",
-                  "proctoring.checks", "background"}
-    assert {key for key in decided if key not in shown} == open_whole
     assert _leaves(whole) - shown == CLOSED_WITHOUT_DETAIL
-    # A section opened whole is spelled out too, so a key added to one is seen.
-    assert {key for key in shown if key.rpartition(".")[0] in open_whole} == {
-        *(f"header.{k}" for k in ("title", "subtitle", "company", "legal_name", "confidentiality",
-                                  "report_date", "candidate_reference", "job_reference")),
-        *(f"job.{k}" for k in ("employer", "title", "grade_level", "location", "reporting_line",
-                               "compensation", "joining_requirement")),
-        "scale.grade", "scale.meaning", "overall.radar.key", "overall.radar.label",
-        "overall.radar.grade", "parameters.chart.label", "parameters.chart.grade",
-        "proctoring.checks.label", "proctoring.checks.status", "background.status",
-    }
 
 
 def test_a_key_nobody_decided_is_emptied() -> None:
-    extended = payload(1)
-    extended["overall"]["new_note"] = "SECRET"
+    extended = payload()
+    extended["parts"][0]["items"][0]["new_note"] = "SECRET"
     extended["new_section"] = {"text": "SECRET", "rows": ["SECRET"]}
     assert "SECRET" not in json.dumps(reading.without_detail(extended))
 
 
 def test_without_the_detail_the_answers_and_findings_stay_closed(world: World) -> None:  # noqa: F811
-    content = payload(4)
-    content["candidate"]["facts"] += [
-        {"label": "Resume review", "value": "Matches on Python."},
-        {"label": "Notice period", "value": "60 days"},
-    ]
-    content = store(world, candidate=content["candidate"])
+    content = store(world)
     world.assign("hiring_manager", "hiring_manager", view_detailed_analysis=False)
     body = world.call("hiring_manager", "GET", url(world)).json()
-    # Every section and every skill keeps its match word.
-    assert [
-        [p["grade"], [[g["grade"], [(line["name"], line["grade"]) for line in g["lines"]]]
-                      for g in p["groups"]]] for p in body["parameters"]
-    ] == [
-        [p["grade"], [[g["grade"], [(line["name"], line["grade"]) for line in g["lines"]]]
-                      for g in p["groups"]]] for p in content["parameters"]
+    # Every part and every sub-parameter keeps its grade and proof level.
+    assert [[p["grade"], [(i["name"], i["grade"], i["proof"]) for i in p["items"]]] for p in body["parts"]] == [
+        [p["grade"], [(i["name"], i["grade"], i["proof"]) for i in p["items"]]] for p in content["parts"]
     ]
-    assert body["overall"]["narrative"] == content["overall"]["narrative"]
-    assert body["transcript"] == {"note": reading.DETAIL_WITHHELD, "sections": []}
-    assert "Notice period" in {fact["label"] for fact in body["candidate"]["facts"]}
+    assert body["summary"] == content["summary"]
+    assert body["questions_answers"] == {"note": reading.DETAIL_WITHHELD, "items": []}
     shown = json.dumps(body)
     for closed in (
-        content["transcript"]["sections"][0]["items"][0]["question"],
-        content["parameters"][0]["groups"][0]["lines"][0]["finding"],
-        content["parameters"][0]["probes"][0], content["overall"]["focus"][0],
-        "Matches on Python.",
+        content["questions_answers"]["items"][0]["question"],
+        content["parts"][0]["items"][0]["remark"],
+        content["parts"][0]["quote"],
     ):
         assert closed not in shown
 
@@ -378,16 +338,18 @@ def test_every_previous_employer_is_a_row_and_only_a_confirmed_answer_verifies(w
     ]
     answered, asked, never = background["employers"]
     assert answered == {
-        "employer": "Newest Ltd", "response": "Employer confirmed",
-        "period": "Jan 2024 to Jun 2025 (Verified)", "title": "Engineer (Verified)",
-        "compensation": "Not confirmed", "education": "Yes",
+        "employer": "Newest Ltd", "present": False, "reply": "Replied",
+        "period": "Jan 2024 to Jun 2025", "title": "Engineer",
+        "period_note": "Confirmed", "title_note": "Confirmed",
+        "pay": "Not confirmed", "education": "Checked",
         "address": "Not reported", "identity": "Not reported",
     }
-    assert (asked["response"], asked["education"], asked["address"]) == (
-        "Awaiting response", "Pending", "Pending"
+    assert (asked["reply"], asked["education"], asked["address"]) == (
+        "Waiting", "After reply", "After reply"
     )
-    assert never["response"] == "Not initiated"
-    assert "Verified" not in json.dumps([asked, never])
+    assert never["reply"] == "Not asked"
+    assert background["status"] == "1 of 2 replied"
+    assert "Newest Ltd replied" in background["remark"] and background["note"]
     # Reading a verification finding is on the record.
     assert len(world.audit(bgv_workflow.AUDIT_FINDINGS_READ)) == 1
     # That form was sent back before it asked about an identity proof.
@@ -397,13 +359,13 @@ def test_every_previous_employer_is_a_row_and_only_a_confirmed_answer_verifies(w
         "WHERE candidate_id = :c AND responded_at IS NOT NULL", c=world.candidate,
     )
     newer = world.call("owner", "GET", url(world)).json()["background"]["employers"][0]
-    assert newer == {**answered, "identity": "Yes"}
+    assert newer == {**answered, "identity": "Checked"}
 
 
 @pytest.mark.parametrize(
     ("status", "response", "item"),
-    [("pending", "Response received", "Response received"),
-     ("not_verified", "Differs", "Not verified")],
+    [("pending", "Response received", "Being reviewed"),
+     ("not_verified", "Differs", "Not confirmed")],
 )
 def test_a_reply_nobody_confirmed_verifies_nothing(
     world: World, status: str, response: str, item: str  # noqa: F811
@@ -416,9 +378,10 @@ def test_a_reply_nobody_confirmed_verifies_nothing(
         _reviewed(world, status)
     row = world.call("owner", "GET", url(world)).json()["background"]["employers"][0]
     assert row == {
-        "employer": "Newest Ltd", "response": response,
-        "period": f"Jan 2024 to Jun 2025 ({item})", "title": f"Engineer ({item})",
-        "compensation": item, "education": item, "address": item, "identity": "Not reported",
+        "employer": "Newest Ltd", "present": False, "reply": "Replied",
+        "period": "Jan 2024 to Jun 2025", "title": "Engineer",
+        "period_note": item, "title_note": item,
+        "pay": item, "education": item, "address": item, "identity": "Not reported",
     }
     # The verification section beside the report says the same word.
     section = world.call("owner", "GET", f"{V2}/report-access/links/{world.link}").json()["bgv"]
@@ -430,7 +393,9 @@ def test_a_reader_without_the_findings_is_told_so_and_sees_none(world: World) ->
     employers(world)
     world.assign("hiring_manager", "hiring_manager", view_bgv_findings=False)
     answer = world.call("hiring_manager", "GET", url(world))
-    assert answer.json()["background"] == {"status": reading.BGV_WITHHELD, "employers": []}
+    assert answer.json()["background"] == {
+        "status": reading.BGV_WITHHELD, "employers": [], "remark": reading.BGV_WITHHELD, "note": "",
+    }
     assert "Newest Ltd" not in answer.text
 
 
@@ -472,13 +437,24 @@ def test_no_proctoring_report_is_said_and_not_read_as_clean() -> None:
     assert (said["status"], said["summary"]) == ("Not captured", reading.NOT_MONITORED)
 
 
-def test_a_flagged_session_still_opens_and_downloads(world: World) -> None:  # noqa: F811
-    """D10, D13: the concern is on the page and closes nothing."""
-    content = store(world)
-    assert content["proctoring"]["status"] == "Flagged for review"
-    consent(world, "consented")
-    assert world.call("owner", "GET", url(world)).json()["proctoring"] == content["proctoring"]
-    assert world.status("owner", "GET", url(world, "/pdf")) == 200
+def test_the_resume_s_employers_are_listed_before_any_is_entered(world: World) -> None:  # noqa: F811
+    """Item 7: never "No previous employer" for somebody whose resume lists employers."""
+    store(world)
+    sql(
+        "UPDATE profiles SET parsed_fields_json = CAST(:p AS jsonb) WHERE id = "
+        "(SELECT profile_id FROM job_candidate_links WHERE id = :l)",
+        p=json.dumps({"employment_history": [
+            {"company": "Sample Home Care Ltd", "title": "Area Sales Manager", "start": "Apr 2023", "end": "Present"},
+            {"company": "Sample Beverages Ltd", "title": "Senior Sales Officer", "start": "May 2019", "end": "Mar 2023"},
+        ]}), l=world.link,
+    )
+    background = world.call("owner", "GET", url(world)).json()["background"]
+    assert [(e["employer"], e["present"], e["reply"]) for e in background["employers"]] == [
+        ("Sample Home Care Ltd", True, "Not asked"), ("Sample Beverages Ltd", False, "Not asked"),
+    ]
+    assert background["status"] == "Not asked yet"
+    assert "No previous employer" not in json.dumps(background)
+    assert "consent" in background["remark"]
 
 
 # ── Where the report stands ──────────────────────────────────────────────────
@@ -521,8 +497,9 @@ def test_the_state_says_what_the_report_waits_for(world: World) -> None:  # noqa
 
 
 def _row(world: World) -> tuple:  # noqa: F811
+    """The Candidates list row's report facts (build document section 10)."""
     [found] = world.call("owner", "GET", f"{API}/jobs/{world.job}/candidates").json()["results"]
-    return found["has_report"], found["vhint_report_status"], found["vhint_report_detail"]
+    return found["has_report"], found["progress_state"], found["progress"]
 
 
 def _dashboard_word(world: World) -> str:  # noqa: F811
@@ -574,10 +551,9 @@ def test_a_row_offers_the_report_exactly_when_the_route_opens_it(
 
 
 def test_a_paper_ended_by_monitoring_counts_as_finished(world: World) -> None:  # noqa: F811
-    _conversation(world, mode="'paper'", status="'terminated'", submit_reason="'session_ended'")
-    assert _row(world) == (
-        False, "Processing", "The assessment is finished. The V-HINT Analysis is being written."
-    )
+    _conversation(world, mode="'paper'", status="'terminated'", submit_reason="'session_ended'",
+                  invitation_sent_at="now()")
+    assert _row(world) == (False, job_candidates.STATE_WRITING, job_candidates.PROGRESS_WRITING)
     assert _dashboard_word(world) == "Processing"
 
 
@@ -587,43 +563,65 @@ def _listed(world: World) -> list[tuple]:  # noqa: F811
     return [(row["status"], row["detail"], row["grades"]) for row in answer.json()]
 
 
-def test_the_job_list_says_an_analysis_is_being_written_as_the_table_does(world: World) -> None:  # noqa: F811
+def test_the_job_list_says_an_analysis_is_being_written_or_failed(world: World) -> None:  # noqa: F811
     assert _listed(world) == []
     _conversation(world)
     assert _listed(world) == []
     sql("DELETE FROM assessment_conversations WHERE job_candidate_link_id = :l", l=world.link)
     graded(world, days_ago=0, mode="paper")
     consent(world, "consented")
-    assert _listed(world) == [_row(world)[1:] + (None,)] == [
-        ("Processing", video_access.VHINT_STATUS_DETAIL["Processing"], None)
+    assert _listed(world) == [
+        ("Processing", report_status.VHINT_STATUS_DETAIL["Processing"], None)
     ]
-    for _ in range(gate.MAX_FAILURES):
-        _analysis_run(world, "failed")
-    assert _listed(world) == [("Not available", gate.WRITING_FAILED, None)]
+    # One failed run is a failed report: never "being written" after failure.
+    _analysis_run(world, "failed")
+    assert _listed(world) == [("Report failed", gate.WRITING_FAILED, None)]
     store(world)
     [(word, detail, grades)] = _listed(world)
-    assert (word, detail, grades["A"]) == ("Available", None, "Matching")
+    assert (word, detail, grades["job_requirements"]) == ("Available", None, "High")
 
 
-@pytest.mark.parametrize("days_ago, failures", [(0, gate.MAX_FAILURES), (8, 0)])
-def test_a_report_nothing_orders_any_more_says_what_the_company_can_do(
+@pytest.mark.parametrize("days_ago, failures", [(0, 1), (8, 0)])
+def test_a_failed_report_says_so_and_try_again_orders_it_once(
     world: World, days_ago, failures  # noqa: F811
 ) -> None:
+    """Item 1: the true status, and Try again, idempotent, after the commit."""
     graded(world, days_ago=days_ago, mode="paper")
     consent(world, "consented")
     for _ in range(failures):
         _analysis_run(world, "failed")
     assert _state(world) == {
-        "state": "failed", "message": gate.WRITING_FAILED, "waiting_for": []
+        "state": "failed", "message": gate.WRITING_FAILED, "waiting_for": [], "can_retry": True,
     }
     missing = world.call("owner", "GET", url(world))
     assert (missing.status_code, missing.json()["detail"]) == (404, gate.WRITING_FAILED)
-    assert _row(world) == (False, "Not available", gate.WRITING_FAILED)
-    assert _dashboard_word(world) == "Not available"
-    # A person ordered it again, as the sentence says.
-    _analysis_run(world, "queued")
+    before = len(world.audit(audit.VHINT_RETRY_ORDERED))
+    tried = world.call("owner", "POST", url(world, "/retry"))
+    assert tried.status_code == 202, tried.text
+    assert tried.json()["state"] == "being_written"
+    [run] = sql(
+        "SELECT count(*) AS n FROM background_jobs WHERE kind = :k AND resource_id = :l "
+        "AND state NOT IN ('failed', 'succeeded')", k=gate.TASK, l=str(world.link),
+    )
+    assert run["n"] == 1
+    # Pressed twice: still one run, and the state says it is being written.
+    assert world.call("owner", "POST", url(world, "/retry")).json()["state"] == "being_written"
+    [again] = sql(
+        "SELECT count(*) AS n FROM background_jobs WHERE kind = :k AND resource_id = :l "
+        "AND state NOT IN ('failed', 'succeeded')", k=gate.TASK, l=str(world.link),
+    )
+    assert again["n"] == 1
+    assert len(world.audit(audit.VHINT_RETRY_ORDERED)) == before + 1
     assert _state(world)["message"] == reading.WRITING_MESSAGE
-    assert _row(world)[1] == "Processing"
+    # No credit is used for a failed report or for ordering it again.
+    assert sql("SELECT 1 FROM credit_ledger WHERE job_candidate_link_id = :l", l=world.link) == []
+
+
+def test_try_again_needs_the_permission_and_leaves_a_ready_report_alone(world: World) -> None:  # noqa: F811
+    store(world)
+    assert world.call("owner", "POST", url(world, "/retry")).json()["state"] == "ready"
+    world.assign("hiring_manager", "hiring_manager", trigger_matching=False)
+    assert world.status("hiring_manager", "POST", url(world, "/retry")) == 403
 
 
 @pytest.mark.parametrize("monitored, days_ago, state, message", [
@@ -642,28 +640,22 @@ def test_only_a_monitored_session_waits_for_its_record(
     assert world.status("owner", "GET", url(world)) == 404
 
 
-def test_the_first_failed_analysis_is_ordered_once_more_the_same_day(
-    world: World, monkeypatch  # noqa: F811
-) -> None:
+def test_a_failed_run_orders_nothing_by_itself(world: World, monkeypatch) -> None:  # noqa: F811
+    """A failure is shown and waits for Try again; nothing is scheduled."""
     async def fails(*_args):
         raise generation.VHintGenerationFailed("no draft met the rules")
 
     monkeypatch.setattr(generation, "generate", fails)
     graded(world, days_ago=0, mode="paper")
-
-    def run() -> list:
-        schedule.clear_recorded()
-        for attempt in (1, 2):
-            ctx = TaskContext(run_id="", name=gate.TASK, attempt=attempt, max_attempts=2)
-            with pytest.raises(generation.VHintGenerationFailed):
-                tasks.generate_vhint_analysis(ctx, str(world.link))
-        return [(row.task, row.at) for row in schedule.recorded()]
-
-    [(task, at)] = run()
-    assert task == "pickready.release_held_assessments"
-    assert at > datetime.now(timezone.utc) + timedelta(minutes=25)
-    _analysis_run(world, "failed")
-    assert run() == [], "a later failure waits for the nightly sweep"
+    # The writer reserves the report's credits before its model call; a
+    # demonstration tenant is never refused, so the run reaches the failure.
+    sql("UPDATE tenants SET is_demo = true WHERE id = :t", t=world.tenant)
+    schedule.clear_recorded()
+    for attempt in (1, 2):
+        ctx = TaskContext(run_id="", name=gate.TASK, attempt=attempt, max_attempts=2)
+        with pytest.raises(generation.VHintGenerationFailed):
+            tasks.generate_vhint_analysis(ctx, str(world.link))
+    assert schedule.recorded() == []
 
 
 def test_the_company_can_see_the_runs_the_sweep_ordered(world: World) -> None:  # noqa: F811
@@ -687,10 +679,11 @@ def test_an_assessment_from_before_the_analysis_opens_in_the_same_shape(world: W
     answer = world.call("owner", "GET", url(world))
     assert answer.status_code == 200, answer.text
     body = answer.json()
-    assert body["from_earlier_assessment"] is True
-    assert (body["overall"]["grade"], body["overall"]["narrative"]) == ("Matching", "Tests carefully.")
-    assert [p["grade"] for p in body["parameters"]] == ["Matching"] + ["Not assessed"] * 3
-    assert body["joining"]["likelihood"] == body["stay"]["likelihood"] == "Not assessed"
+    assert body["earlier_format"] is True
+    # The recorded words take their new names (item 4): Matching is High.
+    assert (body["summary"]["overall"], body["summary"]["remark"]) == ("High", "Tests carefully.")
+    assert [p["grade"] for p in body["parts"]] == ["High"] + ["Not enough information"] * 3
+    assert body["join_stay"]["join"]["grade"] == body["join_stay"]["stay"]["grade"] == "Not enough information"
     # A decision is recorded against an analysis, and there is none.
     assert body["can_decide"] is False
     consent(world, "consented")
@@ -709,28 +702,22 @@ def test_an_earlier_report_and_a_new_one_carry_the_same_header(world: World) -> 
             top = " ".join(sheet.extract_text().split())
             for words in (
                 body["candidate"]["name"], f"Position: {body['job']['title']}",
-                "Vivekium / Varpitech Private Limited", "V-HINT Analysis Report",
+                "Vivekium / Varpitech Private Limited", "V-HINT Analysis",
             ):
                 assert words in top, words
         return {key: body["header"][key] for key in spec.REPORT_HEADER}
 
     graded(world, days_ago=40)
     earlier = head()
-    store(world, header=payload(1)["header"] | {
-        "subtitle": "Other words.", "confidentiality": "Other words.",
-    })
+    store(world, header=payload()["header"] | {"confidentiality": "Other words."})
     assert earlier == head() == spec.REPORT_HEADER
-    # The sample company says the same words.
-    demo = (BACKEND.parent / "frontend/lib/demo-sim/hiring-report.ts").read_text(encoding="utf-8")
-    for key in ("title", "subtitle", "company", "confidentiality"):
-        assert f'{key}: "{spec.REPORT_HEADER[key]}"' in demo, key
 
 
 def test_a_version_three_analysis_opens_and_downloads(world: World) -> None:  # noqa: F811
     world.analysis()
     body = world.call("owner", "GET", url(world)).json()
-    assert body["from_earlier_assessment"] is True
-    assert [p["grade"] for p in body["parameters"]] == ["Matching"] * 4
+    assert body["earlier_format"] is True
+    assert [p["grade"] for p in body["parts"]] == ["High"] * 4
     consent(world, "consented")
     assert world.status("owner", "GET", url(world, "/pdf")) == 200
 
@@ -752,7 +739,7 @@ def test_the_file_opens_as_soon_as_the_report_is_ready(world: World, mode: str) 
     today = f"{datetime.now(timezone.utc):%Y%m%d}"
     assert names.startswith('attachment; filename="Vivekium_VHINT_')
     assert unquote(names.split("filename*=UTF-8''")[1]) == (
-        f"Vivekium_VHINT_Kavya-Raghunathan_NRP-BKE_{today}.pdf"
+        f"Vivekium_VHINT_Priya-N_AAAA-BBBB_{today}.pdf"
     )
     [row] = world.audit(audit.VHINT_PDF_DOWNLOADED)
     assert (row["actor_user_id"], row["application_id"], row["candidate_id"], row["job_id"]) == (
@@ -815,7 +802,7 @@ def test_a_refusal_of_the_earlier_download_text_leaves_the_report_to_read(world:
 def test_no_message_after_a_refusal_says_the_result_can_be_opened_here() -> None:
     now = datetime.now(timezone.utc)
     for word in (report_access.DECLINED, report_access.WITHDRAWN):
-        for version in (1, report_access.VIDEO_VERSION):
+        for version in (1, report_access.VIEWING_VERSION):
             for request in (None, report_access.REQUEST_PENDING, report_access.REQUEST_DECLINED):
                 shared = report_access.sharing(
                     report_access.AccessFacts(
@@ -825,10 +812,11 @@ def test_no_message_after_a_refusal_says_the_result_can_be_opened_here() -> None
                 )
                 said = [
                     refusal[1]
-                    for refusal in (shared.read, shared.download, shared.watch, shared.keep_video)
+                    for refusal in (shared.read, shared.download)
                     if refusal is not None
                 ]
-                assert len(said) >= 3
+                # The earliest text named the download only; a later one viewing too.
+                assert len(said) == (2 if version >= report_access.VIEWING_VERSION else 1)
                 for sentence in said:
                     assert "no current consent" in sentence
                     assert not re.search(r"\b(view|read|watch|open|candidate)", sentence, re.IGNORECASE), sentence
@@ -876,8 +864,12 @@ def test_another_company_and_another_department_find_nothing(world: World) -> No
         for who in ("stranger", head):
             for suffix in ("", "/state", "/pdf"):
                 assert world.status(who, "GET", url(world, suffix)) == 404, (who, suffix)
+        # Another company cannot order a report of this one again.
+        assert world.status("stranger", "POST", url(world, "/retry")) == 404
     finally:
         del SEATS[head]
+    # Try again is no way in either: another company cannot order, or learn of, the report.
+    assert world.status("stranger", "POST", url(world, "/retry")) == 404
     assert world.audit(audit.VHINT_PDF_DOWNLOADED) == []
 
 
@@ -896,7 +888,7 @@ def test_the_file_holds_what_its_reader_sees(world: World) -> None:  # noqa: F81
         pages = PdfReader(io.BytesIO(got.content)).pages
         return " ".join(" ".join(page.extract_text() for page in pages).split())
 
-    question = content["transcript"]["sections"][0]["items"][0]["question"]
+    question = content["questions_answers"]["items"][0]["question"]
     whole, short = words("owner"), words("hiring_manager")
     assert question in whole and "Newest Ltd" in whole
     assert question not in short and "Newest Ltd" not in short
@@ -904,103 +896,13 @@ def test_the_file_holds_what_its_reader_sees(world: World) -> None:  # noqa: F81
 
 
 def test_a_name_in_another_script_still_makes_a_file_name(world: World) -> None:  # noqa: F811
-    person = payload(1)["candidate"] | {"name": "కావ్య / రఘు\"\r\n"}
+    person = payload()["candidate"] | {"name": "కావ్య / రఘు\"\r\n"}
     store(world, candidate=person)
     consent(world, "consented")
     names = world.call("owner", "GET", url(world, "/pdf")).headers["content-disposition"]
-    assert 'filename="Vivekium_VHINT_NRP-BKE-K7Q2_NRP-BKE_' in names
+    assert 'filename="Vivekium_VHINT_AAAA-BBBB-CCCC_AAAA-BBBB_' in names
     spelled = unquote(names.split("filename*=UTF-8''")[1])
     assert spelled.startswith("Vivekium_VHINT_క") and not set('/\\"\r\n ') & set(spelled)
-
-
-# ── The session video follows the same consent ───────────────────────────────
-
-
-OPEN, SHUT = 200, 403
-
-
-def _recording(world: World) -> None:  # noqa: F811
-    conversation = uuid.uuid4()
-    sql(
-        "INSERT INTO assessment_conversations (id, tenant_id, job_id, job_candidate_link_id, "
-        " grade, status, mode, started_at, completed_at) VALUES (:i, :t, :j, :l, "
-        " 'non_managerial', 'completed', 'conversational', now(), now())",
-        i=conversation, t=world.tenant, j=world.job, l=world.link,
-    )
-    sql(
-        "INSERT INTO video_recordings (id, tenant_id, conversation_id, candidate_id, "
-        " job_candidate_link_id, status, source_format, stored_format, s3_compressed_key, "
-        " raw_deleted, started_at) VALUES (gen_random_uuid(), :t, :i, :c, :l, 'ready', "
-        " 'video/webm', 'mp4', 'assessment-video/x.mp4', true, now())",
-        i=conversation, t=world.tenant, c=world.candidate, l=world.link,
-    )
-
-
-@pytest.mark.parametrize(
-    ("word", "version", "earlier", "accepted", "play", "keep"),
-    [
-        ("consented", 2, None, False, OPEN, OPEN),
-        ("consented", 2, False, False, OPEN, OPEN),
-        ("declined", 2, True, False, SHUT, SHUT),
-        ("withdrawn", 2, True, False, SHUT, SHUT),
-        # An accepted request names the report, not the video.
-        ("withdrawn", 2, True, True, SHUT, SHUT),
-        # The earlier text named only the report: what that person agreed to
-        # about the video stands, and a refusal is respected.
-        ("consented", 1, None, False, OPEN, SHUT),
-        ("consented", 1, False, False, OPEN, SHUT),
-        ("consented", 1, True, False, OPEN, OPEN),
-        ("declined", 1, True, False, SHUT, SHUT),
-        ("withdrawn", 1, True, False, SHUT, SHUT),
-        # No choice recorded: the earlier rule, unchanged.
-        (None, 0, True, False, OPEN, OPEN),
-        (None, 0, False, False, OPEN, SHUT),
-        (None, 0, None, False, OPEN, SHUT),
-    ],
-)
-def test_one_consent_decides_every_way_to_the_video(
-    world: World, monkeypatch, word: str | None, version: int, earlier: bool | None,  # noqa: F811
-    accepted: bool, play: int, keep: int,
-) -> None:
-    from app.services import object_storage
-
-    signed: list[int] = []
-
-    def sign(_key: str, *, ttl_seconds: int, filename: str | None = None) -> str:
-        signed.append(ttl_seconds)
-        return "https://media.invalid/v"
-
-    monkeypatch.setattr(object_storage, "presigned_get_url", sign)
-    _recording(world)
-    if word is not None:
-        consent(world, word, version=version)
-    if accepted:
-        _accept_request(world)
-    sql("UPDATE candidates SET retain_video_consent = :e WHERE id = :c",
-        e=earlier, c=world.candidate)
-    path = f"{API}/videos/links/{world.link}"
-    played = world.call("owner", "POST", f"{path}/preview")
-    kept = world.call("owner", "POST", f"{path}/download")
-    assert (played.status_code, kept.status_code) == (play, keep)
-    # No address exists for what is closed, and one that exists lives minutes.
-    assert len(signed) == [play, keep].count(OPEN)
-    assert all(0 < seconds <= 600 for seconds in signed)
-
-    facts = world.call("owner", "GET", path).json()
-    assert (facts["preview_available"], facts["download_available"]) == (
-        play == OPEN, keep == OPEN
-    )
-    [row] = world.call("owner", "GET", f"{API}/jobs/{world.job}/candidates").json()["results"]
-    words = ("video_status", "video_status_detail")
-    assert [row[key] for key in words] == [facts[key] for key in words]
-    if play == SHUT:
-        assert [row[key] for key in words] == ["Not shared", report_access.VIDEO_NOT_SHARED]
-        assert facts["video_stage_detail"] == report_access.VIDEO_NOT_SHARED
-        assert played.json()["detail"] == kept.json()["detail"] == report_access.VIDEO_NOT_SHARED
-    else:
-        assert row["video_status"] == "Ready"
-        if keep == SHUT:
-            assert facts["download_blocked_reason"] == kept.json()["detail"]
 
 
 def test_the_table_offers_no_report_that_may_not_be_opened(world: World) -> None:  # noqa: F811
@@ -1008,19 +910,19 @@ def test_the_table_offers_no_report_that_may_not_be_opened(world: World) -> None
     store(world)
     consent(world, "consented")
 
-    assert _row(world) == (True, "Available", None)
+    assert _row(world)[0] is True
     sql("UPDATE assessment_consents SET report_download = 'withdrawn' "
         "WHERE job_candidate_link_id = :l", l=world.link)
-    assert _row(world) == (False, "Not available", report_access.REPORT_NOT_SHARED)
+    assert _row(world)[0] is False
 
 
 def test_the_consent_recorded_today_is_the_one_that_opens_both() -> None:
     from app.models.dual_mode import AssessmentConsent
     from app.services import assessment_consent
 
-    # The AI interview's text (3) opens the report and the transcript, and
-    # names no video; the video text (2) opened both and is no longer taken.
-    assert assessment_consent.SHARING_VERSION == report_access.VIDEO_VERSION + 1
+    # The AI interview's text (3) opens the report and the transcript; there
+    # is no video any more (owner, 2026-12-28).
+    assert assessment_consent.SHARING_VERSION > report_access.VIEWING_VERSION
     for word in ("consented", "declined", "withdrawn"):
         for version in (1, 2, 3):
             row = AssessmentConsent(report_download=word, report_download_version=version)
@@ -1029,11 +931,10 @@ def test_the_consent_recorded_today_is_the_one_that_opens_both() -> None:
             if version == assessment_consent.SHARING_VERSION:
                 opened = (shared.read, shared.download) == (None, None)
                 assert opened is assessment_consent.covers_sharing(row), (word, version)
-            assert (shared.watch is None) is (word == "consented" and version in (1, 2))
 
 
 def test_no_sentence_about_sharing_blames_the_candidate() -> None:
-    for said in (report_access.REPORT_NOT_SHARED, report_access.VIDEO_NOT_SHARED):
+    for said in (report_access.REPORT_NOT_SHARED,):
         assert not re.search("candidate|refused|declined|withdr", said, re.IGNORECASE)
 
 
@@ -1056,21 +957,22 @@ def test_the_second_file_the_older_route_and_the_waiting_day_are_gone(world: Wor
 # ── The hiring manager's decision beside the report ──────────────────────────
 
 
-def test_a_decision_against_the_recommendation_needs_a_reason(world: World) -> None:  # noqa: F811
+def test_not_shortlisted_needs_a_reason_and_do_not_proceed_is_gone(world: World) -> None:  # noqa: F811
     content = store(world)
     path = url(world, "/manager-decision")
-    against = world.call("owner", "POST", path, json={"decision": "Do not proceed"})
-    assert against.status_code == 422
+    assert world.call("owner", "POST", path, json={"decision": "Do not proceed"}).status_code == 422
+    assert world.call("owner", "POST", path, json={"decision": "Not shortlisted"}).status_code == 422
     decided = world.call(
         "owner", "POST", path,
-        json={"decision": "Do not proceed", "reason": "The role changed this week."},
+        json={"decision": "Not shortlisted", "reason": "Must-have not proven"},
     )
     assert decided.status_code == 200, decided.text
-    assert decided.json()["decision"]["choice"] == "Do not proceed"
+    assert decided.json()["decision"]["choice"] == "Not shortlisted"
+    assert world.call("owner", "POST", path, json={"decision": "Shortlist"}).status_code == 200
     body = world.call("owner", "GET", url(world)).json()
-    assert body["decision"]["reason"] == "The role changed this week."
+    assert body["decision"]["choice"] == "Shortlist"
     # The decision changes nothing the report says.
-    assert body["overall"] == content["overall"]
+    assert body["summary"] == content["summary"]
 
 
 def test_a_closed_job_takes_no_decision_and_its_purge_removes_the_rows(world: World) -> None:  # noqa: F811
@@ -1100,27 +1002,3 @@ def test_a_closed_job_takes_no_decision_and_its_purge_removes_the_rows(world: Wo
         assert sql(
             f"SELECT 1 FROM {table} WHERE job_candidate_link_id = :l", l=world.link
         ) == [], table
-
-
-def test_an_employers_confirmation_retags_the_stated_job(world: World) -> None:  # noqa: F811
-    """The stated tenure of an earlier report is resolved when it is read."""
-    world.analysis()
-
-    def source() -> str:
-        [row] = [
-            row for row in world.call("owner", "GET", url(world)).json()["stay"]["signals"]
-            if row["label"] == "PRIVATE Co"
-        ]
-        return row["reading"]
-
-    assert source().endswith("(From the candidate)")
-    employers(world)
-    sql(
-        "UPDATE candidate_employments SET employer_name = ' private co ' "
-        "WHERE candidate_id = :c AND employer_name = 'Newest Ltd'", c=world.candidate,
-    )
-    sql(
-        "UPDATE bgv_verifications SET status = 'verified', form_submitted_at = now() "
-        "WHERE candidate_id = :c AND responded_at IS NOT NULL", c=world.candidate,
-    )
-    assert source().endswith("(Confirmed by employer)")

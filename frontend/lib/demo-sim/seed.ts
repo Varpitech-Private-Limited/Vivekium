@@ -470,8 +470,8 @@ function withNorthwindSettings(hiring: HiringState, ago: (days: number, hours?: 
   }
   if (hiring.setups["job-backend"]) hiring.setups["job-backend"].grade = "Managerial";
   hiring.matchRuns = { ...hiring.matchRuns, "job-trainee": ago(3), "job-head-eng": ago(5), "job-cfo": ago(4) };
-  hiring.decisions["app-kiran-backend"] = { choice: "Do not proceed", reason: "", by: "Divya Sample", at: ago(4) };
-  hiring.decisions["app-arun-frontend"] = { choice: "Proceed to next round", reason: "The interview showed the accessibility work in depth.", by: "Divya Sample", at: ago(7) };
+  hiring.decisions["app-kiran-backend"] = { choice: "Not shortlisted", reason: "The answers did not show the system design depth this role needs.", by: "Divya Sample", at: ago(4) };
+  hiring.decisions["app-arun-frontend"] = { choice: "Shortlist", reason: "The interview showed the accessibility work in depth.", by: "Divya Sample", at: ago(7) };
   const all = { period: true, title: true, pay: true, third_party: true, education: true, address: true, identity: true, rehire: true };
   hiring.checks.push(
     { id: "check-meena-1", token: "check-meena-1", candidateId: "cand-meena", employer: "Lakeview Retail Analytics (example)", title: "Senior Analyst", from: "Jul 2022", to: "Present", hrEmail: "hr@lakeview-retail-analytics.example", sentAt: ago(3), answeredAt: ago(2), answers: { ...all }, decision: { verified: true, note: "Experience and pay match her account.", by: "Meera Sample", at: ago(1) } },
@@ -813,7 +813,7 @@ export function createSeed(now: Date = new Date()): DemoState {
       {
         id: "thread-backend", candidateId: JOHN, companyId: "co-northwind", subject: role, unreadByCandidate: true, unreadByCompany: false,
         messages: [
-          { from: "company", name: "Arjun Sample", at: daysAgo(0, 4), body: "Hello John, thank you for applying. Your assessment is ready. It is an AI interview of up to an hour, and you can take it when it suits you this week." },
+          { from: "company", name: "Arjun Sample", at: daysAgo(0, 4), body: "Hello John, thank you for applying. Your assessment is ready. It is an AI interview of up to ninety minutes, and you can take it when it suits you this week." },
         ],
       },
       {

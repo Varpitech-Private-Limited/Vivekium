@@ -350,14 +350,26 @@ class JobOut(BaseModel):
     #: either, because why a requisition closed is the client's business.
     closed_at: datetime | None = None
     closed_reason: str | None = None
+    #: When the job was put on hold, None when it is not. A hold never stops
+    #: the 30 days (build document section 9).
+    held_at: datetime | None = None
+    #: draft | active | on_hold | closed | over: where the job is in its 30
+    #: days, computed at read time (`job_posting.validity`).
+    validity_state: str | None = None
+    #: The days-left line ("12 days left for this job"), shown verbatim. None
+    #: for a draft.
+    validity_sentence: str | None = None
+    #: The earlier job this one was activated from after its 30 days ended.
+    previous_job_id: uuid.UUID | None = None
     #: The stated requisition facts, on the create and detail answers only.
     #: None also when the reader may not see the job's pay and settings.
     requisition: dict | None = None
 
     # ── STEM / Non-STEM classification (Master Directive Part 3 §7) ─────────
     # Visible to the client on the job card and detail page, READ-ONLY (Rule
-    # 5): the label and what a report costs, nothing else. Confidence and
-    # signals are Provider Portal material and are not emitted here.
+    # 5). Confidence and signals are Provider Portal material and are not
+    # emitted here. `credit_cost_per_report` is the credits one V-HINT report
+    # uses, fixed from the job level at publish (`credits.fix_job_credit_cost`).
     role_classification: str = "NON_STEM"
     credit_cost_per_report: float = 1.0
 
@@ -377,6 +389,10 @@ class JobOut(BaseModel):
 
 class JobDetailOut(JobOut):
     jd_json: dict
+    #: For a job activated from an earlier one: whether it states exactly what
+    #: the earlier job stated. True: the earlier reports can be compared with
+    #: new ones. False: they can only be viewed. None: no earlier job.
+    same_details_as_earlier: bool | None = None
     compensation_json: dict | None
     #: INTERNAL: the hiring team. Never on `PublicJobOut` or a candidate read.
     hiring_team: list[HiringTeamMember] = Field(
@@ -474,18 +490,21 @@ class JDGenerateIn(ExperienceBandMixin):
     Three changes the client asked for, all visible here:
       * `company_context` is GONE. The company narrative lives in the three
         snapshotted company sections, so asking for it twice was noise.
-      * the old "requirements brief" box is now **Skills** (`skills`). The
-        previous field name survives as `key_requirements` and is folded into
-        `skills`, so a client mid-deploy is never rejected.
+      * the old "requirements brief" box is now **Skills** (`skills`).
       * the free-text Level box became the experience band (from the mixin).
         `grade` is unchanged and is a separate, required dropdown.
+
+    Every field here is PUBLIC (build document item 11, 2026-12-27): it may
+    appear in the job description. The private brief box, which was folded
+    into the skills and so copied into the public text, is gone; `duties` is
+    the public duties the hiring team writes for the description.
     """
 
     title: str = Field(min_length=1, max_length=255)
     #: Free text or a list. This is the renamed "Skills" box on the form.
     skills: list[str] | str = []
-    #: DEPRECATED alias for `skills`, accepted so an older client keeps working.
-    key_requirements: list[str] | str | None = None
+    #: The main duties, public: they shape Responsibilities and the level suggestion.
+    duties: str | None = Field(default=None, max_length=4000)
     department: str | None = Field(default=None, max_length=255)
     #: The job level. Kept separate from the experience band: the level
     #: drives the assessment, experience describes the candidate.
@@ -497,17 +516,14 @@ class JDGenerateIn(ExperienceBandMixin):
     experience_min_years: int = Field(ge=0, le=MAX_EXPERIENCE_YEARS)
     experience_max_years: int = Field(ge=0, le=MAX_EXPERIENCE_YEARS)
 
-    def merged_skills(self) -> list[str]:
-        """`skills` plus the deprecated `key_requirements`, de-duplicated."""
+    def skill_list(self) -> list[str]:
+        """`skills` as a de-duplicated list."""
+        items = self.skills if isinstance(self.skills, list) else [self.skills]
         out: list[str] = []
-        for source in (self.skills, self.key_requirements):
-            if source is None:
-                continue
-            items = source if isinstance(source, list) else [source]
-            for item in items:
-                text = str(item).strip()
-                if text and text not in out:
-                    out.append(text)
+        for item in items:
+            text = str(item).strip()
+            if text and text not in out:
+                out.append(text)
         return out
 
 
@@ -531,7 +547,6 @@ class JDGenerateOut(BaseModel):
     # and cost are display-only (read-only badge, Part 3 §7.1).
     jd_draft_id: uuid.UUID | None = None
     role_classification: str = "NON_STEM"
-    credit_cost_per_report: float = 1.0
 
     # ── Legacy mirrors (evolve additively) ───────────────────────────────────
     # Before 2026-07-28 this endpoint returned the JD section dict at the TOP

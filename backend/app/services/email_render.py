@@ -52,25 +52,36 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "You may also reply to this email with the details.\n\n"
         "Kind regards,\n{{company_name}} Hiring Team",
     ),
-    # Master Directive Part 5 §4 — the two credit-balance warning tiers. The
-    # figures are computed at send time by the worker; the copy states balance,
-    # estimated assessments remaining, and the top-up link, per §4.1's table.
+    # The two credit-balance warning tiers, with the balance at send time.
     "credit_warning_low": (
-        "Your Vivekium report balance is low",
+        "Your Vivekium credit balance is low",
         "Dear Sir or Madam,\n\n"
-        "{{company_name}} has {{balance_credits}} reports remaining. At "
-        "current usage, this covers about {{estimated_assessments}} more "
-        "assessments.{{stem_note}}\n\n"
-        "You can add reports from your billing page:\n{{billing_url}}\n\n"
+        "{{company_name}} has {{balance_credits}} credits remaining. Each "
+        "V-HINT report uses 1, 2 or 4 credits, by the job level. Assessments "
+        "continue whatever the balance; a report that finds too few credits "
+        "waits until credits are added.\n\n"
+        "You can buy a plan from your billing page:\n{{billing_url}}\n\n"
         "Kind regards,\nVivekium",
     ),
     "credit_warning_critical": (
-        "Action needed: {{balance_credits}} reports remaining",
+        "Action needed: {{balance_credits}} credits remaining",
         "Dear Sir or Madam,\n\n"
-        "{{company_name}} has {{balance_credits}} reports remaining, and some "
-        "assessments may not complete. At current usage, this covers about "
-        "{{estimated_assessments}} more assessments.{{stem_note}}\n\n"
-        "Please add reports from your billing page:\n{{billing_url}}\n\n"
+        "{{company_name}} has {{balance_credits}} credits remaining. "
+        "Assessments continue, but V-HINT reports wait once the credits are "
+        "used up, and are prepared as soon as credits are added.\n\n"
+        "Please buy a plan from your billing page:\n{{billing_url}}\n\n"
+        "Kind regards,\nVivekium",
+    ),
+    # The Trial ends one month from purchase, with no carry forward and no
+    # extension; sent 7 days and 1 day before the end (final build document,
+    # section 11).
+    "trial_ending": (
+        "Your Vivekium Trial ends on {{end_date}}",
+        "Dear Sir or Madam,\n\n"
+        "The Trial for {{company_name}} ends on {{end_date}}. Unused Trial "
+        "credits do not carry forward, and the Trial cannot be extended. An "
+        "assessment already started can still be finished.\n\n"
+        "You can choose a plan from your billing page:\n{{billing_url}}\n\n"
         "Kind regards,\nVivekium",
     ),
     # Master Directive Part 5 §7.3 — the GST invoice email that accompanies a
@@ -81,7 +92,7 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "Your Vivekium plan purchase and invoice {{invoice_number}}",
         "Dear Sir or Madam,\n\n"
         "Your plan purchase for {{company_name}} is confirmed. "
-        "{{credits_total}} reports have been added to your account."
+        "{{credits_total}} credits have been added to your account."
         "\n\n{{validity_sentence}}\n\n"
         "Invoice {{invoice_number}} (total Rs. {{total_inr}} incl. GST) is "
         "attached, and remains available from your billing page:\n"

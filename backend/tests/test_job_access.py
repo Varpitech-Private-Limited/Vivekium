@@ -109,8 +109,6 @@ def test_view_without_download(world: World) -> None:
     assert (unwritten.status_code, unwritten.json()["detail"]) == (
         404, "There is no V-HINT Analysis yet. The candidate has not started the assessment.",
     )
-    video = f"{API}/videos/links/{world.link}/download"
-    assert world.status("recruiter", "POST", video) == 403
 
 
 def test_a_download_is_audited_and_a_refused_one_is_not(world: World) -> None:
@@ -199,7 +197,8 @@ def test_the_seat_decides_the_template_not_the_persons_own_role(world: World) ->
     that job, and stays an administrator elsewhere."""
     assert add(world, "owner", "admin", "interview_manager").status_code == 201
     move = f"{API}/pipeline/applications/{{}}/change-status"
-    body = {"status": "rejected", "send_email": False}
+    body = {"status": "rejected", "reason": "candidate_withdrew", "send_email": False}
+    world.finished(world.link_b)
     assert world.status("admin", "POST", move.format(world.link), json=body) == 403
     assert world.status("admin", "POST", move.format(world.link_b), json=body) == 200
 
@@ -211,7 +210,8 @@ def test_one_recruiter_two_jobs_two_sets(world: World) -> None:
     world.assign("recruiter", "recruiter")
     world.assign("recruiter", "recruiter", world.job_b, decide_profile=False)
     move = f"{API}/pipeline/applications/{{}}/change-status"
-    body = {"status": "rejected", "send_email": False}
+    body = {"status": "rejected", "reason": "candidate_withdrew", "send_email": False}
+    world.finished(world.link)
     assert world.status("recruiter", "POST", move.format(world.link_b), json=body) == 403
     assert world.status("recruiter", "GET", f"{API}/jobs/{world.job_b}/candidates") == 200
     assert world.status("recruiter", "POST", move.format(world.link), json=body) == 200
@@ -226,8 +226,9 @@ def test_deciding_a_profile_is_not_moving_the_pipeline(world: World) -> None:
     rejection, and leaves every other stage off."""
     world.assign("hiring_manager", "hiring_manager")
     path = f"{API}/pipeline/applications/{world.link}/change-status"
+    world.finished(world.link)
     for status, code in (("offer_extended", 403), ("interview_completed", 403), ("rejected", 200)):
-        body = {"status": status, "send_email": False}
+        body = {"status": status, "reason": "candidate_withdrew", "send_email": False}
         assert world.status("hiring_manager", "POST", path, json=body) == code, status
 
 
@@ -441,12 +442,13 @@ def test_the_analysis_without_detail_carries_no_answer_and_no_evidence(world: Wo
     # The names of the skills and the job's own outcomes keep their match words;
     # nothing else is there.
     assert set(re.findall("PRIVATE [a-z]+", short.text)) == {"PRIVATE sub", "PRIVATE outcome"}
-    # What the page reads is still there.
-    assert [block["grade"] for block in body["parameters"]] == ["Matching"] * 4
-    assert body["overall"]["grade"] == "Matching"
-    assert {"label": "Current pay, as stated", "value": "x"} in body["candidate"]["facts"]
-    assert body["stay"]["signals"] == []
-    assert body["transcript"]["sections"] == []
+    # What the page reads is still there: every grade, as the full view has it
+    # (the Version 14 shape, build document section 8); no answer is.
+    whole = full.json()
+    assert body["summary"]["overall"] == whole["summary"]["overall"]
+    assert [part["grade"] for part in body["parts"]] == [part["grade"] for part in whole["parts"]]
+    assert body["join_stay"]["join"]["grade"] == whole["join_stay"]["join"]["grade"]
+    assert body["questions_answers"]["items"] == []
     # The rest of the detail stays closed to the Recruiter.
     for path in (
         f"{V2}/assessments/reports/links/{world.link}",
@@ -454,7 +456,6 @@ def test_the_analysis_without_detail_carries_no_answer_and_no_evidence(world: Wo
         f"{API}/dashboard/jobs/{world.job}/candidates/{world.link}/profile",
     ):
         assert world.status("recruiter", "GET", path) == 403, path
-    assert world.status("recruiter", "POST", f"{API}/videos/links/{world.link}/download") == 403
 
 
 def test_a_recommendation_does_not_answer_with_the_report(world: World) -> None:
@@ -469,14 +470,18 @@ def test_a_recommendation_does_not_answer_with_the_report(world: World) -> None:
     assert given.status_code == 200, given.text
     assert set(given.json()) == {"job_id", "decision", "can_decide"}
     assert given.json()["decision"]["choice"] == "Hold"
-    # Whatever they choose, the refusal is the same: it must not say which word agrees.
+    # There is no V-HINT recommendation to agree with (build document section
+    # 10): the answer depends on the word alone and carries nothing of the report.
     said = {
-        (answer.status_code, answer.text)
-        for answer in (
-            world.call("cxo", "POST", f"{path}/manager-decision", json={"decision": word}) for word in spec.DECISIONS
-        )
+        word: world.call("cxo", "POST", f"{path}/manager-decision", json={"decision": word})
+        for word in spec.DECISIONS
     }
-    assert len(said) == 1 and said.pop()[0] == 422
+    assert {word: answer.status_code for word, answer in said.items()} == {
+        spec.DECISION_SHORTLIST: 200, spec.DECISION_HOLD: 200, spec.DECISION_NOT_SHORTLISTED: 422,
+    }
+    assert said[spec.DECISION_NOT_SHORTLISTED].json()["detail"] == "Give a short reason for Not shortlisted."
+    for word in (spec.DECISION_SHORTLIST, spec.DECISION_HOLD):
+        assert set(said[word].json()) == {"job_id", "decision", "can_decide"}
 
 
 def test_downloading_the_analysis_takes_the_right_to_read_it(world: World) -> None:
@@ -501,7 +506,7 @@ def test_the_candidate_table_shows_no_grade_and_no_order_by_grade(world: World) 
 
     seen = world.call("recruiter", "GET", path).json()
     assert [row["link_id"] for row in seen["results"]] == [str(stronger), str(world.link)]
-    assert all(row["ai_match_label"] and row["bgv_status"] for row in seen["results"])
+    assert all(row["ai_match_label"] for row in seen["results"])
     word = seen["results"][0]["ai_match_label"]
     assert world.status("recruiter", "GET", f"{path}?ai_match={word}") == 200
 
@@ -510,9 +515,8 @@ def test_the_candidate_table_shows_no_grade_and_no_order_by_grade(world: World) 
     for row in hidden["results"]:
         assert row["ai_match_label"] is None and row["ai_match_status"] == "withheld"
         assert row["evidence_tags"] == row["provenance"] == []
-        assert row["bgv_status"] is None
-        assert row["ai_match_status_word"] == row["bgv_status_label"] == "Not shown"
-    assert "Grades are not shown" in hidden["ranking_header"]
+        assert row["vhint_grade"] is None and row["join_grade"] is None
+        assert row["ai_match_status_word"] == "Not shown"
     assert world.status("hiring_manager", "GET", f"{path}?ai_match={word}") == 403
     assert world.call("hiring_manager", "GET", f"{API}/dashboard/candidates").json()["rows"] == []
 
@@ -614,7 +618,6 @@ def test_a_download_asks_for_a_download_permission() -> None:
     """A route that hands over a file asks for that, not for a look at it."""
     wanted = {
         "/pdf": caps.DOWNLOAD_REPORTS,
-        "/links/{link_id}/download": caps.DOWNLOAD_REPORTS,
         "/candidates/{candidate_id}/bgv": caps.VIEW_BGV_FINDINGS,
     }
     checked = 0
@@ -629,7 +632,8 @@ def test_a_download_asks_for_a_download_permission() -> None:
                 }
                 assert capability in asked, path
                 checked += 1
-    assert checked >= 3
+    # Two routes since the video download went (owner, 2026-12-28).
+    assert checked >= 2
 
 
 # ── The pure decision ────────────────────────────────────────────────────────

@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
+from app.services import candidate_identity
 from app.services import hiring_pipeline as hp
 
 
@@ -32,17 +33,15 @@ def test_sourced_is_the_first_stage_and_is_not_applied() -> None:
     assert hp.SOURCED in hp.ALL_STATUSES
 
 
-def test_a_sourced_candidate_can_only_become_an_applicant() -> None:
-    """ONE forward edge. This single fact is the whole of Gate 5.
-
-    Not a flag somebody has to remember to check, and not a condition inside a
-    handler that a second caller can skip: the moves simply do not exist, so
-    every route in the product that goes through `apply_transition` refuses
-    them without knowing this rule.
+def test_a_sourced_candidate_applies_or_is_sent_the_assessment() -> None:
+    """Two forward edges (build document 2026-12-27, section 10): applying,
+    and the one assessment email. Every decision and later stage stays
+    unreachable: the moves simply do not exist, so every route that goes
+    through `apply_transition` refuses them without knowing this rule.
     """
     targets = hp.allowed_transitions(hp.SOURCED)
     assert hp.APPLIED in targets
-    assert hp.ASSESSMENT_INVITED not in targets
+    assert hp.ASSESSMENT_INVITED in targets
     assert hp.ASSESSMENT_IN_PROGRESS not in targets
     assert hp.ASSESSMENT_COMPLETED not in targets
     assert hp.SHORTLISTED not in targets
@@ -216,7 +215,7 @@ def _candidate(link, email="asha@example.com"):
     )
 
 
-async def _invite(monkeypatch, job, pairs, link_ids=None):
+async def _invite(monkeypatch, job, pairs, link_ids=None, company_emails=()):
     from app.api import jobs as jobs_api
     from app.schemas.jobs import DatabankInviteIn
 
@@ -248,6 +247,11 @@ async def _invite(monkeypatch, job, pairs, link_ids=None):
         calls.setdefault("queued", []).append(kwargs)
         return SimpleNamespace(id=uuid.uuid4())
 
+    async def _company(_session, email, *, tenant_id):
+        assert tenant_id == job.tenant_id
+        return email in company_emails
+
+    monkeypatch.setattr(jobs_api.candidate_identity, "company_account_email", _company)
     monkeypatch.setattr(jobs_api, "audit", _fake_audit)
     monkeypatch.setattr(jobs_api, "_get_visible_job", _fake_visible)
     monkeypatch.setattr(lifecycle_email, "draft", _fake_draft)
@@ -272,6 +276,21 @@ async def _invite(monkeypatch, job, pairs, link_ids=None):
         session=_InviteSession(pairs),
     )
     return out, calls
+
+
+@pytest.mark.asyncio
+async def test_a_company_account_address_is_not_invited(monkeypatch) -> None:
+    job = _job()
+    link = _link(job)
+    candidate = _candidate(link)
+
+    out, calls = await _invite(
+        monkeypatch, job, [(link, candidate)], company_emails=(candidate.email,)
+    )
+
+    assert out.invited == 0 and out.skipped == 1
+    assert out.results[0].reason == candidate_identity.COMPANY_ACCOUNT_DETAIL
+    assert "queued" not in calls
 
 
 @pytest.mark.asyncio

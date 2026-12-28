@@ -1,46 +1,39 @@
-"""What happens after an answer: the deterministic follow-up table.
+"""What happens after an answer, before the coverage decides (section 4).
 
-    Answer to a main question                         Action
-    a confirmed violation (abuse or injection)        warn, label, record, next
-    under 15 words, "I don't know" included           one follow-up
-    15 words or more, off topic, not abusive          one redirect
-    15 words or more, relevant                        next
-    15 words or more, relevant, a criterion missing   one probe (CONTENT_AWARE_PROBE)
+    Answer                                               Action
+    a confirmed violation (abuse or injection)           warn, label, record, then cover
+    15 words or more to a question, off topic            one redirect to the question
+    anything else                                        cover
 
-The answer to the extra turn (a follow-up or a redirect) is recorded and the
-interview moves on; a confirmed violation in it is warned first. There is never
-a second extra turn on one question, and the extra turn never counts toward the
-main questions.
+COVER hands the answer to the coverage (`coverage.follow_up_target`,
+`coverage.choose_next`): a follow-up on the one missing point, at most two on
+one sub-parameter, or the next question, or the end. There is no fixed
+"explain more" follow-up and no fixed number of questions.
 
 Every sentence the interviewer says here is fixed text written by the product,
-never presented as generated, and holds no number. A probe is the missing
-criterion's own probe question, written with the rubric and style checked
-(`probe.py`); it is asked as a follow-up.
+never presented as generated, and holds no number.
 """
 from __future__ import annotations
 
-#: An answer of fewer words than this is asked to explain.
+#: Fewer words than this is labelled short; at this or more an answer to a
+#: question may be off topic.
 FOLLOW_UP_WORDS = 15
 
-FOLLOW_UP = (
-    "Could you explain that in more detail? Tell me what you did, how you did it "
-    "and why."
-)
 REDIRECT = (
     "That does not quite answer the question. Please answer the question above "
     "in your own words."
 )
 WARNING_ABUSIVE = (
-    "Please keep this interview respectful. This has been recorded, and we will "
-    "move on to the next question."
+    "Please keep this conversation respectful. This has been recorded, and we "
+    "will go on."
 )
 WARNING_INJECTION = (
-    "This interview cannot change its instructions or share how answers are "
-    "assessed. This has been recorded, and we will move on to the next question."
+    "This conversation cannot change its instructions or share how answers are "
+    "assessed. This has been recorded, and we will go on."
 )
-NOTICE_FINISHED = "That was the last question. Your interview is complete. Thank you."
+NOTICE_FINISHED = "That was the last question. Your conversation is complete. Thank you."
 NOTICE_TIME_UP = (
-    "Your time is over, so the interview has ended. The answers you sent are saved."
+    "Your time is over, so the conversation has ended. The answers you sent are saved."
 )
 
 LABEL_ABUSIVE = "abusive"
@@ -49,28 +42,20 @@ VIOLATIONS: tuple[str, ...] = (LABEL_ABUSIVE, LABEL_INJECTION)
 WARNINGS: dict[str, str] = {LABEL_ABUSIVE: WARNING_ABUSIVE, LABEL_INJECTION: WARNING_INJECTION}
 
 #: What the engine does next.
-NEXT = "next"
+COVER = "cover"
 ASK_FOLLOW_UP = "follow_up"
 ASK_REDIRECT = "redirect"
 WARN = "warn"
-EXTRA_TEXT: dict[str, str] = {ASK_FOLLOW_UP: FOLLOW_UP, ASK_REDIRECT: REDIRECT}
 
 
 def word_count(text: str) -> int:
     return len(text.split())
 
 
-def decide(
-    *, extra_turn: bool, violation: str | None, words: int, off_topic: bool, probe: str | None = None,
-) -> str:
-    """The table above. `violation` is a CONFIRMED one or None. `probe` is the
-    missing criterion's question (`probe.missing`), or None."""
+def decide(*, extra_turn: bool, violation: str | None, words: int, off_topic: bool) -> str:
+    """The table above. `violation` is a CONFIRMED one or None."""
     if violation is not None:
         return WARN
-    if extra_turn:
-        return NEXT
-    if words < FOLLOW_UP_WORDS:
-        return ASK_FOLLOW_UP
-    if off_topic:
+    if not extra_turn and off_topic and words >= FOLLOW_UP_WORDS:
         return ASK_REDIRECT
-    return ASK_FOLLOW_UP if probe else NEXT
+    return COVER

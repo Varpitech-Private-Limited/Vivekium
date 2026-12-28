@@ -1,35 +1,33 @@
-"""Join and Stay: the rules, in one place (docs/spec/V_HINT_ANALYSIS.md section 18).
+"""Join and Stay: the rules, in one place (build document section 6).
 
 Pure functions, no database and no model call. This module owns:
 
-* the locked wording (V-54) and the six drivers;
+* the locked wording and the six drivers the employer states the role against;
 * the manager inputs: validate, merge, and what the role lock still needs;
-* the candidate's questions and the validation of one answer;
-* the protected-topic scrub (V-57) and the section's banned words;
-* the grades, decided here from the facts (S-01: a model never chooses one);
-* the tenure rows and their source tag, resolved when the report is read.
+* the candidate's questions (about twelve, a choice and one short
+  explanation), the validation of one answer, and what an employer reads of it;
+* private answers: an employer only ever reads the topic (`shown`);
+* the protected-topic scrub and the name redaction, both before storing;
+* the seven checks of Likely to join and the seven of Likely to stay, and the
+  two grades, decided here in code (a model never chooses one);
+* the tenure source tag of reports written before this design, resolved on read.
 
-THE RULES are the owner's, approved as written in section 18.6 (W-48). A grade is a word; the counts that make
-it never leave this module.
-
-Refusals raise `JoinStayRefused`, a ValueError carrying the server's plain
-sentence. `job_settings` cannot be imported here (it imports this module), so
-the caller turns it into `SettingsRefused` for the settings routes and into a
-422 for the candidate route.
+A grade is a word. Refusals raise `JoinStayRefused`, a ValueError carrying the
+server's plain sentence. `job_settings` cannot be imported here (it imports
+this module), so the caller turns it into `SettingsRefused` for the settings
+routes and into a 422 for the candidate route.
 """
 from __future__ import annotations
 
 import re
-import statistics
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from typing import Any
 
 from app.services import rating
 from app.services.bgv_runs import EMPLOYER_CONFIRMED
 from app.services.vhint import facts as vhint_facts
-from app.services.vhint import spec
 from app.services.vhint.text_rules import EM_DASH, word_count
 
 # ── Locked wording (V-54): used exactly, on screen and in the PDF ────────────
@@ -37,22 +35,14 @@ from app.services.vhint.text_rules import EM_DASH, word_count
 SECTION_KEY = "join_stay"
 JOIN_LINE = "Likely to join"
 FOOTNOTE = "Based on what the candidate told us. Not a promise."
-REASONS_LABEL = "As the candidate stated them. Not verified."
 
-#: Grades, best first. Words only. A line with no answer reads NOT_ASSESSED.
+#: Grades, best first. Words only.
 GRADES: tuple[str, ...] = rating.PARAMETER_GRADES
-NOT_ASSESSED = spec.NOT_ASSESSED
-
-FIT_FITS = "Fits"
-FIT_PARTLY = "Partly fits"
-FIT_FALLS_SHORT = "Falls short"
-FITS: tuple[str, ...] = (FIT_FITS, FIT_PARTLY, FIT_FALLS_SHORT)
 
 OFFERED = "Offered"
 PARTLY = "Partly"
 NOT_OFFERED = "Not offered"
 LEVELS: tuple[str, ...] = (OFFERED, PARTLY, NOT_OFFERED)
-_LEVEL_FIT = {OFFERED: FIT_FITS, PARTLY: FIT_PARTLY, NOT_OFFERED: FIT_FALLS_SHORT}
 
 #: The six drivers, in their fixed order.
 DRIVERS: tuple[tuple[str, str], ...] = (
@@ -296,365 +286,745 @@ def is_complete(inputs: Mapping[str, Any] | None) -> bool:
     return not [m for m in missing_for_lock(inputs, 0, 0)]
 
 
-# ── Candidate questions (V-56) ───────────────────────────────────────────────
+# ── Candidate questions (build document section 6) ───────────────────────────
+#
+# About twelve short questions: a choice and one optional short explanation.
+# Facts the application already holds (notice, expected pay, way of working
+# and location) are never asked again; the grades read them from `facts`.
+#
+# PRIVATE ANSWERS: a question whose `shows` is not SHOW_ANSWER never shows its
+# explanation to any employer account, administrators included. The candidate
+# is told so before the question (`notice`). What an employer reads is built by
+# `shown`, from the choice alone.
 
+NOT_ENOUGH = "Not enough information"
 INTRO = (
-    "A few questions about joining and staying. Answer in your own words. "
-    "You can skip any question."
+    "About twelve short questions about joining and staying. Choose an answer, and add one "
+    "short explanation if you like. You can skip any question."
 )
-SECTION_JOIN = "About joining"
-SECTION_STAY = "About staying"
-TEXT_WORD_LIMIT = 120
-REASON_WORD_LIMIT = 60
-MAX_PAST_JOBS = 5
+#: Read to the candidate before a question whose words stay private.
+PRIVATE_NOTICE = "This answer is private. The employer will see only the topic, never your words."
+CHOICE_ONLY_NOTICE = "The employer will see only your choice, never your explanation."
+EXPLAIN_WORD_LIMIT = 40
+#: Checked before any pattern runs; the request schema holds the same limit.
+EXPLAIN_MAX_CHARS = 400
+SKIPPED_LINE = "The candidate chose not to answer."
+NAME_REMOVED = "[name removed]"
 
-NEGOTIABLE: tuple[str, ...] = ("Yes", "No")
-OFFER_STATUS: tuple[str, ...] = ("None", "In progress", "Holding")
-COUNTER_OFFER: tuple[str, ...] = ("Would stay", "Would consider", "Would leave")
-ENDED_BY: tuple[str, ...] = ("My choice", "Layoff or closure", "Contract ended", "Career break")
-_BY_CHOICE = "My choice"
+PART_JOIN = "join"
+PART_STAY = "stay"
+#: What an employer sees of an answer.
+SHOW_ANSWER = "answer"  # the choice and the explanation
+SHOW_CHOICES = "choices"  # the choice in neutral words; the explanation is private
+SHOW_TOPIC = "topic"  # private: only the topic
 
-#: key, section, exact text, kind, options (choice only). Asked in this order.
-_QUESTIONS: tuple[tuple[str, str, str, str, tuple[str, ...] | None], ...] = (
-    ("notice", SECTION_JOIN, "What is your notice period? Can it be shortened or bought out?", "notice", None),
-    ("other_offers", SECTION_JOIN, "Are you in other interviews, or holding other offers? When will you decide?", "other_offers", None),
-    ("reason_looking_now", SECTION_JOIN, "Why are you looking now?", "text", None),
-    ("counter_offer", SECTION_JOIN, "If your employer offers you more to stay, what would you do?", "choice", COUNTER_OFFER),
-    ("interest_in_role", SECTION_JOIN, "What attracts you to this role?", "text", None),
-    ("earliest_join_date", SECTION_JOIN, "When could you realistically join?", "date", None),
-    ("keep_words", SECTION_STAY, "What would keep you in a job for many years?", "text", None),
-    ("top_drivers", SECTION_STAY, "Of growth, scope, pay path, manager style, learning, and location or flexibility, which three matter most to you?", "drivers", None),
-    ("past_jobs", SECTION_STAY, "Why did you leave each of your last few jobs?", "past_jobs", None),
-    ("want_next_3_years", SECTION_STAY, "Where do you want to be in three years?", "text", None),
-    ("leave_in_first_year", SECTION_STAY, "What would make you leave within the first year?", "text", None),
+#: The seven checks of each part, in report order (section 6).
+JOIN_CHECKS: tuple[tuple[str, str], ...] = (
+    ("fit_job_company", "Fit with the job and company"),
+    ("real_interest", "Real interest"),
+    ("pay_offer", "Pay and offer"),
+    ("other_choices", "Other choices and counter-offer"),
+    ("notice", "Notice and earliest joining date"),
+    ("family_location", "Family and location"),
+    ("hiring_experience", "Hiring experience"),
 )
-QUESTION_KEYS: tuple[str, ...] = tuple(q[0] for q in _QUESTIONS)
-#: The five answers the join grade reads (reason_looking_now is not graded).
-JOIN_GRADED: tuple[str, ...] = (
-    "notice", "other_offers", "counter_offer", "interest_in_role", "earliest_join_date",
+STAY_CHECKS: tuple[tuple[str, str], ...] = (
+    ("past_pattern", "Past pattern and reasons for leaving"),
+    ("daily_work", "Fit with the daily work"),
+    ("career_growth", "Career growth"),
+    ("manager_fit", "Manager and leadership style"),
+    ("true_picture", "True picture of the job"),
+    ("ties", "Ties and what they would give up"),
+    ("leave_early", "What would make them leave early"),
 )
+CHECK_LABELS: dict[str, str] = dict(JOIN_CHECKS + STAY_CHECKS)
+
+#: The survey line of each part (sample report V14). It never affects a grade.
+#: The shares are in words: no percentage reaches a client (CLAUDE.md rule 1).
+SURVEY: dict[str, str] = {
+    PART_JOIN: (
+        "In a Gartner survey in early 2025, about a third of candidates said they had withdrawn "
+        "after accepting an offer. This does not affect the grade."
+    ),
+    PART_STAY: (
+        "In India, nearly two in three employees expect to look for a new job within a year "
+        "(Ipsos, 2026). This does not affect the grade."
+    ),
+}
 
 
-def questions() -> list[dict[str, Any]]:
-    """The question list for the candidate, as the route returns it."""
+@dataclass(frozen=True)
+class Question:
+    key: str
+    part: str
+    #: "{years}" is the employer's expected stay, filled by `questions`.
+    text: str
+    options: tuple[str, ...]
+    shows: str
+    #: What the employer sees, as section 6 states it.
+    employer_sees: str
+    #: The checks this answer feeds.
+    checks: tuple[str, ...]
+    #: How many options may be chosen; `ordered` keeps the candidate's order.
+    pick: int = 1
+    ordered: bool = False
+    #: Option -> the neutral words an employer reads in place of the option.
+    phrases: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def private(self) -> bool:
+        return self.shows != SHOW_ANSWER
+
+    @property
+    def notice(self) -> str | None:
+        if self.shows == SHOW_TOPIC:
+            return PRIVATE_NOTICE
+        return CHOICE_ONLY_NOTICE if self.shows == SHOW_CHOICES else None
+
+
+_NEED_SOON = "I need to move soon"
+_WAITING = "I am waiting for the right role"
+_EXPLORING = "I am only exploring"
+_NOTHING_HEARD = "Nothing in particular"
+_SAME_COULD = "It could"
+_COUNTER_STAY = "Yes, I would stay"
+_COUNTER_MAYBE = "I might stay"
+_DAILY_KNOW_SUITS = "I know it and it suits me"
+_DAILY_MOSTLY = "Most of it suits me, and I have questions"
+_DAILY_UNKNOWN = "I do not know it well yet"
+_DAILY_NOT_SUITED = "Some of it does not suit me"
+_GROWTH_UNSURE = "Not sure yet"
+_MANAGER_ANY = "No strong preference"
+
+QUESTIONS: tuple[Question, ...] = (
+    Question(
+        "urgency", PART_JOIN,
+        "Do you need to move soon, are you waiting for the right role, or only exploring?",
+        (_NEED_SOON, _WAITING, _EXPLORING), SHOW_ANSWER, "The answer", ("real_interest",),
+    ),
+    Question(
+        "top_three", PART_JOIN,
+        "Choose your top three, in order: pay, role, career growth, next grade, culture, "
+        "location, flexibility.",
+        ("Pay", "Role", "Career growth", "Next grade", "Culture", "Location", "Flexibility"),
+        SHOW_CHOICES, "The top three, beside what the job offers",
+        ("fit_job_company", "pay_offer"), pick=3, ordered=True,
+    ),
+    Question(
+        "leave_reason", PART_STAY, "Why do you want to leave? Choose up to two.",
+        ("Pay", "Increment", "Company policies", "HR policies", "Projects", "Work culture",
+         "Manager", "Growth", "Other"),
+        SHOW_CHOICES, "The main reason in neutral words. Any complaint is private",
+        ("past_pattern", "leave_early"), pick=2,
+        phrases=(("Manager", "Working relationship with the manager"),
+                 ("Other", "Another reason")),
+    ),
+    Question(
+        "same_problem", PART_STAY, "Could the same problem exist here?",
+        (_SAME_COULD, "I am not sure", "I do not think so"), SHOW_ANSWER, "A point to discuss",
+        ("leave_early",),
+    ),
+    Question(
+        "counter_fix", PART_JOIN, "If your present company fixed this, would you stay?",
+        (_COUNTER_STAY, _COUNTER_MAYBE, "No, I would still leave"),
+        SHOW_CHOICES, "Whether a counter-offer needs attention", ("other_choices",),
+        phrases=((_COUNTER_STAY, "A counter-offer needs attention"),
+                 (_COUNTER_MAYBE, "A counter-offer may need attention"),
+                 ("No, I would still leave", "A counter-offer is unlikely to change the decision")),
+    ),
+    Question(
+        "other_offers", PART_JOIN, "Are you speaking with other companies now?",
+        ("No", "Yes, in early talks", "Yes, in final rounds", "Yes, I hold an offer"),
+        SHOW_ANSWER, "The answer", ("other_choices",),
+    ),
+    Question(
+        "two_offers", PART_JOIN, "If you had two offers today, how would you choose?",
+        ("Pay", "Role", "Career growth", "Next grade", "Culture", "Location", "Flexibility",
+         "Joining date", "Company stability"),
+        SHOW_TOPIC, "Private. Only what will decide it", ("other_choices",),
+    ),
+    Question(
+        "heard", PART_JOIN,
+        "What have you heard about this company? Is there anything you want cleared up? "
+        "Please do not give names.",
+        (_NOTHING_HEARD, "Work culture", "Pay and increments", "Growth and promotion",
+         "Job security", "Leadership", "Work hours and load", "Support for the role", "Policies"),
+        SHOW_TOPIC, "Private. Only the topic", ("fit_job_company",),
+    ),
+    Question(
+        "must_be_true", PART_STAY,
+        "What must be true for you to stay for {years}? Choose up to two.",
+        ("A clear path to grow", "Regular pay increases", "The role as described",
+         "A supportive manager", "A stable team", "Location or flexibility"),
+        SHOW_ANSWER, "Both sides, with any difference", ("leave_early",), pick=2,
+    ),
+    Question(
+        "growth", PART_STAY, "Where do you want to be in two or three years?",
+        ("Same work, larger scope", "The next grade", "Leading a team", "A deeper specialist",
+         _GROWTH_UNSURE),
+        SHOW_ANSWER, "The answer, beside the growth the role offers", ("career_growth",),
+    ),
+    Question(
+        "manager", PART_STAY, "Which way of working with a manager helps you most?",
+        ("Close guidance", "Regular check-ins", "Freedom with clear goals", _MANAGER_ANY),
+        SHOW_ANSWER, "The answer, beside the role's manager style", ("manager_fit",),
+    ),
+    Question(
+        "daily_work", PART_STAY,
+        "Do you know the daily work of this role, including its hard parts, and does it suit you?",
+        (_DAILY_KNOW_SUITS, _DAILY_MOSTLY, _DAILY_UNKNOWN, _DAILY_NOT_SUITED),
+        SHOW_ANSWER, "The answer", ("daily_work", "true_picture"),
+    ),
+    Question(
+        "hiring", PART_JOIN, "How has this hiring process been for you so far?",
+        ("Clear and quick", "Fine so far", "Slow or unclear"),
+        SHOW_ANSWER, "The answer", ("hiring_experience",),
+    ),
+)
+QUESTION_KEYS: tuple[str, ...] = tuple(q.key for q in QUESTIONS)
+_BY_KEY: dict[str, Question] = {q.key: q for q in QUESTIONS}
+#: The prefix of an `assessment_messages.question_key` that carries a Join and
+#: Stay turn. Such a message is never shown verbatim to an employer.
+MESSAGE_KEY_PREFIX = "join_stay:"
+
+
+def message_key(key: str) -> str:
+    return f"{MESSAGE_KEY_PREFIX}{key}"
+
+
+def is_join_stay_message(question_key: Any) -> bool:
+    return str(question_key or "").startswith(MESSAGE_KEY_PREFIX)
+
+
+def years_phrase(horizon_years: int | None) -> str:
+    if not horizon_years:
+        return "the period this employer expects"
+    return f"{horizon_years} {'year' if horizon_years == 1 else 'years'}"
+
+
+def question_text(question: Question, horizon_years: int | None) -> str:
+    return question.text.replace("{years}", years_phrase(horizon_years))
+
+
+def questions(horizon_years: int | None = None) -> list[dict[str, Any]]:
+    """The ordered question list. The coverage engine schedules these first,
+    and the candidate route returns the same list. `notice` is read to the
+    candidate before the question when it is set."""
     return [
-        {"key": key, "section": section, "text": text, "kind": kind}
-        | ({"options": list(options)} if options else {})
-        for key, section, text, kind, options in _QUESTIONS
+        {
+            "key": q.key, "part": q.part, "text": question_text(q, horizon_years),
+            "options": list(q.options), "pick": q.pick, "ordered": q.ordered,
+            "private": q.private, "notice": q.notice, "employer_sees": q.employer_sees,
+            "checks": list(q.checks),
+        }
+        for q in QUESTIONS
     ]
 
 
-def _own_words(value: Any, what: str, limit: int = TEXT_WORD_LIMIT) -> str:
+# ── Names out (section 6: never ask for or show who gave the feedback) ───────
+
+# Every repetition is bounded, and `_explanation` refuses long text before any
+# pattern runs, so no input can make these slow.
+_CAP = r"[A-Z][a-z][\w'-]{0,40}"
+_GAP = r"[ \t]{1,3}"
+_PERSON = rf"{_CAP}(?:{_GAP}{_CAP}){{0,3}}"
+# shortcut: catches a name after a title or a relation word, two capitalised
+# words mid-sentence, emails and phone numbers; a lone first name at the start
+# of a sentence is kept. Upgrade to a name tagger if one is ever installed.
+_NAMED = re.compile(
+    rf"\b(?P<lead>(?:Mr|Mrs|Ms|Miss|Dr|Prof|Sir|Madam|Shri|Smt)\.?{_GAP}"
+    rf"|(?:named|called|manager|boss|friend|colleague|cousin|brother|sister|uncle|aunt"
+    rf"|recruiter|lead|director|head|from|by|with|told){_GAP}){_PERSON}"
+    rf"|(?<=[a-z0-9,;:)][ \t])(?P<pair>{_CAP}{_GAP}{_CAP})\b"
+    r"|(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}\.[\w.]{1,255}"
+    r"|\+?\d[\d \t-]{8,20}\d"
+)
+_TITLES = re.compile(r"^(?:Mr|Mrs|Ms|Miss|Dr|Prof|Sir|Madam|Shri|Smt)\.?[ \t]{1,3}$")
+
+
+def _name_out(match: re.Match[str]) -> str:
+    lead = match.group("lead")
+    if lead is None or _TITLES.match(lead):
+        return NAME_REMOVED
+    return f"{lead}{NAME_REMOVED}"
+
+
+def redact_names(text: str | None) -> str:
+    """The text with every name it can find replaced by "[name removed]"."""
+    return _NAMED.sub(_name_out, text or "")
+
+
+# ── One answer ───────────────────────────────────────────────────────────────
+
+
+def _explanation(value: Any) -> str | None:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
     if not isinstance(value, str):
-        raise JoinStayRefused(f"Write {what} in your own words.")
-    if word_count(value) > limit:
-        raise JoinStayRefused(f"Keep {what} to {limit} words or fewer.")
-    return scrub(value)
-
-
-def _one_of(value: Any, options: tuple[str, ...], refusal: str) -> str:
-    if value not in options:
-        raise JoinStayRefused(refusal)
-    return value
-
-
-def _clean_past_job(raw: Any) -> dict[str, str]:
-    if not isinstance(raw, Mapping):
-        raise JoinStayRefused("Each job needs an employer, dates, a reason and how it ended.")
-    employer = str(raw.get("employer") or "").strip().replace(EM_DASH, "-")
-    if not employer or len(employer) > 120:
-        raise JoinStayRefused("Give the employer's name for each job, in 120 characters or fewer.")
-    start = _month(raw.get("from"), "Give the month you started as YYYY-MM.")
-    end = _month(raw.get("to"), "Give the month you left as YYYY-MM.")
-    if end < start:
-        raise JoinStayRefused("The month you left is before the month you started.")
-    return {
-        "employer": employer,
-        "from": start,
-        "to": end,
-        "reason": _own_words(raw.get("reason"), "the reason for leaving", REASON_WORD_LIMIT),
-        "ended_by": _one_of(
-            raw.get("ended_by"), ENDED_BY,
-            "Say how it ended: My choice, Layoff or closure, Contract ended, or Career break.",
-        ),
-    }
+        raise JoinStayRefused("Write the explanation as text.")
+    if len(value) > EXPLAIN_MAX_CHARS:
+        raise JoinStayRefused(f"Keep the explanation to {EXPLAIN_WORD_LIMIT} words or fewer.")
+    if word_count(value) > EXPLAIN_WORD_LIMIT:
+        raise JoinStayRefused(f"Keep the explanation to {EXPLAIN_WORD_LIMIT} words or fewer.")
+    return redact_names(scrub(value)).strip() or None
 
 
 def clean_answer(key: str, answer: Any) -> dict[str, Any]:
-    """Validate one answer and return what is stored. None (or a stored skip) is
-    a skip, never guessed. Free text is scrubbed of protected topics on write.
-    Raises `JoinStayRefused` with a plain sentence."""
-    kind = {q[0]: q[3] for q in _QUESTIONS}.get(key)
-    if kind is None:
+    """Validate one answer and return what is stored: {"choices": [...],
+    "explanation": str | None}, or {"skipped": True}. Protected topics and
+    names are taken out of the explanation before it is stored. Raises
+    `JoinStayRefused` with a plain sentence."""
+    question = _BY_KEY.get(key)
+    if question is None:
         raise JoinStayRefused("That question is not part of this step.")
     if answer is None or answer == {"skipped": True}:
         return {"skipped": True}
     if not isinstance(answer, Mapping):
         raise JoinStayRefused("Send the answer as an object, or null to skip.")
-    if key == "notice":
-        return {
-            "notice_days": _int_in(
-                answer.get("notice_days"), *NOTICE_RANGE, "Give your notice period in days, 0 to 365."
-            ),
-            "negotiable": _one_of(
-                answer.get("negotiable"), NEGOTIABLE, "Say Yes or No: can the notice be shortened or bought out?"
-            ),
-        }
-    if key == "other_offers":
-        status = _one_of(
-            answer.get("status"), OFFER_STATUS, "Say None, In progress or Holding for other offers."
+    choices = answer.get("choices")
+    if (
+        not isinstance(choices, list)
+        or not 1 <= len(choices) <= question.pick
+        or len(set(choices)) != len(choices)
+        or any(choice not in question.options for choice in choices)
+    ):
+        raise JoinStayRefused(
+            "Choose one of the answers given." if question.pick == 1
+            else f"Choose up to {question.pick} different answers from those given."
         )
-        decision = answer.get("decision_date")
-        return {
-            "status": status,
-            "decision_date": None
-            if status == "None" or decision in (None, "")
-            else _date(decision, "Give the decision date as YYYY-MM-DD."),
-        }
-    if key == "counter_offer":
-        return {
-            "stance": _one_of(
-                answer.get("stance"), COUNTER_OFFER, "Choose Would stay, Would consider or Would leave."
-            )
-        }
-    if key == "earliest_join_date":
-        return {"date": _date(answer.get("date"), "Give the date as YYYY-MM-DD.")}
-    if key == "top_drivers":
-        drivers = answer.get("drivers")
-        if (
-            not isinstance(drivers, list)
-            or not 1 <= len(drivers) <= 3
-            or len(set(drivers)) != len(drivers)
-            or any(d not in DRIVER_LABELS for d in drivers)
-        ):
-            raise JoinStayRefused("Choose one to three different drivers from the six.")
-        return {"drivers": list(drivers)}
-    if key == "past_jobs":
-        jobs = answer.get("jobs")
-        if not isinstance(jobs, list) or not 1 <= len(jobs) <= MAX_PAST_JOBS:
-            raise JoinStayRefused(f"Add one to {MAX_PAST_JOBS} jobs, or skip this question.")
-        return {"jobs": [_clean_past_job(job) for job in jobs]}
-    return {"text": _own_words(answer.get("text"), "your answer")}
+    return {"choices": list(choices), "explanation": _explanation(answer.get("explanation"))}
 
 
-def answered(answers: Mapping[str, Any] | None, key: str) -> dict[str, Any] | None:
+def answered(answers: Mapping[str, Any] | None, key: str) -> Mapping[str, Any] | None:
     """The stored answer for `key`, or None when skipped or never given."""
     value = (answers or {}).get(key)
-    return value if isinstance(value, Mapping) and not value.get("skipped") else None
+    return value if isinstance(value, Mapping) and value.get("choices") else None
 
 
-def own_words(answers: Mapping[str, Any] | None) -> str | None:
-    """What would keep the candidate in a job, in their words (kept beside the
-    driver mapping)."""
-    text = (answered(answers, "keep_words") or {}).get("text")
-    return text or None
+def _choices(answers: Mapping[str, Any] | None, key: str) -> list[str]:
+    return list((answered(answers, key) or {}).get("choices") or [])
 
 
-# ── Grading (code; approved, W-48) ──────────────────────────────────────────
-
-LINES_UP = "Lines up"
-OPEN = "Open"
-CONFLICT = "Conflict"
-NOT_COUNTED = "Not counted"
+def _first(answers: Mapping[str, Any] | None, key: str) -> str | None:
+    return next(iter(_choices(answers, key)), None)
 
 
-@dataclass(frozen=True)
-class Fact:
-    """One fact: its state, and a plain sentence for the model. The sentence
-    carries no pay amount and no buy-out limit (A-09)."""
-
-    key: str
-    state: str
-    word: str
+def _lower_first(word: str) -> str:
+    """"Career growth" to "career growth"; "HR policies" stays as it is."""
+    return word if word[1:2].isupper() else word[:1].lower() + word[1:]
 
 
-@dataclass(frozen=True)
-class JoinResult:
-    grade: str
-    facts: tuple[Fact, ...]
+def _listed(words: list[str]) -> str:
+    """"Role, career growth, pay"."""
+    return ", ".join([words[0], *(_lower_first(w) for w in words[1:])]) if words else ""
 
 
-@dataclass(frozen=True)
-class StayResult:
-    grade: str
-    facts: tuple[Fact, ...]
-    #: [{"key", "label", "fit"}] in the candidate's order, for the report.
-    drivers: tuple[dict[str, str], ...]
+#: The topic of a private answer that raised none.
+NO_TOPIC = "no topic raised"
 
 
-def grade_from_counts(conflicts: int, opens: int) -> str:
-    """No conflict and nothing open: Very High. No conflict, one open: High.
-    Two or more conflicts: Low. Anything else: Medium."""
-    if conflicts >= 2:
-        return GRADES[3]
-    if conflicts == 0 and opens == 0:
-        return GRADES[0]
-    if conflicts == 0 and opens == 1:
-        return GRADES[1]
-    return GRADES[2]
+def topic(key: str, answer: Mapping[str, Any] | None) -> str | None:
+    """The topic of a private answer ("work culture"), the one thing an employer
+    reads of it; None for a skipped or a shared answer. The report and its PDF
+    print it as "Private answer. Topic for discussion: <topic>."."""
+    question = _BY_KEY[key]
+    if question.shows != SHOW_TOPIC or not isinstance(answer, Mapping) or not answer.get("choices"):
+        return None
+    phrases = dict(question.phrases)
+    words = [phrases.get(choice, choice) for choice in answer["choices"]]
+    return NO_TOPIC if words == [_NOTHING_HEARD] else _lower_first(_listed(words))
 
 
-def _count(items: Iterable[Fact]) -> tuple[int, int]:
-    counted = [fact.state for fact in items]
-    return counted.count(CONFLICT), counted.count(OPEN)
+def shown(key: str, answer: Mapping[str, Any] | None) -> str:
+    """What every employer account reads for one answer. A private answer is
+    its topic only; its explanation never leaves the candidate's record."""
+    question = _BY_KEY[key]
+    if not isinstance(answer, Mapping) or not answer.get("choices"):
+        return SKIPPED_LINE
+    phrases = dict(question.phrases)
+    words = [phrases.get(choice, choice) for choice in answer["choices"]]
+    if question.shows == SHOW_TOPIC:
+        found = topic(key, answer)
+        if found == NO_TOPIC:
+            return "Private answer. No topic raised."
+        return f"Private answer. Topic for discussion: {found}."
+    said = f"{_listed(words)}."
+    explanation = answer.get("explanation")
+    if question.shows == SHOW_ANSWER and explanation:
+        return f'{said} "{explanation}"'
+    return said
 
 
-def _notice_fact(answers: Mapping[str, Any] | None, inputs: Mapping[str, Any], today: date) -> Fact:
-    notice = answered(answers, "notice")
-    if notice is None:
-        return Fact("notice", OPEN, "The candidate did not answer about notice")
-    days = notice["notice_days"]
-    joined = answered(answers, "earliest_join_date")
-    earliest = date.fromisoformat(joined["date"]) if joined else today + timedelta(days=days)
-    needed = date.fromisoformat(inputs["needed_by_date"])
-    too_long = days > inputs["max_notice_days"]
-    too_late = earliest > needed
-    stated = f"Notice of {days} days; earliest join date {earliest.isoformat()}"
-    if not too_long and not too_late:
-        return Fact("notice", LINES_UP, f"{stated}, within what the role needs")
-    gap = "longer than the role can accept" if too_long else "after the date the role needs"
-    if inputs.get("notice_buyout_allowed") and notice["negotiable"] == "Yes":
-        return Fact(
-            "notice", LINES_UP,
-            f"{stated}, {gap}; a buy-out is allowed and the candidate says the notice is negotiable",
+def employer_items(
+    answers: Mapping[str, Any] | None, horizon_years: int | None = None
+) -> list[dict[str, Any]]:
+    """The Join and Stay questions and answers as every employer reads them,
+    in ask order, numbered from one (J1, J2 ...). Only questions the candidate
+    reached: an answer or a stored skip."""
+    return [
+        {"number": number, "key": q.key, "question": question_text(q, horizon_years),
+         "answer": shown(q.key, (answers or {}).get(q.key)), "private": q.private,
+         "topic": topic(q.key, (answers or {}).get(q.key))}
+        for number, q in enumerate(
+            (q for q in QUESTIONS if q.key in (answers or {})), 1
         )
-    if notice["negotiable"] == "Yes":
-        return Fact("notice", OPEN, f"{stated}, {gap}; the candidate says the notice is negotiable")
-    return Fact("notice", CONFLICT, f"{stated}, {gap}; the candidate says the notice is not negotiable")
+    ]
 
 
-def _offers_fact(answers: Mapping[str, Any] | None) -> Fact:
-    offers = answered(answers, "other_offers")
-    if offers is None:
-        return Fact("other_offers", OPEN, "The candidate did not answer about other offers")
-    if offers["status"] == "None":
-        return Fact("other_offers", LINES_UP, "The candidate has no other offer or interview in progress")
-    when = f"; decision expected {offers['decision_date']}" if offers.get("decision_date") else ""
-    what = "holding another offer" if offers["status"] == "Holding" else "in other interviews"
-    return Fact("other_offers", OPEN, f"The candidate is {what}{when}")
+TRANSCRIPT_KEY = "join_stay"
+TRANSCRIPT_LABEL = "Join and Stay"
+#: Added to the questions-and-answers note when this section is present.
+PRIVATE_NOTE = "The exact words of private answers are not shown."
 
 
-_COUNTER_FACT = {
-    "Would leave": (LINES_UP, "Would leave if the current employer offers more"),
-    "Would consider": (OPEN, "Would consider staying if the current employer offers more"),
-    "Would stay": (CONFLICT, "Would stay if the current employer offers more"),
+# ── Grading (code; build document sections 6 and 7) ──────────────────────────
+
+#: A choice -> the driver the role offer states it against.
+_TOP_DRIVER = {
+    "Pay": "pay_path", "Role": "scope", "Career growth": "growth", "Next grade": "growth",
+    "Location": "location_flexibility", "Flexibility": "location_flexibility",
+}
+_LEAVE_DRIVER = {
+    "Pay": "pay_path", "Increment": "pay_path", "Projects": "scope", "Manager": "manager_style",
+    "Growth": "growth",
+}
+_MUST_DRIVER = {
+    "A clear path to grow": "growth", "Regular pay increases": "pay_path",
+    "The role as described": "scope", "A supportive manager": "manager_style",
+    "Location or flexibility": "location_flexibility",
+}
+_OFFERED_WORDS = {OFFERED: "offered", PARTLY: "partly offered", NOT_OFFERED: "not offered"}
+
+VERY_HIGH, HIGH, MEDIUM, LOW = GRADES
+
+
+@dataclass(frozen=True)
+class Check:
+    key: str
+    grade: str
+    #: One line, employer-visible: never the words of a private answer.
+    reason: str
+
+    @property
+    def label(self) -> str:
+        return CHECK_LABELS[self.key]
+
+
+@dataclass(frozen=True)
+class Part:
+    key: str
+    grade: str
+    checks: tuple[Check, ...]
+    #: Why a rule held the grade down, in general words. Empty when none did.
+    held: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Graded:
+    join: Part
+    stay: Part
+
+
+def combine(grades: Iterable[str]) -> str:
+    """Section 7: order the grades; odd count, the middle one; even, the lower
+    of the two middle ones. More than half without a grade: not enough."""
+    given = list(grades)
+    known = sorted((g for g in given if g in GRADES), key=GRADES.index)
+    if not known or len(known) * 2 < len(given):
+        return NOT_ENOUGH
+    return known[len(known) // 2]
+
+
+def _down(grade: str) -> str:
+    return GRADES[min(GRADES.index(grade) + 1, len(GRADES) - 1)] if grade in GRADES else grade
+
+
+def _below_very_high(grade: str) -> str:
+    return HIGH if grade == VERY_HIGH else grade
+
+
+def _levels(offers: Mapping[str, Any], drivers: Iterable[str]) -> list[str]:
+    return [
+        str((offers.get(d) or {}).get("level")) for d in drivers
+        if (offers.get(d) or {}).get("level") in LEVELS
+    ]
+
+
+def _level_grade(levels: list[str]) -> str:
+    """All offered: Very High. Nothing missing: High. One not offered:
+    Medium. Two or more: Low."""
+    short = levels.count(NOT_OFFERED)
+    if short >= 2:
+        return LOW
+    if short == 1:
+        return MEDIUM
+    return VERY_HIGH if levels and all(level == OFFERED for level in levels) else HIGH
+
+
+def _against(offers: Mapping[str, Any], choices: list[str], mapping: Mapping[str, str]) -> str:
+    return "; ".join(
+        f"{_lower_first(choice)} {_OFFERED_WORDS[(offers.get(mapping[choice]) or {})['level']]}"
+        for choice in choices
+        if mapping.get(choice) and (offers.get(mapping[choice]) or {}).get("level") in LEVELS
+    )
+
+
+def _sentence(*parts: str) -> str:
+    """Each non-empty part as its own sentence, capitalised and stopped."""
+    return " ".join(f"{p[:1].upper()}{p[1:].rstrip('.')}." for p in parts if p)
+
+
+def _nei(key: str, why: str) -> Check:
+    return Check(key, NOT_ENOUGH, why)
+
+
+def _fit_job_company(answers: Mapping[str, Any] | None, offers: Mapping[str, Any]) -> Check:
+    top = _choices(answers, "top_three")
+    if not top:
+        return _nei("fit_job_company", "Top three wishes not given")
+    if not offers:
+        return _nei("fit_job_company", "What the role offers is not recorded")
+    levels = _levels(offers, (_TOP_DRIVER[c] for c in top if c in _TOP_DRIVER))
+    heard = _choices(answers, "heard")
+    # A private topic never lowers the grade; it is named in general words.
+    raised = "Raised a topic to clear up" if heard and heard != [_NOTHING_HEARD] else ""
+    return Check(
+        "fit_job_company", _level_grade(levels),
+        _sentence(f"Wants {_lower_first(_listed(top))}", _against(offers, top, _TOP_DRIVER), raised),
+    )
+
+
+def _real_interest(answers: Mapping[str, Any] | None) -> Check:
+    choice = _first(answers, "urgency")
+    if choice is None:
+        return _nei("real_interest", "Did not say how soon a move is needed")
+    grade = {_NEED_SOON: VERY_HIGH, _WAITING: HIGH, _EXPLORING: MEDIUM}[choice]
+    reason = {_NEED_SOON: "Needs to move soon", _WAITING: "Waiting for the right role",
+              _EXPLORING: "Only exploring"}[choice]
+    return Check("real_interest", grade, _sentence(reason))
+
+
+def _pay_offer(answers: Mapping[str, Any] | None, pay_fit: str | None) -> Check:
+    first = _first(answers, "top_three")
+    if pay_fit in (vhint_facts.WITHIN_RANGE, vhint_facts.BELOW_RANGE):
+        where = "within" if pay_fit == vhint_facts.WITHIN_RANGE else "below"
+        return Check("pay_offer", HIGH, f"Expected pay is {where} the range.")
+    if pay_fit == vhint_facts.ABOVE_RANGE:
+        if first == "Pay":
+            return Check("pay_offer", LOW, "Expected pay is above the range, and pay comes first.")
+        return Check("pay_offer", MEDIUM, "Expected pay is above the range.")
+    return _nei("pay_offer", "Expected pay could not be set beside the range")
+
+
+def _other_choices(answers: Mapping[str, Any] | None) -> Check:
+    status = _first(answers, "other_offers")
+    if status is None:
+        return _nei("other_choices", "Did not say whether other talks are in progress")
+    grade = {"No": VERY_HIGH, "Yes, in early talks": HIGH, "Yes, in final rounds": MEDIUM,
+             "Yes, I hold an offer": MEDIUM}[status]
+    stated = {"No": "No other talks", "Yes, in early talks": "Early talks elsewhere",
+              "Yes, in final rounds": "Final rounds elsewhere",
+              "Yes, I hold an offer": "Holds another offer"}[status]
+    counter = _first(answers, "counter_fix")
+    if counter == _COUNTER_STAY:
+        grade = LOW
+    elif counter == _COUNTER_MAYBE:
+        grade = _down(grade)
+    elif counter is None:
+        grade = _below_very_high(grade)
+    decides = _choices(answers, "two_offers")
+    return Check(
+        "other_choices", grade,
+        _sentence(
+            stated,
+            f"{_listed(decides)} would decide between two offers" if decides else "",
+            shown("counter_fix", answered(answers, "counter_fix")) if counter else "",
+        ),
+    )
+
+
+def _notice(notice_fact: Mapping[str, Any] | None, inputs: Mapping[str, Any]) -> Check:
+    fact = notice_fact or {}
+    value, versus = fact.get("value"), fact.get("vs_requirement")
+    if versus == vhint_facts.WITHIN_WINDOW:
+        return Check("notice", HIGH, _sentence(f"{value}, within the joining window"))
+    if versus == vhint_facts.LONGER_THAN_REQUIRED:
+        if inputs.get("notice_buyout_allowed"):
+            return Check("notice", MEDIUM, _sentence(f"{value}, longer than needed; a buy-out is allowed"))
+        return Check("notice", LOW, _sentence(f"{value}, longer than needed"))
+    return _nei("notice", "Notice period could not be set beside the joining window")
+
+
+def _location(key: str, work_fact: Mapping[str, Any] | None) -> Check:
+    versus = (work_fact or {}).get("vs_requirement")
+    if versus == vhint_facts.MATCHES:
+        return Check(key, HIGH, "Way of working and location suit the job. Raised no concern.")
+    if versus == vhint_facts.DOES_NOT_MATCH:
+        return Check(key, MEDIUM, "Way of working or location needs a conversation.")
+    return _nei(key, "Way of working and location not stated")
+
+
+def _hiring(answers: Mapping[str, Any] | None) -> Check:
+    choice = _first(answers, "hiring")
+    if choice is None:
+        return _nei("hiring_experience", "Did not say how the process has been")
+    grade = {"Clear and quick": VERY_HIGH, "Fine so far": HIGH, "Slow or unclear": MEDIUM}[choice]
+    return Check("hiring_experience", grade, _sentence(choice))
+
+
+def _reason_here(answers: Mapping[str, Any] | None, offers: Mapping[str, Any]) -> bool:
+    """True when the reason for leaving also exists here."""
+    reasons = _choices(answers, "leave_reason")
+    return (
+        _choices(answers, "same_problem") == [_SAME_COULD]
+        or NOT_OFFERED in _levels(offers, (_LEAVE_DRIVER[r] for r in reasons if r in _LEAVE_DRIVER))
+    )
+
+
+def _past_pattern(answers: Mapping[str, Any] | None, offers: Mapping[str, Any]) -> Check:
+    reasons = _choices(answers, "leave_reason")
+    if not reasons:
+        return _nei("past_pattern", "Reason for leaving not given")
+    levels = _levels(offers, (_LEAVE_DRIVER[r] for r in reasons if r in _LEAVE_DRIVER))
+    return Check(
+        "past_pattern", _level_grade(levels) if levels else HIGH,
+        _sentence(f"Leaving for {_lower_first(shown('leave_reason', answered(answers, 'leave_reason')).rstrip('.'))}",
+                  _against(offers, reasons, _LEAVE_DRIVER)),
+    )
+
+
+_DAILY = {
+    _DAILY_KNOW_SUITS: (VERY_HIGH, VERY_HIGH),
+    _DAILY_MOSTLY: (HIGH, HIGH),
+    _DAILY_UNKNOWN: (MEDIUM, LOW),
+    _DAILY_NOT_SUITED: (LOW, HIGH),
 }
 
 
-def _counter_fact(answers: Mapping[str, Any] | None) -> Fact:
-    counter = answered(answers, "counter_offer")
-    if counter is None:
-        return Fact("counter_offer", OPEN, "The candidate did not answer about a counter-offer")
-    state, word = _COUNTER_FACT[counter["stance"]]
-    return Fact("counter_offer", state, word)
+def _daily(answers: Mapping[str, Any] | None) -> tuple[Check, Check]:
+    choice = _first(answers, "daily_work")
+    if choice is None:
+        why = "Did not say how well the daily work is known"
+        return _nei("daily_work", why), _nei("true_picture", why)
+    work, picture = _DAILY[choice]
+    return Check("daily_work", work, _sentence(choice)), Check("true_picture", picture, _sentence(choice))
 
 
-def _pay_fact(pay_fit: str | None) -> Fact | None:
-    if pay_fit in (None, vhint_facts.NOT_SET):
-        return None
-    if pay_fit in (vhint_facts.WITHIN_RANGE, vhint_facts.BELOW_RANGE):
-        return Fact("pay", LINES_UP, f"The pay ask is {pay_fit.lower()}")
-    return Fact("pay", OPEN, f"The pay ask: {pay_fit.lower()}")
+def _wanted(
+    key: str, answers: Mapping[str, Any] | None, offers: Mapping[str, Any], question: str,
+    driver: str, neutral: str,
+) -> Check:
+    choice = _first(answers, question)
+    if choice is None:
+        return _nei(key, f"{CHECK_LABELS[key]}: not answered")
+    level = (offers.get(driver) or {}).get("level")
+    if choice == neutral:
+        return Check(key, MEDIUM if question == "growth" else HIGH, _sentence(choice))
+    if level not in LEVELS:
+        return _nei(key, _sentence(choice, "What the role offers is not recorded"))
+    return Check(
+        key, _level_grade([level]),
+        _sentence(choice, f"The role's {DRIVER_LABELS[driver].lower()} is {_OFFERED_WORDS[level]}"),
+    )
 
 
-def grade_join(
+def _leave_early(answers: Mapping[str, Any] | None, offers: Mapping[str, Any]) -> Check:
+    musts = _choices(answers, "must_be_true")
+    if not musts:
+        return _nei("leave_early", "Did not say what must be true to stay")
+    levels = _levels(offers, (_MUST_DRIVER[m] for m in musts if m in _MUST_DRIVER))
+    # "The same problem could exist here" lowers the part once (`grade`), not here too.
+    could = _choices(answers, "same_problem") == [_SAME_COULD]
+    return Check(
+        "leave_early", _level_grade(levels) if levels else HIGH,
+        _sentence(f"Needs {_lower_first(_listed(musts))}", _against(offers, musts, _MUST_DRIVER),
+                  "Says the same problem could exist here" if could else ""),
+    )
+
+
+def grade(
     answers: Mapping[str, Any] | None,
-    inputs: Mapping[str, Any],
-    *,
-    pay_fit: str | None,
-    today: date,
-) -> JoinResult:
-    """The join line. `pay_fit` is `facts.expected_pay.vs_requirement`. Not
-    assessed when the candidate skipped all five join questions."""
-    if not any(answered(answers, key) for key in JOIN_GRADED):
-        return JoinResult(NOT_ASSESSED, ())
-    interest = answered(answers, "interest_in_role")
-    items = [
-        _notice_fact(answers, inputs, today),
-        _offers_fact(answers),
-        _counter_fact(answers),
-        Fact("interest_in_role", LINES_UP, "The candidate says what attracts them to the role")
-        if interest
-        else Fact("interest_in_role", OPEN, "The candidate did not say what attracts them to the role"),
-    ]
-    pay = _pay_fact(pay_fit)
-    if pay is not None:
-        items.append(pay)
-    return JoinResult(grade_from_counts(*_count(items)), tuple(items))
+    inputs: Mapping[str, Any] | None,
+    stated: Mapping[str, Any] | None,
+) -> Graded:
+    """Both parts from the stored answers, the employer's locked inputs and the
+    application facts (`facts.compute`). Pure: no database, no model.
 
-
-def tenure_months(answers: Mapping[str, Any] | None) -> list[int]:
-    """Months in each past job the candidate left by their own choice, with a
-    valid from and to. A layoff, closure, contract end or career break is
-    never counted (V-57)."""
-    months: list[int] = []
-    for job in (answered(answers, "past_jobs") or {}).get("jobs", []):
-        if job.get("ended_by") != _BY_CHOICE:
-            continue
-        start, end = _MONTH.fullmatch(str(job.get("from"))), _MONTH.fullmatch(str(job.get("to")))
-        if start and end:
-            length = (int(end[1]) - int(start[1])) * 12 + int(end[2]) - int(start[2])
-            if length >= 0:
-                months.append(length)
-    return months
-
-
-def _years_phrase(months: float) -> str:
-    if months < 12:
-        return "under a year"
-    years = int(months / 12 + 0.5)
-    return f"about {years} {'year' if years == 1 else 'years'}"
-
-
-def grade_stay(answers: Mapping[str, Any] | None, inputs: Mapping[str, Any]) -> StayResult:
-    """The stay line. Not assessed when no driver was chosen (tenure alone
-    never decides). Tenure is never a conflict."""
-    chosen = (answered(answers, "top_drivers") or {}).get("drivers", [])
+    Rules held in code (section 6): Likely to join is not Very High when pay,
+    other offers or notice is unknown, or the person is only exploring.
+    Likely to stay is not Very High when past pattern, growth or manager fit
+    is unknown, and goes down one when the reason for leaving also exists
+    here. A private answer never lowers a grade on its own. Age, marriage,
+    children and pregnancy are never read: they are scrubbed before storing.
+    Knowing someone in the company is never asked and never raises a grade.
+    """
+    inputs, stated = inputs or {}, stated or {}
     offers = inputs.get("role_offer") or {}
-    drivers: list[dict[str, str]] = []
-    items: list[Fact] = []
-    for key in chosen:
-        level = (offers.get(key) or {}).get("level")
-        if level not in _LEVEL_FIT:
-            continue
-        fit = _LEVEL_FIT[level]
-        drivers.append({"key": key, "label": DRIVER_LABELS[key], "fit": fit})
-        state = {FIT_FITS: LINES_UP, FIT_PARTLY: OPEN, FIT_FALLS_SHORT: CONFLICT}[fit]
-        items.append(Fact(f"driver:{key}", state, f"{DRIVER_LABELS[key]}: the role offers it ({level.lower()})"))
-    if not drivers:
-        return StayResult(NOT_ASSESSED, (), ())
-    months = tenure_months(answers)
-    if months:
-        median = statistics.median(months)
-        horizon = inputs["stay_horizon_years"]
-        items.append(
-            Fact(
-                "tenure",
-                LINES_UP if median >= horizon * 12 else OPEN,
-                f"Jobs the candidate left by choice lasted {_years_phrase(median)}; "
-                f"the role asks for {horizon} {'year' if horizon == 1 else 'years'}",
-            )
-        )
-    return StayResult(grade_from_counts(*_count(items)), tuple(items), tuple(drivers))
+    join_checks = (
+        _fit_job_company(answers, offers),
+        _real_interest(answers),
+        _pay_offer(answers, (stated.get("expected_pay") or {}).get("vs_requirement")),
+        _other_choices(answers),
+        _notice(stated.get("notice"), inputs),
+        _location("family_location", stated.get("work_mode_location")),
+        _hiring(answers),
+    )
+    daily, picture = _daily(answers)
+    stay_checks = (
+        _past_pattern(answers, offers),
+        daily,
+        _wanted("career_growth", answers, offers, "growth", "growth", _GROWTH_UNSURE),
+        _wanted("manager_fit", answers, offers, "manager", "manager_style", _MANAGER_ANY),
+        picture,
+        _location("ties", stated.get("work_mode_location")),
+        _leave_early(answers, offers),
+    )
+    by_key = {c.key: c for c in join_checks + stay_checks}
+
+    def unknown(*keys: str) -> list[str]:
+        return [CHECK_LABELS[k].lower() for k in keys if by_key[k].grade == NOT_ENOUGH]
+
+    join_grade, join_held = combine(c.grade for c in join_checks), []
+    open_join = unknown("pay_offer", "other_choices", "notice")
+    if _choices(answers, "urgency") == [_EXPLORING]:
+        open_join.append("only exploring")
+    if join_grade == VERY_HIGH and open_join:
+        join_grade = HIGH
+        join_held.append(f"Held below Very High: {_listed(open_join)}.")
+
+    stay_grade, stay_held = combine(c.grade for c in stay_checks), []
+    open_stay = unknown("past_pattern", "career_growth", "manager_fit")
+    if stay_grade == VERY_HIGH and open_stay:
+        stay_grade = HIGH
+        stay_held.append(f"Held below Very High, not yet known: {_listed(open_stay)}.")
+    if stay_grade in GRADES and _reason_here(answers, offers):
+        stay_grade = _down(stay_grade)
+        stay_held.append("One grade lower: the reason for leaving may also exist here.")
+    return Graded(
+        join=Part(PART_JOIN, join_grade, join_checks, tuple(join_held)),
+        stay=Part(PART_STAY, stay_grade, stay_checks, tuple(stay_held)),
+    )
 
 
-# ── Tenure rows and their source tag (build decision 7) ──────────────────────
-
-
-def tenure_rows(answers: Mapping[str, Any] | None) -> list[dict[str, str]]:
-    """The past jobs as the report shows them, every one tagged "From the
-    candidate". Reasons are the candidate's, as stated."""
+def shown_words(answers: Mapping[str, Any] | None, part: str) -> list[str]:
+    """The explanations an employer may read (SHOW_ANSWER questions only) of one
+    part, for the model that writes the remark. A private explanation is never
+    here."""
     return [
-        {
-            "employer": job["employer"],
-            "from": job["from"],
-            "to": job["to"],
-            "reason": job["reason"],
-            "source": SOURCE_CANDIDATE,
-        }
-        for job in (answered(answers, "past_jobs") or {}).get("jobs", [])
+        str(answer["explanation"]) for q in QUESTIONS
+        if q.part == part and q.shows == SHOW_ANSWER and (answer := answered(answers, q.key)) and answer.get("explanation")
     ]
 
+
+def private_words(answers: Mapping[str, Any] | None) -> list[str]:
+    """Every private explanation, for the tests that prove none is shown."""
+    return [
+        str(answer["explanation"]) for q in QUESTIONS
+        if q.private and (answer := answered(answers, q.key)) and answer.get("explanation")
+    ]
+
+
+# ── Tenure source tag of reports written before section 6 ─────────────────────
 
 def _norm(name: Any) -> str:
     return str(name or "").strip().casefold()

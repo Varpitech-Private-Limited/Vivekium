@@ -29,7 +29,8 @@ import type {
   TranscribeSession,
 } from "@/lib/assessment/transcribe-stream";
 
-const { apiPost, apiPut, toast, openMicrophone, startTranscription, startRelay } = vi.hoisted(() => ({
+const { apiGet, apiPost, apiPut, toast, openMicrophone, startTranscription, startRelay } = vi.hoisted(() => ({
+  apiGet: vi.fn(async () => ({ state: "none", lines: [], closes_at: null, server_now: "", deleted_message: null })),
   apiPost: vi.fn(),
   apiPut: vi.fn(),
   toast: vi.fn(),
@@ -40,7 +41,7 @@ const { apiPost, apiPut, toast, openMicrophone, startTranscription, startRelay }
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
-  return { ...actual, apiPut, apiPost };
+  return { ...actual, apiGet, apiPut, apiPost };
 });
 vi.mock("@/lib/assessment/transcribe-stream", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/assessment/transcribe-stream")>();
@@ -98,8 +99,6 @@ function fakeBridge(overrides: Partial<ProctoringBridge> = {}): ProctoringBridge
   return {
     status: "active",
     sessionId: "ps-1",
-    warningsUsed: 0,
-    maxWarnings: 3,
     endedMessage: null,
     paused: false,
     hooks,
@@ -107,7 +106,6 @@ function fakeBridge(overrides: Partial<ProctoringBridge> = {}): ProctoringBridge
     collectAnswerBehaviour: vi.fn<(questionKey: string) => AnswerBehaviour | null>(
       () => BEHAVIOUR
     ),
-    onWarning: vi.fn(),
     onConversationEnded: vi.fn<(status: "completed" | "terminated") => void>(),
     ...overrides,
   };
@@ -130,8 +128,12 @@ function interview(overrides: Partial<InterviewOut> = {}): InterviewOut {
     conversation_id: "conv-1",
     status: "active",
     question_number: 3,
-    total_questions: 25,
-    progress_label: "Question 3 of 25",
+    progress_label: "Must-have needs: 3 of 5 covered",
+    coverage_progress: [{ label: "Must-have needs", covered: 3, total: 5 }],
+    turn_timing: null,
+    awaiting_ready: false,
+    resume_code_required: false,
+    turn_elapsed_seconds: 0,
     turn_seq: TURN_SEQ,
     turn_kind: "main",
     waiting: false,
@@ -252,7 +254,7 @@ describe("the chat", () => {
     ]);
     mount();
     await screen.findByText("Tell us about the migration.");
-    expect(screen.getByTestId("progress-label").textContent).toBe("Question 3 of 25");
+    expect(screen.getByTestId("coverage-progress").textContent).toBe("Must-have needs: 3 of 5 covered");
     for (const text of [
       "Short.",
       "Could you explain a little more?",
@@ -342,6 +344,41 @@ describe("respond", () => {
     mount();
     fireEvent.change(await screen.findByLabelText("Your answer"), { target: { value: "   " } });
     expect((sendButton() as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("Ready and the time for the answer", () => {
+  it("hides the question until Ready, then opens it with its time", async () => {
+    const hidden = interview({
+      awaiting_ready: true,
+      turn_timing: { think: 30, speak: 120, type: 180 },
+      messages: [{ speaker: "ai", kind: "question", text: "" }],
+    });
+    const opened = interview({
+      turn_timing: { think: 30, speak: 120, type: 180 },
+      messages: [{ speaker: "ai", kind: "question", text: "Tell us about the migration." }],
+    });
+    server([hidden]);
+    const READY = `/api/v2/assessments/conversations/conv-1/ready`;
+    const base = apiPost.getMockImplementation()!;
+    apiPost.mockImplementation(async (path: string, body?: unknown) => (path === READY ? opened : base(path, body)));
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Ready" }));
+    await screen.findByText("Tell us about the migration.");
+    expect(apiPost).toHaveBeenCalledWith(READY, { turn_seq: TURN_SEQ });
+    expect(screen.getByTestId("answer-timer").getAttribute("data-phase")).toBe("think");
+    expect(screen.getByTestId("answer-timer").textContent).toContain("Time to think");
+  });
+
+  it("sends what is in the box when the time for the answer ends", async () => {
+    server(
+      [interview({ turn_timing: { think: 30, speak: 120, type: 180 }, turn_elapsed_seconds: 400 })],
+      [interview({ turn_seq: TURN_SEQ + 1 })]
+    );
+    mount();
+    await screen.findByTestId("answer-timer");
+    await waitFor(() => expect(calls(RESPOND)).toHaveLength(1));
+    expect(calls(RESPOND)[0][1]).toMatchObject({ turn_seq: TURN_SEQ, answer: "" });
   });
 });
 

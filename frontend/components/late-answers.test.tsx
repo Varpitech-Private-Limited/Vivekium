@@ -8,7 +8,6 @@ import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { RankedCandidate } from "@/lib/types";
 
 const http = vi.hoisted(() => ({
   apiGet: vi.fn(),
@@ -46,10 +45,9 @@ import ProviderCustomersPage from "@/app/(super-admin)/admin/page";
 import { AssessmentTranscriptModal } from "./assessment-transcript";
 import { BDCustomersPage } from "./bd/customers";
 import { ReachPage } from "./bd/reach-page";
-import { StageSheet } from "./candidate-dashboard/panels";
+import { ReadyPickProfilePanel, StageSheet } from "./candidate-dashboard/panels";
 import { CandidateRankingTable } from "./candidate-ranking-table";
 import { CandidateTeamReviewModal } from "./candidate-team-review-modal";
-import { EmailCompositionModal } from "./email-composition-modal";
 import { SupportProviderQueue } from "./support-provider-queue";
 
 type Request = {
@@ -95,8 +93,9 @@ const ranked = (name: string, over: Record<string, unknown> = {}) => ({
   source_type_label: "Applied",
   evidence_tags: [],
   provenance: [],
-  allowed_transitions: [],
-  allowed_transition_options: [],
+  decision_options: [],
+  progress_state: "not_invited",
+  progress: "Not invited",
   validation_answers: [],
   profile_age: "new",
   ...over,
@@ -110,7 +109,7 @@ const rankedPage = (rows: unknown[], over: Record<string, unknown> = {}) => ({
   has_previous: true,
   range_start: 1,
   range_end: 25,
-  new_candidate_count: 0,
+  under_process: 0,
   ...over,
 });
 
@@ -222,6 +221,7 @@ describe("the stage sheet", () => {
     candidate_id: id,
     full_name: id,
     system_id: "",
+    progress_state: "finished" as const,
   });
   const A = person("a");
   const B = person("b");
@@ -287,51 +287,6 @@ describe("the transcript", () => {
     await answer(first, transcript("Words of A"));
     expect(screen.getByText("Words of B")).toBeTruthy();
     expect(screen.queryByText("Words of A")).toBeNull();
-  });
-});
-
-describe("the email composer", () => {
-  const person = (id: string) => [{ link_id: id, full_name: id }] as unknown as RankedCandidate[];
-  const A = person("a");
-  const B = person("b");
-  const modal = (candidates: RankedCandidate[]) => (
-    <EmailCompositionModal
-      open
-      onOpenChange={vi.fn()}
-      candidates={candidates}
-      jobTitle="Data Engineer"
-      companyName="Acme"
-    />
-  );
-  const drafts = (id: string, subject: string) => ({
-    drafts: [{ link_id: id, candidate_name: id, subject, body: "Body" }],
-    skipped: [],
-  });
-
-  it("never puts one batch's drafts in front of another batch", async () => {
-    const { rerender } = render(modal(A));
-    fireEvent.click(screen.getByRole("button", { name: "Prepare emails" }));
-    const first = await request("/emails/draft");
-    rerender(modal(B));
-
-    // B can prepare its own at once, rather than waiting on A's.
-    fireEvent.click(screen.getByRole("button", { name: "Prepare emails" }));
-    await answer(await request("/emails/draft"), drafts("b", "For B"));
-    await answer(first, drafts("a", "For A"));
-    expect(screen.getByDisplayValue("For B")).toBeTruthy();
-    expect(screen.queryByDisplayValue("For A")).toBeNull();
-  });
-
-  it("drops drafts of the email type that was changed meanwhile", async () => {
-    render(modal(A));
-    fireEvent.click(screen.getByRole("button", { name: "Prepare emails" }));
-    const shortlisted = await request("/emails/draft");
-    fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" });
-    fireEvent.keyDown(await screen.findByRole("option", { name: "Not proceeding" }), { key: "Enter" });
-
-    await answer(shortlisted, drafts("a", "You are shortlisted"));
-    expect(screen.queryByDisplayValue("You are shortlisted")).toBeNull();
-    expect(screen.getByRole("button", { name: "Prepare emails" })).toBeTruthy();
   });
 });
 
@@ -483,5 +438,32 @@ describe("the job board", () => {
     expect(screen.getByText("Designer")).toBeTruthy();
     expect(screen.queryByText("Data Analyst")).toBeNull();
     expect(screen.queryByRole("button", { name: "Show more roles" })).toBeNull();
+  });
+});
+
+describe("extra time in the Candidate evidence panel", () => {
+  const row = (progress_state: "not_invited" | "invited" | "in_progress") => ({
+    job_id: "j1", link_id: "l1", candidate_id: "c1", full_name: "A", system_id: "", progress_state,
+  });
+  // The profile stays loading; extra time answers as the server would before the start.
+  const answer = () =>
+    http.apiGet.mockImplementation((path: string) =>
+      path.endsWith("/assessment/extra-time")
+        ? Promise.resolve({ extra_minutes: 0, extra_time_given: false, label: null, editable: true })
+        : new Promise(() => {}),
+    );
+  const asked = () => http.apiGet.mock.calls.some(([path]) => String(path).endsWith("/assessment/extra-time"));
+
+  it.each(["not_invited", "in_progress"] as const)("is not asked for a candidate who is %s", async (state) => {
+    answer();
+    render(<ReadyPickProfilePanel row={row(state)} can={() => true} open onOpenChange={vi.fn()} />);
+    await waitFor(() => expect(http.apiGet).toHaveBeenCalled());
+    expect(asked()).toBe(false);
+  });
+
+  it("is asked once an invitation is sent and the assessment has not started", async () => {
+    answer();
+    render(<ReadyPickProfilePanel row={row("invited")} can={() => true} open onOpenChange={vi.fn()} />);
+    await waitFor(() => expect(asked()).toBe(true));
   });
 });

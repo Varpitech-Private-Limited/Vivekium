@@ -4,10 +4,13 @@ THE FLOW (CONTRACT v10, 2026-09-28): JD, then Skills, then the Final Job
 Posting, then Publish. Create Job saves a DRAFT, always, and asks Sutra for a
 skills draft from its JD after the commit. The JD has one edit path
 (`PATCH /jobs/{id}/jd`). The job goes live only through
-`POST /jobs/{id}/publish`, which needs the JD and saved skills. The FIRST GENUINE
-APPLICATION freezes the JD, the title, the experience band, the grade and the
-skills (`assessment_contract.freeze_at_application`); every edit of a frozen
-field answers 409 with the frozen sentence.
+`POST /jobs/{id}/publish`, which needs the JD, saved skills and, where the
+company asks for one, an approved requisition. PUBLICATION locks the JD, the
+title, the experience band, the grade and the skills
+(`assessment_contract.freeze_at_publish`); every edit of a locked field answers
+409 with the frozen sentence. A published job is valid for 30 days, with no
+Extend; Hold and Close never stop the count, and after the 30 days the job is
+activated as a new job (`services/job_lifecycle`, build document section 9).
 
 The multi-level approval chain (the hand-off to the Hiring Manager, submit,
 approve and the approvals list) and the second JD writer (`PUT /jobs/{id}/jd`)
@@ -16,6 +19,7 @@ are DELETED: none had a caller, and one left the canonical document stale.
 import logging
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 
 from fastapi import (
@@ -43,8 +47,6 @@ from app.models.candidate import (
     Profile,
 )
 from app.models.billing import (
-    CONSUMPTION_SUBUNITS,
-    EVENT_OLD_PROFILE_REVIEW,
     OldProfileReview,
 )
 from app.models.company import Company
@@ -76,7 +78,13 @@ from app.schemas.jobs import (
     ReportingToOptionsOut,
     ReviewProfileOut,
 )
-from app.schemas.ranking import RankedCandidateOut, RankedCandidatesOut
+from app.schemas.ranking import (
+    CompareOut,
+    CompareRowOut,
+    InvitableOut,
+    RankedCandidateOut,
+    RankedCandidatesOut,
+)
 from uuid import uuid4 as _uuid4
 
 from app.services import ai_writer
@@ -93,6 +101,7 @@ from app.services import job_access
 from app.services import job_assessment_retention
 from app.services import jd_generation
 from app.services import job_candidates
+from app.services import job_lifecycle
 from app.services import job_posting
 from app.services import intelligence_events, intelligence_requisitions
 from app.services import job_team
@@ -108,6 +117,7 @@ from app.services import telemetry_events
 from app.services.audit import audit, record_action
 from app.services.projects import reading
 from app.services.rate_limit import rate_limit
+from app.services.leadership import context as leadership_context
 from app.services.vhint import job_settings as vhint_job_settings
 from app.services.vhint import spec as vhint_spec
 from app.workers.dispatch import dispatch_after_commit
@@ -120,7 +130,7 @@ async def invalidate_public_job(job_id: uuid.UUID) -> None:
     """Drop the cached public application page for one job.
 
     Called from every path that changes what an applicant would read: the JD
-    edits, publish, archive/restore and renew. The author must see their own
+    edits, publish, hold, close, archive and restore. The author must see their own
     change immediately; everyone else is bounded by the 10-minute TTL.
 
     Editing the COMPANY profile also changes what a job with NULL sections
@@ -180,6 +190,9 @@ def _apply_posting_window(out: JobOut, job: Job) -> JobOut:
     A job that was never published has no window: the column defaults to the
     creation time, and reporting it told a recruiter their draft was live.
     """
+    validity = job_posting.validity(job)
+    out.validity_state = validity.state
+    out.validity_sentence = validity.sentence
     if job.ratified_at is None:
         out.posting_start_date = None
         out.posting_end_date = None
@@ -373,6 +386,7 @@ async def _job_detail_out(session: AsyncSession, job: Job, user: CurrentUser) ->
     out.work_life = resolved["work_life"]
     out.benefits = resolved["benefits"]
     out.overridden_sections = overridden
+    out.same_details_as_earlier = await job_lifecycle.same_details_as_earlier(session, job)
     return out
 
 
@@ -543,7 +557,6 @@ async def create_job(
         classification_confidence=classification_confidence,
         classification_signals=classification_signals,
         classification_tentative=classification_tentative,
-        credit_cost_per_report=stem_classification.credit_cost(role_classification),
         raw_jd_text=raw_jd_text,
         experience_min_years=body.experience_min_years,
         experience_max_years=body.experience_max_years,
@@ -553,8 +566,7 @@ async def create_job(
         work_life=seeded["work_life"],
         benefits=seeded["benefits"],
         # Derived from the job level (written to the V-HINT settings below).
-        # It locks with the skills at the first candidate start (D5), see
-        # `patch_job`.
+        # It locks with the skills at publication, see `patch_job`.
         assessment_grade=vhint_spec.ASSESSMENT_GRADE_FOR_LEVEL[body.grade],
         hiring_team_json=[member.model_dump(mode="json") for member in body.hiring_team],
         assessment_status="questions_pending_review",
@@ -672,11 +684,12 @@ async def save_jd_markdown(
     what keeps the matching pipeline, the technical question generator and the
     public apply page reading the same words the candidate reads.
 
-    FROZEN AT THE FIRST APPLICATION (CONTRACT v10): once a candidate has
-    genuinely applied, the document is what they applied to and every
-    candidate is assessed against, so an edit is a 409 with the frozen
-    sentence. Asked under the skills advisory lock, the lock an application's
-    freeze takes, so an edit and a first application never interleave.
+    LOCKED AT PUBLICATION (build document section 9): once published, the
+    document is what every candidate reads and is assessed against, so an edit
+    is a 409 with the frozen sentence. Asked under the skills advisory lock,
+    the lock publication's freeze takes, so an edit and a publication never
+    interleave. A change made before publishing is recorded with its person
+    (`job_lifecycle.record_changes_before_publish`).
 
     SKILLS FROM THE JD: when the job has no skill row of any kind, the save
     asks Sutra for a draft after the commit (`skills.after_jd_saved`). A JD
@@ -686,6 +699,7 @@ async def save_jd_markdown(
 
     job = await _get_visible_job(session, user, job_id)
     await _require_not_frozen(session, job)
+    before = await job_lifecycle.facts(session, job.id)
     document = jd_generation.strip_em_dashes(body.jd_markdown.strip())
     previous_length = len((job.jd_markdown or "").strip())
 
@@ -710,6 +724,7 @@ async def save_jd_markdown(
         },
     )
     await intelligence_requisitions.record_changes(session, job.id, actor_user_id=user.user_id)
+    await job_lifecycle.record_changes_before_publish(session, job, before, actor_user_id=user.user_id)
     await skills.after_jd_saved(session, job, actor_user_id=user.user_id)
     await invalidate_public_job(job.id)
     return await _job_detail_out(session, job, user)
@@ -725,9 +740,14 @@ async def publish_job(
 
     The ONLY way a job goes live (Vivekium release). Refused, each with a 409
     naming the fix: an archived job, a job already live (re-stamping
-    `posting_start_date` would quietly restart the fixed 30-day window), and a
+    `posting_start_date` would quietly restart the fixed 30-day window), a
     job missing any setup step: the JD and the saved skills
-    (`_publication_blocked` names every missing one, in order).
+    (`_publication_blocked` names every missing one, in order), and a job
+    whose requisition approval the company requires or somebody asked for
+    and that is not approved (`hiring_approvals.publication_refusal`).
+
+    PUBLICATION LOCKS THE JOB (build document section 9) and starts its 30
+    days. The screen asks for confirmation before calling this.
 
     Matching and the JD index are dispatched AFTER the commit, so a publish
     that rolls back starts nothing.
@@ -746,6 +766,9 @@ async def publish_job(
     resource = await rbac.load_job_resource(session, job_id)
     if resource is None:
         raise HTTPException(status_code=404, detail="Not found")
+    # The SKILLS lock first, the one every skills, JD and grade edit takes, so
+    # every gate below reads committed state an edit cannot change under it.
+    await locks.advisory_xact_lock(session, locks.SKILLS, job_id)
     decision = await rbac.authorize(
         session,
         rbac.Principal(user_id=user.user_id, tenant_id=user.tenant_id, role=user.role),
@@ -761,6 +784,7 @@ async def publish_job(
                 raise HTTPException(status_code=409, detail=blocked)
     rbac.raise_for(decision, caps.PUBLISH_JOB)
     job = job or await _get_visible_job(session, user, job_id)
+    await session.refresh(job)
     if job.archived_at is not None:
         raise HTTPException(
             status_code=409, detail="Restore this job before publishing it."
@@ -781,7 +805,18 @@ async def publish_job(
         raise HTTPException(status_code=409, detail=blocked)
 
     previous_state = job.lifecycle_state
+    # The job LOCKS as it is published, in this transaction (build document
+    # section 9): every candidate answers for exactly the same job.
+    try:
+        await assessment_contract.freeze_at_publish(
+            session, job, actor_user_id=user.user_id, actor_role=user.role.value
+        )
+    except assessment_contract.ContractNotReady as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     await fsm.apply_direct_publish(session, job)
+    # The 30 days run from publication, never from when the draft was created.
+    if job.ratified_at is not None:
+        job.posting_start_date = job.ratified_at
     # RBAC 17: FINALIZED -> PUBLISHED. Written here rather than inferred from
     # `ratified_at`, because 21 requires publication to RECORD the publishing
     # user, the timestamp, the published version and the job identifier, and a
@@ -789,12 +824,20 @@ async def publish_job(
     job.lifecycle_state = hiring_pipeline.JobLifecycleState.PUBLISHED.value
     await session.flush()
     # Publishing moves `posting_start_date`, which regenerates the two derived
-    # window columns in the database. Same refresh as `renew_job` below.
+    # window columns in the database.
     await session.refresh(job)
     # The approval moment, the baseline and the position slots, unless an
     # approval step already recorded them.
     await intelligence_requisitions.approve(session, job.id, actor_user_id=user.user_id)
+    await job_lifecycle.record(session, job, job_lifecycle.PUBLISHED, actor_user_id=user.user_id)
+    # Only the agreed results stay: the file and text they came from go now.
+    await vhint_job_settings.discard_result_sources(await vhint_job_settings.get(session, job.id))
     await invalidate_public_job(job.id)
+    # The level and its credits per report are fixed at publish (final build
+    # document, section 2). A job activated as new publishes here too and gets
+    # its own fixed cost; reports of the earlier job are never charged again.
+    await credits.fix_job_credit_cost(session, job)
+    await session.flush()
     # Every column in ONE insert (the 2026-09-20 audit_log rule).
     await record_action(
         session,
@@ -842,6 +885,7 @@ async def publish_job(
 #: them. Each is the sentence the checklist and the 409 both render.
 PUBLISH_STEP_JD = "write and save the job description"
 PUBLISH_STEP_SKILLS = "save the skills"
+PUBLISH_STEP_RESULTS = "confirm the five agreed results"
 
 
 async def publication_missing_steps(session: AsyncSession, job: Job) -> list[str]:
@@ -858,6 +902,8 @@ async def publication_missing_steps(session: AsyncSession, job: Job) -> list[str
         missing.append(PUBLISH_STEP_JD)
     if not await assessment_contract.skills_saved(session, job.id):
         missing.append(PUBLISH_STEP_SKILLS)
+    if await vhint_job_settings.agreed_results_refusal(session, job):
+        missing.append(PUBLISH_STEP_RESULTS)
     return missing
 
 
@@ -876,68 +922,6 @@ async def _publication_blocked(session: AsyncSession, job: Job) -> str | None:
     else:
         steps = ", ".join(missing[:-1]) + " and " + missing[-1]
     return f"Before this job can be published, {steps}."
-
-
-@router.post("/{job_id}/renew", response_model=PublishJobOut)
-async def renew_job(
-    job_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.CLOSE_JOB)),
-    session: AsyncSession = Depends(get_tenant_db, scope="function"),
-) -> PublishJobOut:
-    """Re-open an expired job for another fixed 30-day window.
-
-    This is the ONLY sanctioned way `posting_start_date` moves after publish,
-    and it is deliberately not available while the job is still live: publish
-    refuses a second stamp precisely so nobody silently extends a running
-    posting, and renewal must not become a back door to the same thing.
-
-    Everyone who applied to the previous run keeps their application and stays
-    fully visible — they simply become Old Profiles (services/job_candidates),
-    which is provenance and billing, never a loss of access.
-    """
-    job = await _get_visible_job(session, user, job_id)
-    if job.archived_at is not None:
-        raise HTTPException(status_code=409, detail="Restore this job before renewing it.")
-    if job.ratified_at is None:
-        raise HTTPException(
-            status_code=409, detail="Publish this job before renewing it."
-        )
-    window = job_posting.describe(job)
-    if window.posting_status not in (job_posting.STATUS_GRACE, job_posting.STATUS_EXPIRED):
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "This job is still live. You can renew it once its 30-day "
-                "posting window has closed."
-            ),
-        )
-    now = datetime.now(timezone.utc)
-    previous_start = job.posting_start_date
-    job.posting_start_date = now
-    await session.flush()
-    await session.refresh(job)  # pick up the regenerated end/grace columns
-    await intelligence_requisitions.reopen(
-        session, job.id, actor_user_id=user.user_id, reason="The posting was renewed"
-    )
-    await invalidate_public_job(job.id)
-    await audit(
-        session,
-        tenant_id=user.tenant_id,
-        actor_user_id=user.user_id,
-        action="job_renewed",
-        target_type="job",
-        target_id=job.id,
-        metadata={
-            "previous_posting_start": previous_start.isoformat() if previous_start else None,
-            "new_posting_start": now.isoformat(),
-        },
-    )
-    out = PublishJobOut.model_validate(job)
-    out.jd_markdown = jd_markdown_for(job) or None
-    _attach_public_url(out, job)
-    _apply_posting_window(out, job)
-    out.public_application_url = out.public_application_url or public_job_url(job.id)
-    return out
 
 
 @router.post("/{job_id}/close", response_model=JobOut)
@@ -983,9 +967,10 @@ async def close_job(
     shipped that mistake once and every dashboard control answered 403 for a
     whole phase). Whoever may publish this job may close it.
 
-    THERE IS NO REOPEN. RBAC 22 asks for a controlled revision mechanism rather
-    than a reopen, and reopening would restart a window candidates have already
-    been told is over. A client who needs the role again renews or creates one.
+    REMOVING THE CLOSE (build document section 9). Within the job's 30 days
+    `POST /jobs/{id}/remove-close` continues the same job with the days it has
+    left, and its withheld records are readable again. After the 30 days the
+    job can only be activated as a new job. Closing never stops the 30 days.
     """
     job = await _get_visible_job(session, user, job_id)
     if job.closed_at is not None:
@@ -1036,10 +1021,102 @@ async def close_job(
             "reason": reason,
         },
     )
+    await job_lifecycle.record(session, job, job_lifecycle.CLOSED, actor_user_id=user.user_id)
     await _notify_applicants_of_closure(session, job)
     dispatch_after_commit(session, "pickready.send_closure_emails", args=[str(job.id)])
     logger.info("jobs.closed job_id=%s by=%s", job.id, user.user_id)
     return _with_public_url(job)
+
+
+async def _lifecycle(
+    call: Callable[..., Awaitable[None]], session: AsyncSession, job: Job, user: CurrentUser
+) -> JobOut:
+    try:
+        await call(session, job, actor_user_id=user.user_id)
+    except job_lifecycle.LifecycleRefused as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
+    await invalidate_public_job(job.id)
+    await session.refresh(job)
+    return _with_public_url(job)
+
+
+@router.post("/{job_id}/put-on-hold", response_model=JobOut)
+async def hold_job(
+    job_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.CLOSE_JOB)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> JobOut:
+    """Put the job on hold. A candidate who has not started cannot start and
+    nothing new is sent; one already taking it can finish. The 30 days go on."""
+    job = await _get_visible_job(session, user, job_id)
+    return await _lifecycle(job_lifecycle.hold, session, job, user)
+
+
+@router.post("/{job_id}/remove-hold", response_model=JobOut)
+async def remove_job_hold(
+    job_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.CLOSE_JOB)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> JobOut:
+    """Within the 30 days the same job continues with the days it has left.
+    After them, 409 with the sentence that offers Activate as new job."""
+    job = await _get_visible_job(session, user, job_id)
+    return await _lifecycle(job_lifecycle.remove_hold, session, job, user)
+
+
+@router.post("/{job_id}/remove-close", response_model=JobOut)
+async def remove_job_close(
+    job_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.CLOSE_JOB)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> JobOut:
+    """Within the 30 days the same closed job continues with the days it has
+    left. After them, 409 with the sentence that offers Activate as new job."""
+    job = await _get_visible_job(session, user, job_id)
+    return await _lifecycle(job_lifecycle.remove_close, session, job, user)
+
+
+@router.post("/{job_id}/activate-as-new", response_model=JobOut, status_code=status.HTTP_201_CREATED)
+async def activate_job_as_new(
+    job_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.CREATE_JOB)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> JobOut:
+    """After its 30 days, copy the job into a new draft with a new reference,
+    linked to it, carrying its candidates. The team may change it before
+    publishing it for a fresh 30 days. Needs `create_job` and authority over
+    the earlier job (`close_job` or `manage_job_team` on it); a new job needs
+    credit to start, as Create Job does."""
+    job = await _get_visible_job(session, user, job_id)
+    # Authority over the EARLIER job, not only the right to create one.
+    if not (
+        await job_access.allows(session, user, caps.CLOSE_JOB, job.id)
+        or await job_access.allows(session, user, caps.MANAGE_JOB_TEAM, job.id)
+    ):
+        raise HTTPException(
+            status_code=403, detail="You may not activate this job as a new job."
+        )
+    await _require_credit(session, user.tenant_id)
+    try:
+        successor = await job_lifecycle.activate_as_new(session, job, actor=user)
+    except job_lifecycle.LifecycleRefused as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
+    except job_team.TeamRefused as exc:
+        raise HTTPException(status_code=403, detail=exc.detail) from None
+    await record_action(
+        session,
+        action="job_activated_as_new",
+        actor_user_id=user.user_id,
+        actor_role=user.role.value,
+        tenant_id=user.tenant_id,
+        resource_type="job",
+        resource_id=successor.id,
+        job_id=successor.id,
+        correlation_id=successor.correlation_id,
+        new_state={"lifecycle_state": successor.lifecycle_state},
+        metadata={"earlier_job_id": str(job.id)},
+    )
+    return _with_public_url(successor)
 
 
 async def _notify_applicants_of_closure(session: AsyncSession, job: Job) -> None:
@@ -1302,6 +1379,7 @@ async def archive_job(
     if job.archived_at is None:
         job.archived_at = datetime.now(timezone.utc)
         await session.flush()
+        await vhint_job_settings.clear_pasted_results(session, job.id)
         await intelligence_events.on_job_stopped(
             session, job.id, intelligence_requisitions.SLOT_JOB_ARCHIVED, actor_user_id=user.user_id
         )
@@ -1408,9 +1486,9 @@ async def get_job(
     return await _job_detail_out(session, job, user)
 
 
-#: The metadata fields frozen with the JD at the first genuine application
-#: (CONTRACT v10): what a candidate applied to, and the grade that decides
-#: every candidate's question budget. Everything else on `PATCH /jobs/{id}`
+#: The metadata fields locked with the JD at publication (build document
+#: section 9): what a candidate applied to, and the grade that decides every
+#: candidate's question budget. Everything else on `PATCH /jobs/{id}`
 #: (the company narrative, the proctoring policy, the department and the
 #: requirement period) stays editable.
 FROZEN_METADATA_FIELDS: tuple[str, ...] = (
@@ -1424,10 +1502,10 @@ FROZEN_METADATA_FIELDS: tuple[str, ...] = (
 async def _require_not_frozen(session: AsyncSession, job: Job) -> None:
     """409 with the frozen sentence when the job is frozen. Nothing written.
 
-    Takes the SKILLS advisory lock first, the lock an application's freeze
-    takes, so the answer cannot go stale before the caller's write: either
-    the freeze lands after this write, and the snapshot carries it, or it
-    landed before, and the write is refused.
+    Takes the SKILLS advisory lock first, the lock publication's freeze takes,
+    so the answer cannot go stale before the caller's write: either the
+    freeze lands after this write, and the snapshot carries it, or it landed
+    before, and the write is refused.
     """
     await locks.advisory_xact_lock(session, locks.SKILLS, job.id)
     try:
@@ -1478,11 +1556,11 @@ async def patch_job(
 
     The JD itself is NOT edited here: `PATCH /jobs/{id}/jd` is its one path.
 
-    FROZEN AT THE FIRST APPLICATION (CONTRACT v10): the title, the experience
-    band and the grade are what a candidate applied to, and the grade decides
-    every candidate's question budget, so once the job is frozen a CHANGE to
-    any of them is a 409 with the frozen sentence, asked of the snapshot TABLE
-    under the lock an application's freeze takes. A value equal to the
+    LOCKED AT PUBLICATION (build document section 9): the title, the
+    experience band and the grade are what a candidate applied to, and the
+    grade decides every candidate's question budget, so once the job is
+    published a CHANGE to any of them is a 409 with the frozen sentence, asked
+    of the snapshot TABLE under the lock publication's freeze takes. A value equal to the
     current one is not a change. The company narrative, the proctoring policy,
     the department and the requirement period stay editable.
     """
@@ -1491,6 +1569,7 @@ async def patch_job(
 
     if _frozen_changes(job, body):
         await _require_not_frozen(session, job)
+    before = await job_lifecycle.facts(session, job.id)
 
     if "title" in sent and body.title is not None:
         job.title = body.title
@@ -1525,6 +1604,7 @@ async def patch_job(
         await _save_requisition(session, job, user, body.requisition)
     else:
         await intelligence_requisitions.record_changes(session, job.id, actor_user_id=user.user_id)
+    await job_lifecycle.record_changes_before_publish(session, job, before, actor_user_id=user.user_id)
     await audit(
         session,
         tenant_id=user.tenant_id,
@@ -1549,14 +1629,6 @@ async def list_job_candidates(
         pattern="^(old|new)$",
         description="Narrow to Old Profiles (applied before the current posting window) or New Profiles.",
     ),
-    arrival: str | None = Query(
-        default=None,
-        pattern="^(new|considered)$",
-        description=(
-            "Narrow to the New Candidates section (people who applied after "
-            "the last assessment round on this job) or to everyone else."
-        ),
-    ),
     source_type: str | None = Query(
         default=None,
         pattern="^(applied|sourced|databank)$",
@@ -1579,23 +1651,13 @@ async def list_job_candidates(
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> RankedCandidatesOut:
-    """The job page's inline candidate table: ranked, paginated, in words.
+    """The Candidates list (build document 2026-12-27, section 10): one row per
+    person, seven columns in words, ten to a page.
 
-    The order is ONE key derived in SQL (`services/yukti/ranking`): the Yukti
-    resume check, blended with the Tatva Assessment once a report exists,
-    capped after the blend when a Must-have failed, then arrival, then id. It
-    is a TOTAL order, so page boundaries stay stable across requests. No
-    number appears in the response (D3): the AI Match is a grade word, its
-    evidence tags are text and its provenance is sentences, and the page's
-    `ranking_header` says in words how the order is made.
-
-    Every row carries `profile_age`. After a renewal, applicants from the
-    previous window read as Old Profiles: still listed, still ranked, still
-    openable; the distinction is provenance and billing, never access.
-
-    Every row also carries `is_new_candidate`, and the page carries
-    `new_candidate_count` (workflow section 32), computed over the WHOLE job
-    rather than over the rows on this page.
+    Finished V-HINT Analyses first by their Overall Analysis grade, then the
+    candidates under process, then those not invited by AI Match, then name
+    and id: a TOTAL order, so page boundaries stay stable. No number appears
+    in the response (D3). `under_process` is counted over the whole job.
     """
     from app.services import hiring_pipeline, rating
 
@@ -1611,7 +1673,6 @@ async def list_job_candidates(
             status_code=403, detail=f"Missing capability: {caps.VIEW_CANDIDATE_RATINGS}"
         )
     job = await _get_visible_job(session, user, job_id)
-    grade = job.assessment_grade or "non_managerial"
     result = await job_candidates.ranked_candidates(
         session,
         job.id,
@@ -1619,18 +1680,14 @@ async def list_job_candidates(
         page_size=page_size,
         include_archived=include_archived,
         profile_age_filter=profile_age,
-        arrival_filter=arrival,
         source_type_filter=source_type,
         status_filter=stage,
         grade_filter=ai_match,
         name_filter=search,
         grades_visible=grades_visible,
-        bgv_visible=access.allows(caps.VIEW_BGV, job_id),
     )
     return RankedCandidatesOut(
         job_id=job.id,
-        grade=grade,
-        ranking_header=result.ranking_header,
         results=[RankedCandidateOut.model_validate(row) for row in result.rows],
         total=result.total,
         page=result.page,
@@ -1640,8 +1697,40 @@ async def list_job_candidates(
         has_previous=result.has_previous,
         range_start=result.range_start,
         range_end=result.range_end,
-        new_candidate_count=result.new_candidate_count,
+        under_process=result.under_process,
     )
+
+
+@router.get("/{job_id}/candidates/invitable", response_model=InvitableOut)
+async def invitable_candidates(
+    job_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.SEND_OUTREACH)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> InvitableOut:
+    """Send assessments' Select all: every candidate the email can go to, best
+    AI Match first. Ids only."""
+    job = await _get_visible_job(session, user, job_id)
+    await job_access.require_route(session, user, caps.SEND_OUTREACH, {"job_id": job.id})
+    return InvitableOut(link_ids=await job_candidates.invitable_link_ids(session, job.id))
+
+
+@router.get("/{job_id}/candidates/compare", response_model=CompareOut)
+async def compare_candidates(
+    job_id: uuid.UUID,
+    link_ids: list[uuid.UUID] = Query(default=[]),
+    user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_REPORTS)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> CompareOut:
+    """Compare 2 to 10 finished V-HINT Analyses (section 10): name, Overall
+    Analysis grade and the main reason, Very High to Low then by name. No
+    total, rank or "best candidate". Uses no credits."""
+    job = await _get_visible_job(session, user, job_id)
+    await job_access.require_route(session, user, caps.VIEW_CANDIDATE_REPORTS, {"job_id": job.id})
+    try:
+        rows = await job_candidates.compare(session, job.id, link_ids)
+    except job_candidates.CompareRefused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return CompareOut(results=[CompareRowOut.model_validate(row) for row in rows])
 
 
 @router.post("/{job_id}/candidates/{link_id}/review", response_model=ReviewProfileOut)
@@ -1653,16 +1742,10 @@ async def review_profile(
 ) -> ReviewProfileOut:
     """Record that a recruiter opened a candidate's detail view.
 
-    This is the precise trigger the credit spec asks for (§3.2): the FIRST time
-    a recruiter opens an OLD Profile — one carried over from a previous posting
-    window — costs a bulk-rate 3 sub-units (20 reviews per credit). Opening a
-    New Profile costs nothing; opening the same Old Profile again costs nothing,
-    because `old_profile_reviews` is UNIQUE on (link, reviewer) and 20-per-credit
-    only means anything if a re-read is free.
-
-    Moving an Old Profile into a live assessment is NOT this event — that goes
-    through the invitation route and is charged at the standard rate, exactly
-    like a fresh candidate.
+    The first open of an OLD Profile (one carried over from a previous posting
+    window) is recorded once per reviewer (`old_profile_reviews` is UNIQUE on
+    link and reviewer). It uses no credits: credits are used only when a
+    V-HINT report is ready (final build document, section 11).
     """
     job = await _get_visible_job(session, user, job_id)
     row = (
@@ -1677,7 +1760,7 @@ async def review_profile(
     if row is None:
         raise HTTPException(status_code=404, detail="Application not found")
 
-    age = job_candidates.profile_age(row.created_at, job.posting_start_date)
+    age = job_candidates.profile_age(row.created_at, job.posting_start_date, job.ratified_at)
     if age != job_candidates.PROFILE_AGE_OLD:
         return ReviewProfileOut(profile_age=age, charged=False, subunits_charged=0)
 
@@ -1692,23 +1775,9 @@ async def review_profile(
         # This reviewer has opened this profile before. Already paid for.
         return ReviewProfileOut(profile_age=age, charged=False, subunits_charged=0)
 
-    # The old-profile rate is FLAT across STEM and non-STEM (Part 5 §2.1 only
-    # differentiates full and partial reports); the classification is passed
-    # for the ledger's audit trail, not the price.
-    charged = await credits.consume(
-        session,
-        tenant_id=user.tenant_id,
-        event_type=EVENT_OLD_PROFILE_REVIEW,
-        idempotency_key=f"old-profile-review:{row.id}:{user.user_id}",
-        job_candidate_link_id=row.id,
-        metadata={"job_id": str(job.id)},
-        role_classification=job.role_classification,
-    )
-    return ReviewProfileOut(
-        profile_age=age,
-        charged=charged,
-        subunits_charged=CONSUMPTION_SUBUNITS[EVENT_OLD_PROFILE_REVIEW] if charged else 0,
-    )
+    # The review is recorded; it uses no credits (credits are used only when a
+    # V-HINT report is ready, final build document, section 11).
+    return ReviewProfileOut(profile_age=age, charged=False, subunits_charged=0)
 
 
 @router.put("/{job_id}/compensation", response_model=JobDetailOut)
@@ -1761,9 +1830,8 @@ async def generate_jd(
     await _require_credit(session, user.tenant_id)
     brief = {
         "title": body.title,
-        # The renamed "Skills" box, with the deprecated key_requirements folded
-        # in so a half-deployed client is never rejected.
-        "skills": body.merged_skills(),
+        "skills": body.skill_list(),
+        "duties": body.duties,
         "experience_min_years": body.experience_min_years,
         "experience_max_years": body.experience_max_years,
         "grade": body.grade,
@@ -1773,8 +1841,13 @@ async def generate_jd(
     # No transaction or connection is held while the model writes (REL-D12):
     # the reads commit, the model is asked, and the draft is written in a new
     # transaction under the company's scope, where the credit is asked again.
+    # Private input the public text must never repeat; never sent to the model.
+    private = await leadership_context.private_statements(session, user.tenant_id)
     await session.commit()
-    generated = await jd_generation.generate_jd_document(brief)
+    try:
+        generated = await jd_generation.generate_jd_document(brief, private)
+    except jd_generation.PrivateInputInPublicText as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     async with tenant_transaction(user, after=session) as fresh:
         await _require_credit(fresh, user.tenant_id)
         return await _record_jd_draft(fresh, user, body, generated)
@@ -1827,7 +1900,6 @@ async def _record_jd_draft(
         generated_by_ai=bool(generated.get("generated_by_ai", True)),
         jd_draft_id=draft.id,
         role_classification=result.classification,
-        credit_cost_per_report=float(result.credit_cost_per_report),
     )
 
 
@@ -2239,6 +2311,19 @@ async def invite_databank_candidates(
                         "is nowhere to send the invitation. Add one on the "
                         "candidate before inviting them."
                     ),
+                )
+            )
+            continue
+
+        if await candidate_identity.company_account_email(
+            session, candidate.email, tenant_id=job.tenant_id
+        ):
+            results.append(
+                DatabankInviteResultOut(
+                    link_id=link_id,
+                    invited=False,
+                    candidate_name=candidate.full_name,
+                    reason=candidate_identity.COMPANY_ACCOUNT_DETAIL,
                 )
             )
             continue

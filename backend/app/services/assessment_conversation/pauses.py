@@ -64,6 +64,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.assessment import AssessmentConversation
 from app.models.assessment_pause import (
+    PAUSE_BREAK,
     PAUSE_DEVICE_LOSS,
     PAUSE_GENERATION,
     PAUSE_REASONS,
@@ -73,6 +74,7 @@ from app.models.assessment_pause import (
 )
 
 __all__ = [
+    "PAUSE_BREAK",
     "PAUSE_DEVICE_LOSS",
     "PAUSE_GENERATION",
     "PAUSE_TRANSCRIPTION",

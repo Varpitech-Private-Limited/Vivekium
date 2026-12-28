@@ -142,11 +142,11 @@ async def test_a_paying_tenant_in_deficit_is_still_gated() -> None:
             async with s.begin():
                 async with superadmin_scope(s):
                     assert not await credits.is_billing_exempt(s, fx.id)
-                    # Consume without granting: straight into deficit.
-                    await credits.consume(
+                    # Charge without granting: straight into deficit.
+                    await credits.debit(
                         s,
                         tenant_id=fx.id,
-                        event_type=credits.EVENT_COMPLETED,
+                        subunits=credits.SUBUNITS_PER_CREDIT,
                         idempotency_key=f"test-{fx.id}",
                     )
         async with factory() as s:
@@ -178,10 +178,10 @@ async def test_usage_is_still_recorded_for_a_demo_tenant() -> None:
         async with factory() as s:
             async with s.begin():
                 async with superadmin_scope(s):
-                    entry = await credits.consume(
+                    entry = await credits.debit(
                         s,
                         tenant_id=demo,
-                        event_type=credits.EVENT_COMPLETED,
+                        subunits=credits.SUBUNITS_PER_CREDIT,
                         idempotency_key=key,
                     )
         assert entry is not None, "a demo tenant's usage was not written"

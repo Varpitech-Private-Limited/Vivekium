@@ -173,21 +173,23 @@ def _items(count: int) -> list[dict[str, Any]]:
 def payload(questions: int = 30) -> dict[str, Any]:
     items = _items(questions)
     half = max(len(items) // 2, 1)
-    prediction = {
-        "grade": MATCHING, "likelihood": "High",
-        "statement": "The candidate is likely to join if the offer is made this month.",
-        "rationale": "The expected pay is inside the range of the job and the notice can be shortened. The "
-                     "candidate asked about the team twice and named a date.",
-        "signals": [{"label": "Notice period", "reading": "Sixty days, thirty with a buyout."},
-                    {"label": "Pay expectation", "reading": "Inside the range of the job."}],
-        "unknowns": ["Whether another offer is open."],
-        "probes": ["What would make you decline an offer from us?"],
+    likely = {
+        "title": "Likely to join", "grade": "High",
+        "remark": "The expected pay is inside the range of the job and the notice can be shortened. The "
+                  "candidate asked about the team twice and named a date.",
+        "checks": [{"key": "notice", "label": "Notice and earliest joining date", "grade": "High",
+                    "reason": "Sixty days, thirty with a buyout."},
+                   {"key": "pay_offer", "label": "Pay and offer", "grade": "High",
+                    "reason": "Expected pay is within the range."}],
+        "survey": "In a Gartner survey in early 2025, about a third of candidates said they had "
+                  "withdrawn after accepting an offer. This does not affect the grade.",
+        "questions": ["What would make you decline an offer from us?"],
         "limits": "Based on what the candidate told us. Not a promise.",
     }
     return deepcopy({
         "report_version": "4.0", "from_earlier_assessment": False,
         "header": {
-            **REPORT_HEADER,
+            **REPORT_HEADER, "subtitle": "V-HINT Analysis",  # the 4.0 shape kept a subtitle
             "report_date": "22 December 2026", "candidate_reference": "NRP-BKE-K7Q2",
             "job_reference": "NRP-BKE",
         },
@@ -223,9 +225,9 @@ def payload(questions: int = 30) -> dict[str, Any]:
             "must_have_note": None,
         },
         "parameters": _parameters(),
-        "joining": prediction,
-        "stay": prediction | {"likelihood": "Medium", "grade": PARTLY,
-                              "statement": "Staying depends on a path to a lead role."},
+        "joining": likely,
+        "stay": likely | {"title": "Likely to stay for 3 years", "grade": "Medium",
+                          "remark": "Staying depends on a path to a lead role."},
         "proctoring": {
             "status": "Flagged for review",
             "summary": "The session was recorded from start to end. The candidate left the page twice.",

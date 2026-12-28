@@ -15,7 +15,7 @@ from tests.test_billing import _factory_or_skip, _tenant
 
 
 def test_gst_is_eighteen_percent_rounded_half_up() -> None:
-    plan = BillingPlan(id="trial", name="Trial", reports=20, price_inr=9_999,
+    plan = BillingPlan(id="trial", name="Trial", credits=20, price_inr=9_999,
                        one_time=True, popular=False, position=1)
     assert (plan.gst_inr, plan.total_inr) == (1_800, 11_799)
 
@@ -102,7 +102,7 @@ async def test_trial_is_bought_once_and_unknown_plans_are_refused(monkeypatch) -
             quotes = await credit_packs.quote(session, tenant)
             assert [(q.id, q.available) for q in quotes][0] == ("trial", False)
             assert all(q.available for q in quotes[1:])
-            with pytest.raises(ValueError, match="once per company"):
+            with pytest.raises(ValueError, match="available once for each company"):
                 await credit_packs.create_purchase(session, tenant, None, plan_id="trial")
             await session.rollback()
     finally:

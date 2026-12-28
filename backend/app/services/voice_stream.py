@@ -75,8 +75,9 @@ logger = logging.getLogger(__name__)
 SAMPLE_RATE = 16000
 MEDIA_ENCODING = "pcm"
 #: How long the per-interview counters and the turn record outlive the last
-#: issue. An interview runs 60 minutes plus paused time.
-_COUNTER_TTL_SECONDS = 2 * 3600
+#: issue. An interview runs 90 minutes, plus extra time an employer allowed
+#: (at most three hours) and paused time.
+_COUNTER_TTL_SECONDS = 6 * 3600
 _MINUTE = 60
 #: The account and tenant windows: ten one-minute buckets, each kept for the
 #: window.
@@ -137,6 +138,8 @@ def _endpoint(region: str, language_code: str) -> str:
         f"wss://transcribestreaming.{region}.amazonaws.com:8443"
         f"/stream-transcription-websocket?language-code={language_code}"
         f"&media-encoding={MEDIA_ENCODING}&sample-rate={SAMPLE_RATE}"
+        # Speaker labels let the page note a second voice, as a fact only.
+        "&show-speaker-label=true"
     )
 
 

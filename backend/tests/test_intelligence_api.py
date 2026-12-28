@@ -6,6 +6,7 @@ connection, so a hook that is not wired fails here.
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Iterator
@@ -20,6 +21,7 @@ from tests.dashboard_world import (  # noqa: F401 -- fixtures
     SKIP_REASON, caller, no_permission_cache, schema_is_current,
 )
 from tests.intelligence_world import Company, _in, at, drop_companies, run
+from tests.job_setup_api_fixtures import AGREED_RESULTS
 
 pytestmark = pytest.mark.skipif(not run(schema_is_current()), reason=SKIP_REASON)
 
@@ -138,8 +140,9 @@ def test_the_overview_has_the_contract_shape(api: Api, co: Company) -> None:
     assert set(detail) >= set(card) | {
         "definition", "purpose", "formula", "required_inputs", "calculation_rules", "evidence", "segments", "records",
         "records_total", "target", "calculation_version"}
+    # `word` and `job_id` name what a row opens; a level row opens no single job.
     assert detail["segments"] == [{"label": "Managerial", "value": 3, "display": "3", "numerator": None,
-                                   "denominator": None, "sample_size": 3}]
+                                   "denominator": None, "sample_size": 3, "word": None, "job_id": None}]
     api("GET", f"{INTEL}/metrics/hm-sla-command-center", 404)
     api("GET", f"{INTEL}/overview", 422, params={"since": "2026-12-01", "until": "2026-11-01"})
     choices = api("GET", f"{INTEL}/filters")
@@ -241,6 +244,10 @@ def _publish(api: Api, co: Company, job_id: str) -> None:
         "INSERT INTO job_competencies (id, tenant_id, job_id, category, name, ordinal, is_active, observable_evidence, required_level) "
         "SELECT gen_random_uuid(), :t, :j, c, n, 1, true, 'Did it.', 82 "
         "FROM (VALUES ('must_have', 'Python'), ('behavioural', 'Ownership')) AS s(c, n)", j=job_id)
+    # Publish waits for the five agreed results the company confirmed.
+    co.sql(
+        "UPDATE job_vhint_settings SET outcomes_json = CAST(:o AS jsonb), "
+        "results_confirmed_at = now() WHERE job_id = :j", j=job_id, o=json.dumps(AGREED_RESULTS))
     api("POST", f"{V1}/jobs/{job_id}/publish")
 
 
@@ -316,11 +323,21 @@ def test_create_publish_and_change_a_requisition(api: Api, co: Company) -> None:
 
 
 def test_editing_the_job_itself_records_the_change(api: Api, co: Company) -> None:
-    job = co.job()
-    api("PATCH", f"{V1}/jobs/{job}", json={
-        "experience_max_years": 6, "requisition": {"change_reason": "Market is thin"}})
-    rows = co.sql("SELECT field, old_value, new_value, reason FROM requisition_changes WHERE job_id = :j", j=job)
-    assert [tuple(r.values()) for r in rows] == [("experience", "2 to 5", "2 to 6", "Market is thin")]
+    """Build document section 15: how often a job was changed before
+    publishing, what and by whom. Once published it is locked (section 9): an
+    edit of a locked field is refused and records nothing."""
+    events = ("SELECT kind, field, old_value, new_value, actor_user_id FROM job_lifecycle_events "
+              "WHERE job_id = :j ORDER BY occurred_at, id")
+    draft = co.job(approved=None)
+    api("PATCH", f"{V1}/jobs/{draft}", json={"department": "Platform"})
+    assert [tuple(r.values()) for r in co.sql(events, j=draft)] == [
+        ("changed_before_publish", "department", "Engineering", "Platform", co.owner.user_id)
+    ]
+    published = co.job()
+    before = (co.sql(events, j=published), co.sql("SELECT id FROM requisition_changes WHERE job_id = :j", j=published))
+    api("PATCH", f"{V1}/jobs/{published}", 409, json={"title": "Staff Engineer"})
+    after = (co.sql(events, j=published), co.sql("SELECT id FROM requisition_changes WHERE job_id = :j", j=published))
+    assert after == before
 
 
 def test_an_approval_date_is_typed_only_for_an_imported_job(api: Api, co: Company) -> None:
@@ -377,6 +394,8 @@ def test_a_hire_from_shortlist_to_joining(api: Api, co: Company) -> None:
     link = co.application(job, created="2026-12-01")
     co.scoped(lambda s: intelligence_events.on_application(
         s, tenant_id=co.id, job_id=job, link_id=link, at=at("2026-12-01")))
+    # A decision needs a finished V-HINT Analysis (build document 2026-12-27).
+    co.analysis(job, link, "Matching", join="High")
     _move(api, link, "shortlisted")
     api("POST", f"{V1}/pipeline/applications/{link}/schedule-interview", 201, json={
         "scheduled_at": datetime.now(timezone.utc).isoformat(), "interviewer_id": str(interviewer.user_id)})

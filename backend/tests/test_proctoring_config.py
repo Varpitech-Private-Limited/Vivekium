@@ -47,9 +47,8 @@ def test_the_client_projection_is_a_subset_and_agrees_with_the_server() -> None:
     assert set(client) == set(proctoring_config.CLIENT_FIELDS)
     for name, value in client.items():
         assert getattr(config, name) == value, name
-    # The counter ceiling is in the projection: the persistent indicator shows
-    # "warnings used of N" and must show the same N the server enforces.
-    assert "max_warnings" in client
+    # No warning counter since 2026-12-28: a note never warns the candidate.
+    assert "max_warnings" not in client
 
 
 def _numeric(node: ast.AST) -> int | float | None:

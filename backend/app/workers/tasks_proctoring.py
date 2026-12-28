@@ -189,9 +189,9 @@ def reconcile_proctoring_sessions():
        ever. Until it succeeds the V-HINT Analysis states that the report could
        not be produced yet (`report.load_state`), never that nothing happened.
 
-    A technical failure is NOT decided here. It is decided at termination
-    time by `ingestion.outcome_for_termination`, which has the reason in
-    hand; re-reading it from a row later would be a second implementation.
+    Nothing here ends a session for what was noted: a note never ends a
+    conversation (owner, 2026-12-28). Abandonment is the only ending decided
+    here.
     """
     from app.models.assessment import AssessmentConversation
     from app.models.proctoring import (

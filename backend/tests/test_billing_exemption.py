@@ -19,7 +19,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
-from app.models.billing import EVENT_COMPLETED, ROLE_STEM
+from app.models.billing import SUBUNITS_PER_CREDIT
 from app.scripts import grant_internal_billing_exemption as cli
 from app.services import credits, entitlements
 from harness.tenant_cleanup import purge_tenants_sql
@@ -82,11 +82,10 @@ async def test_exempt_is_never_refused_and_a_plain_tenant_still_is(action: str) 
             await _scope(session, operator=True)
             plain = await _tenant(session)
             exempt = await _tenant(session, exempt=True)
-            kwargs = {"role_classification": ROLE_STEM, "count": 50}
-            assert await entitlements.restriction_reason(session, plain, action, **kwargs), (
+            assert await entitlements.restriction_reason(session, plain, action), (
                 f"a plain tenant at zero credit may do {action}: the exemption leaked"
             )
-            assert await entitlements.restriction_reason(session, exempt, action, **kwargs) is None
+            assert await entitlements.restriction_reason(session, exempt, action) is None
             await session.rollback()
     finally:
         await engine.dispose()
@@ -99,8 +98,8 @@ async def test_usage_is_still_ledgered_for_an_exempt_tenant() -> None:
         async with factory() as session:
             await _scope(session, operator=True)
             exempt = await _tenant(session, exempt=True)
-            entry = await credits.consume(
-                session, tenant_id=exempt, event_type=EVENT_COMPLETED,
+            entry = await credits.debit(
+                session, tenant_id=exempt, subunits=SUBUNITS_PER_CREDIT,
                 idempotency_key=f"exempt-usage-{exempt}",
             )
             assert entry is not None

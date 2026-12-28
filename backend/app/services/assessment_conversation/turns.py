@@ -1,21 +1,33 @@
-"""The interview engine: readiness, start, the turn loop and the finish (W-106).
+"""The conversation engine: readiness, start, the turn loop and the finish
+(W-106; Final Build Document section 4).
 
-ONE ENGINE. A candidate sits one text interview with Vivekium AI on one 60
-minute server clock (`clock`). Code decides how many main questions there are
-(25 or 15, `composition_json["total"]`, written by `generation.prepare`) and
-what follows each answer (`followup`). A model only words questions
-(`generation`) and confirms a guard's flag (`answer_classification`).
+ONE ENGINE. A candidate sits one conversation with Vivekium AI on one 90
+minute server clock (`clock`), plus any extra time the employer allowed. There
+is no fixed number of questions: the coverage ledger (`coverage`, stored in
+`coverage_json`) decides the follow-up on the one missing point, the next
+question, running late and the end, in code. A model words the questions
+(`generation`), reads each answer for the sub-parameters it touched
+(`agent.assess`) and confirms a guard's flag (`answer_classification`).
+
+The three gates: the start is refused while a sub-parameter has no prepared
+question (`generation.gate_before_start`); the conversation closes only when
+nothing is Not asked and nothing Partly has a follow-up left
+(`coverage.may_close`), or at the limit, where anything still Not asked is a
+system problem and alerts (`_record_not_asked`); the report reads the ledger
+(`coverage.coverage_complete_for_report`).
 
 WHERE THE CANDIDATE IS, in columns of the conversation row:
 
 `next_question_index`   the main question being answered, 0 based. Its
-                        position is this plus one.
+                        position is this plus one. Positions are filled as
+                        the coverage chooses (`generation.place`).
 `pending_question_key`  the id of the question on screen, or NULL while the
                         question at the position is not on screen yet (it is
                         still being written, so a `generation` pause runs).
 `pending_kind`          NULL for the main question, `follow_up` or `redirect`
-                        for its one extra turn, whose fixed text is in
-                        `pending_prompt`.
+                        for an extra turn on it, whose text is in
+                        `pending_prompt`; `composition_json["follow_up_for"]`
+                        names the sub-parameter it asks about.
 `turn_seq`              counts every prompt shown. An answer names it; any
                         other number is a 409 with nothing written.
 
@@ -26,8 +38,8 @@ candidate. The candidate's message keeps the original words for the transcript;
 `assessment_answers.answer_json` holds the neutralised text every model reads.
 
 Callers hold the row lock on the conversation, so a double click, a retry and
-the sweep run one after the other. An interview ends once: every main question
-answered, the clock, a session proctoring ended, or no question could be
+the sweep run one after the other. An interview ends once: the coverage is
+complete, the clock, a session proctoring ended, or no question could be
 written. `submit_reason` says which.
 """
 from __future__ import annotations
@@ -61,14 +73,14 @@ from app.services import (
     assessment_consent,
     assessment_contract,
     conversation_guardrails,
-    credit_reconciliation,
-    entitlements,
     hiring_pipeline,
+    job_posting,
     locks,
     telemetry_events,
 )
+from app.services.assessment_conversation import agent, coverage, followup, generation, pauses, restart
 from app.services.assessment_conversation import clock as interview_clock
-from app.services.assessment_conversation import followup, generation, pauses, restart
+from app.services.assessment_conversation import answer_window, resume_code, returns, voice_audio
 from app.services.leadership import context as leadership_context
 from app.services.miti import interview as miti_interview
 from app.services.proctoring import gate as proctoring_gate
@@ -91,6 +103,7 @@ FINISHED = "finished"
 FAILED = "failed"
 
 # `submit_reason`: why it ended.
+#: The coverage is complete (gate 2 holds).
 REASON_CANDIDATE = "candidate"
 REASON_TIME_UP = "time_up"
 REASON_SESSION_ENDED = "session_ended"
@@ -106,7 +119,7 @@ KIND_REDIRECT = followup.ASK_REDIRECT
 KIND_WARNING = "warning"
 KIND_ANSWER = "answer"
 KIND_NOTICE = "notice"
-AGENT_KINDS = (KIND_QUESTION, KIND_FOLLOW_UP, KIND_REDIRECT, KIND_WARNING)
+AGENT_KINDS = (KIND_QUESTION, KIND_FOLLOW_UP, KIND_REDIRECT, KIND_WARNING, KIND_NOTICE)
 
 # `assessment_messages.answer_label` of a candidate's answer.
 LABEL_SUBSTANTIVE = "substantive"
@@ -140,6 +153,11 @@ WAITING_FOR_COMPANY_DETAIL = (
     "There is nothing you need to do. Your invitation stays open and the clock has not started."
 )
 NOT_STARTED_DETAIL = "This interview has not started yet."
+#: Gate 1 refused the start.
+GATE_START_DETAIL = coverage.GATE_START_MESSAGE
+#: The limit's line for the alarms: a sub-parameter never asked is a system
+#: problem (the AI health alarm reads it), never the candidate's weakness.
+NOT_ASKED_ALERT = "ai.health metric=interview_coverage_not_asked value=%d threshold=0 conversation_id=%s"
 JOB_CLOSED_DETAIL = "This job has closed, so this interview can no longer be started."
 COMPLETE_DETAIL = "This interview has ended. There is nothing more to answer."
 STALE_TURN_DETAIL = (
@@ -179,7 +197,7 @@ class Interview:
 
     @property
     def total(self) -> int:
-        """How many main questions, from the plan; 0 before it exists."""
+        """How many questions have been asked (placed at a position) so far."""
         composition = self.conversation.composition_json or {}
         return int(composition.get("total") or 0) if composition.get("format") == FORMAT else 0
 
@@ -198,10 +216,16 @@ class Interview:
 
 
 def require_open_job(job: Job, conversation: AssessmentConversation) -> None:
-    """Nothing begins on a closed or archived job. An interview already
-    started may still be finished (OPEN.md, O-C1)."""
-    if conversation.started_at is None and (job.closed_at or job.archived_at):
+    """Nothing begins on a closed, archived or held job, or one whose 30 days
+    are over (build document section 9). An interview already started may
+    still be finished (OPEN.md, O-C1)."""
+    if conversation.started_at is not None:
+        return
+    if job.closed_at or job.archived_at:
         raise HTTPException(status_code=409, detail=JOB_CLOSED_DETAIL)
+    refused = job_posting.start_refusal(job)
+    if refused is not None:
+        raise HTTPException(status_code=409, detail=refused)
 
 
 # ── Opening ──────────────────────────────────────────────────────────────────
@@ -214,6 +238,7 @@ async def open_interview(
     link: JobCandidateLink,
     conversation: AssessmentConversation,
     now: datetime | None = None,
+    candidate: bool = True,
 ) -> Interview:
     """The interview as it stands NOW. `conversation` is row-locked by the caller.
 
@@ -228,6 +253,10 @@ async def open_interview(
     if conversation.started_at is None or conversation.submit_reason is not None:
         return iv
     iv.clock = await interview_clock.for_conversation(session, conversation, now=now)
+    # Time away first (section 5, "Lost internet"): the clock stopped while
+    # the candidate was away; the sweep never closes their conversation for time.
+    if conversation.status != "terminated" and await returns.on_open(iv, candidate=candidate):
+        return iv
     if conversation.status == "terminated":
         await finish(iv, REASON_SESSION_ENDED)
     elif await _generation_gave_up(iv):
@@ -293,8 +322,9 @@ def _request_questions(iv: Interview) -> None:
 
 
 async def _prepared(iv: Interview) -> bool:
-    """The plan exists and its first question is written."""
-    return iv.total > 0 and await generation.question_at(iv.session, iv.conversation, 1) is not None
+    """The plan exists and its questions are written."""
+    record = iv.conversation.composition_json or {}
+    return record.get("format") == FORMAT and record.get("engine") == generation.ENGINE and bool(record.get("pool"))
 
 
 async def readiness(iv: Interview, *, retry: bool = False) -> tuple[str, str | None]:
@@ -356,7 +386,7 @@ async def start(iv: Interview) -> tuple[str, str | None]:
     """Start the clock, once, and put the first question on screen. Returns
     the state the interview is in afterwards. A started one is resumed.
 
-    In order: the job is open, the employer can pay, the questions are ready
+    In order: the job is open, the questions are ready
     and written for the job as it is, proctoring runs, the consent is
     recorded, the contract is locked. Nothing is stamped until all of them
     hold.
@@ -367,27 +397,20 @@ async def start(iv: Interview) -> tuple[str, str | None]:
     if conversation.started_at is not None:
         await show(iv)
         return IN_PROGRESS, None
+    # Never refused for credits: only the report waits (final build document,
+    # section 11).
     require_open_job(iv.job, conversation)
-    refused = await entitlements.restriction_reason(
-        iv.session,
-        iv.job.tenant_id,
-        entitlements.ACTION_START_ASSESSMENT,
-        role_classification=iv.job.role_classification,
-        starting_conversation_id=conversation.id,
-    )
-    if refused is not None:
-        logger.warning(
-            "interview_start.refused_credit tenant_id=%s job_id=%s link_id=%s",
-            iv.job.tenant_id, iv.job.id, iv.link.id,
-        )
-        raise HTTPException(status_code=402, detail=refused)
     state, message = await readiness(iv, retry=True)
     if state != READY:
         return state, message
+    if missing := generation.gate_before_start(conversation):
+        logger.error(generation.GATE_ALERT, len(missing), iv.link.id)
+        raise HTTPException(status_code=409, detail=GATE_START_DETAIL)
     await proctoring_gate.require_active(iv.session, conversation)
     await assessment_consent.require_consent(iv.session, conversation)
     if not await _lock_contract(iv):
         return PREPARING, PREPARING_DETAIL
+    await _mark_join_stay(iv)
     conversation.mode = MODE_CONVERSATIONAL
     conversation.started_at = iv.now
     conversation.next_question_index = 0
@@ -404,6 +427,22 @@ async def start(iv: Interview) -> tuple[str, str | None]:
         )
     await show(iv)
     return IN_PROGRESS, None
+
+
+async def _mark_join_stay(iv: Interview) -> None:
+    """Join and Stay comes first, in its own step: its checks are marked from
+    what the candidate answered there (marks only, never the words)."""
+    from app.models.vhint import JoinStayAnswers  # noqa: PLC0415
+    from app.services.vhint import join_stay  # noqa: PLC0415
+
+    row = (await iv.session.execute(
+        select(JoinStayAnswers).where(JoinStayAnswers.job_candidate_link_id == iv.link.id)
+    )).scalar_one_or_none()
+    if row is None:
+        return
+    answers = row.answers_json or {}
+    shown = {key: join_stay.answered(answers, key) is not None for key in generation.join_stay_keys() if key in answers}
+    generation.save_ledger(iv.conversation, coverage.mark_join_stay(generation.ledger_of(iv.conversation), shown))
 
 
 async def _lock_contract(iv: Interview) -> bool:
@@ -475,17 +514,27 @@ def _open_turn(conversation: AssessmentConversation, now: datetime) -> None:
 async def show(iv: Interview) -> None:
     """Put the question at the position on screen, or wait for it.
 
-    Not written yet: a `generation` pause stops the clock (capped at
-    `assessment_generation_wait_seconds`; past the cap the interview ends,
-    `_generation_gave_up`) and the write is asked for once. Written: the pause
-    closes, the question is said, and the next question to write live is
-    asked for after the commit.
-    """
+    No question there yet: the coverage chooses (`coverage.choose_next`). A
+    prepared question takes the position; or ONE question is written live for
+    two or three open sub-parameters, with a `generation` pause stopping the
+    clock (capped at `assessment_generation_wait_seconds`; past the cap the
+    interview ends, `_generation_gave_up`); or nothing is open and the
+    conversation closes (gate 2 holds)."""
     conversation = iv.conversation
     if iv.finished or conversation.started_at is None or conversation.pending_question_key is not None:
         return
     position = iv.position
     question = await generation.question_at(iv.session, conversation, position)
+    if question is None and generation.pending_write(conversation, position) is None:
+        decision = coverage.choose_next(generation.ledger_of(conversation), generation.unplaced(conversation),
+                                        _timing(iv))
+        if decision.action == coverage.CLOSE:
+            await finish(iv, REASON_CANDIDATE)
+            return
+        if decision.action == coverage.ASK and decision.ordinal is not None:
+            question = await generation.place(iv.session, conversation, decision.ordinal, position)
+        else:
+            generation.request_write(conversation, position, decision.items)
     if question is None:
         waiting = await pauses.current_pause(
             iv.session, conversation.id, pauses.PAUSE_GENERATION, at=iv.now
@@ -495,8 +544,7 @@ async def show(iv: Interview) -> None:
                 iv.session, conversation.id, pauses.PAUSE_GENERATION, at=iv.now,
                 max_seconds=get_settings().assessment_generation_wait_seconds,
             )
-            if generation.needs_live_write(conversation, position):
-                dispatch_after_commit(iv.session, WRITE_TASK, args=[str(conversation.id), position])
+            dispatch_after_commit(iv.session, WRITE_TASK, args=[str(conversation.id), position])
             logger.info(
                 "interview.waiting_for_question conversation_id=%s position=%d",
                 conversation.id, position,
@@ -508,11 +556,25 @@ async def show(iv: Interview) -> None:
     conversation.pending_question_key = str(question.id)
     conversation.pending_kind = None
     conversation.pending_prompt = None
+    _set_follow_up_for(conversation, None)
     _open_turn(conversation, iv.now)
-    ahead = generation.next_live_position(conversation, position)
-    if ahead is not None:
-        dispatch_after_commit(iv.session, WRITE_TASK, args=[str(conversation.id), ahead])
     await _refresh_clock(iv)
+
+
+def _timing(iv: Interview) -> coverage.Timing:
+    clock = iv.clock
+    if clock is None:
+        return coverage.Timing(elapsed=0, total=interview_clock.INTERVIEW_MINUTES * 60)
+    return coverage.Timing(elapsed=clock.elapsed_seconds, total=clock.total_seconds)
+
+
+def _set_follow_up_for(conversation: AssessmentConversation, item_id: str | None) -> None:
+    record = dict(conversation.composition_json or {})
+    if item_id is None:
+        record.pop("follow_up_for", None)
+    else:
+        record["follow_up_for"] = item_id
+    conversation.composition_json = record
 
 
 async def _refresh_clock(iv: Interview) -> None:
@@ -562,6 +624,46 @@ async def _spent_on_screen(iv: Interview) -> int:
     return round(max(0.0, (iv.now - shown).total_seconds() - stopped))
 
 
+def _turn_timing(conversation: AssessmentConversation, question: CandidateQuestion) -> dict[str, int] | None:
+    """Seconds to think, speak and type for the turn on screen."""
+    return answer_window.timing(
+        (question.payload_json or {}).get("kind"), follow_up=conversation.pending_kind is not None,
+    )
+
+
+async def mark_ready(iv: Interview, *, turn_seq: int) -> None:
+    """The candidate pressed Ready: the question opens and its time starts
+    (`answer_window`). Pressing it again changes nothing."""
+    _require_open_prompt(iv, turn_seq)
+    await resume_code.require_cleared(iv.conversation.id)
+    conversation = iv.conversation
+    if answer_window.is_ready(conversation):
+        return
+    row = _turn_timing(conversation, await _on_screen(iv))
+    conversation.prompt_shown_at = iv.now
+    conversation.turn_allocation_seconds = answer_window.whole_window(row) if row is not None else 0
+    await iv.session.flush()
+
+
+async def _within_window(
+    iv: Interview, question: CandidateQuestion, turn_seq: int, text: str, input_kind: str,
+) -> str:
+    """The answer as the time allows it: refused before Ready; past its
+    window the words saved in time stand instead; an empty answer at the end
+    of the window is recorded as no answer."""
+    row = _turn_timing(iv.conversation, question)
+    if row is None:
+        return text
+    answer_window.require_ready(iv.conversation)
+    spent = await _spent_on_screen(iv)
+    if answer_window.over(spent, row, input_kind):
+        logger.info("interview.answer_after_window conversation_id=%s turn=%d", iv.conversation.id, turn_seq)
+        return answer_window.late_text(iv.conversation, turn_seq)
+    if not text and spent >= answer_window.window_seconds(row, input_kind):
+        return answer_window.NO_ANSWER_TEXT
+    return text
+
+
 def _record_degradation(iv: Interview, reason: str) -> None:
     composition = dict(iv.conversation.composition_json or {})
     composition["degradations"] = [
@@ -586,8 +688,11 @@ class Judged:
     review: str | None = None
     #: The text every later model reads and the answer row stores.
     model_text: str = ""
-    #: The missing criterion's probe question (CONTENT_AWARE_PROBE), or None.
-    probe: str | None = None
+    #: The conversation agent's reading of the answer, or None when it was not
+    #: asked (a held answer, a violation, nothing to read) or could not answer.
+    reading: agent.Reading | None = None
+    #: Whether the agent was asked and failed (recorded as a degradation).
+    reading_failed: bool = False
     #: Spans of a spoken answer the recogniser was unsure of
     #: (VOICE_UNCERTAIN_SPANS), each one found in `model_text`.
     uncertain: tuple[str, ...] = ()
@@ -702,14 +807,19 @@ async def _judge(
 
 
 async def _screen_unit(iv: Interview, question: CandidateQuestion, judged: Judged) -> Judged:
-    """The extra turn's answer is graded together with the main one, so the two
-    are screened together too: an attempt split across them is held."""
+    """Every turn on one question is graded together, so the whole of it is
+    screened together too: the main answer, every follow-up answer already
+    stored and this one. An attempt split across any of them is held, and one
+    the whole cannot be screened as is held too."""
     if judged.review == miti_interview.REVIEW_NOT_ASSESSED:
         return judged
-    main = (await _answer_row(iv, question)).answer_json.get("main") or ""
-    if main in ("", conversation_guardrails.NEUTRALISED) or not judged.model_text:
+    stored = (await _answer_row(iv, question))
+    held = dict(stored.answer_json or {}) if stored is not None else {}
+    parts = [text for text in (held.get("main"), held.get("extra"), judged.model_text)
+             if isinstance(text, str) and text.strip() and text.strip() != conversation_guardrails.NEUTRALISED]
+    if not judged.model_text or len(parts) < 2:
         return judged
-    unit = answer_classification.screened(question.prompt, f"{main}\n\n{judged.model_text}")
+    unit = answer_classification.screened(question.prompt, "\n\n".join(parts))
     verdict = None if unit is None else await _screen(iv, question, unit, None)
     if verdict is not None and (verdict.injection or verdict.label == followup.LABEL_INJECTION):
         _log_injection_attempt(iv, confirmed=False)
@@ -787,9 +897,15 @@ def revised_answer(
         out: dict[str, Any] = {"main": text, "input": input_kind}
     else:
         merged = held.get("input") if held.get("input") == input_kind else "mixed"
-        out = {**held, "extra": text, "extra_kind": extra_kind, "input": merged}
+        # Every extra turn on one question is kept, in order: up to two
+        # follow-ups per sub-parameter it covers, and a redirect.
+        before = held.get("extra")
+        joined = text if not before else (f"{before}\n\n{text}" if text else before)
+        out = {**held, "extra": joined, "extra_kind": extra_kind, "input": merged,
+               "extra_turns": int(held.get("extra_turns") or (1 if before is not None else 0)) + 1}
     if uncertain:
-        out[UNCERTAIN_KEYS["main" if held is None else "extra"]] = list(uncertain)
+        key = UNCERTAIN_KEYS["main" if held is None else "extra"]
+        out[key] = [*(out.get(key) or []), *uncertain] if held is not None else list(uncertain)
     review = max(review, (held or {}).get(miti_interview.NEEDS_REVIEW), key=_REVIEW_RANK.__getitem__)
     if review is not None:
         out[miti_interview.NEEDS_REVIEW] = review
@@ -892,8 +1008,13 @@ class Taken:
     answer_row: Any = None
     #: This request's claim on the turn (`claim_turn`).
     claim: str = ""
-    #: The question's hidden rubric, read under the lock, for the probe.
-    rubric: Any = None
+    #: What the conversation agent reads, read under the lock: the level, the
+    #: sub-parameters this question covers (`{"id", "about", "missing"}`),
+    #: the answers on it so far and the minutes left.
+    level: str = ""
+    covers: tuple[dict[str, Any], ...] = ()
+    earlier: tuple[str, ...] = ()
+    minutes_left: int = 0
 
 
 @dataclass
@@ -917,24 +1038,43 @@ async def take_answer(
     `open_interview` has already closed the interview, so this is a 409.
     """
     _require_open_prompt(iv, turn_seq)
+    await resume_code.require_cleared(iv.conversation.id)
     input_kind = await effective_input(iv.conversation, turn_seq, input_kind)
-    text = answer.strip()
+    question = await _on_screen(iv)
+    text = await _within_window(iv, question, turn_seq, answer.strip(), input_kind)
     if not text:
         raise HTTPException(status_code=422, detail=ANSWER_NEEDED_DETAIL)
     await proctoring_gate.require_active(iv.session, iv.conversation)
-    question = await _on_screen(iv)
     extra_kind = iv.conversation.pending_kind
     held = await _answer_row(iv, question) if extra_kind is not None else None
+    held_json = dict(held.answer_json or {}) if held is not None else {}
     taken = Taken(
         conversation_id=iv.conversation.id, turn_seq=int(turn_seq), question_id=question.id,
-        prompt=question.prompt, extra_kind=extra_kind, input_kind=input_kind, text=text,
+        prompt=question.prompt if extra_kind is None else (iv.conversation.pending_prompt or question.prompt),
+        extra_kind=extra_kind, input_kind=input_kind, text=text,
         words=followup.word_count(text), guard=conversation_guardrails.inspect_answer(text),
-        now=iv.now, position=iv.position, rubric=question.rubric_json,
+        now=iv.now, position=iv.position,
         # A copy of what `_screen_unit` reads, not the row: rows are re-read in
         # phase two.
-        answer_row=None if held is None else _HeldAnswer(dict(held.answer_json or {})),
+        answer_row=None if held is None else _HeldAnswer(held_json),
+        level=str((iv.conversation.composition_json or {}).get("level") or ""),
+        covers=tuple(_covers_view(iv.conversation, question)),
+        earlier=tuple(t for t in (held_json.get("main"), held_json.get("extra")) if isinstance(t, str) and t),
+        minutes_left=(iv.clock.remaining_seconds // 60) if iv.clock is not None else 0,
     )
     return replace(taken, claim=await claim_turn(taken))
+
+
+def _covers_view(conversation: AssessmentConversation, question: CandidateQuestion) -> list[dict[str, Any]]:
+    """The sub-parameters a question covers, as the agent reads them: what
+    each is about and what is still missing. Never a candidate's words."""
+    from app.services.assessment_conversation import writer  # noqa: PLC0415
+
+    table = coverage.by_id(generation.ledger_of(conversation))
+    return [
+        {"id": item_id, "about": writer.about(table[item_id]), "missing": list(table[item_id].get("missing") or [])}
+        for item_id in generation.covers_of(question) if item_id in table and table[item_id]["mark"] != coverage.ENOUGH
+    ]
 
 
 def _claim_key(taken: Taken) -> tuple[str, str]:
@@ -989,17 +1129,34 @@ async def judge_answer(taken: Taken) -> tuple[Judged, list[dict[str, Any]]]:
     judged = await _judge(view, question, taken.guard, extra=taken.extra_kind is not None, words=taken.words)
     if taken.extra_kind is not None:
         judged = await _screen_unit(view, question, judged)
-    elif (
-        get_settings().content_aware_probe and get_settings().criterion_rubrics
-        and judged.violation is None and not judged.off_topic
-        and judged.review is None and taken.words >= followup.FOLLOW_UP_WORDS and judged.model_text
-    ):
-        from app.services.assessment_conversation import probe  # noqa: PLC0415
-
-        judged = replace(judged, probe=await probe.missing(taken.prompt, taken.rubric, judged.model_text))
+    if judged.violation is None and judged.review is None and not judged.off_topic and judged.model_text and taken.covers:
+        # The answer is data: the agent reads only the screened text.
+        reading = await agent.assess(
+            level=taken.level, question=taken.prompt, answers=[*taken.earlier, judged.model_text],
+            covers=taken.covers, minutes_left=taken.minutes_left,
+        )
+        judged = replace(judged, reading=reading, reading_failed=reading is None)
     if get_settings().voice_uncertain_spans and taken.input_kind != "typed" and judged.model_text:
         judged = replace(judged, uncertain=await uncertain_spans(taken, judged.model_text))
     return judged, list(view.conversation.composition_json.get("degradations", []))
+
+
+async def screen_recheck(
+    *, conversation_id: uuid.UUID, question_id: uuid.UUID, prompt: str, text: str, position: int,
+) -> str | None:
+    """A spoken line heard again, through the same fail-closed screen as an
+    answer (`_judge`), with NO transaction open. The screened text when it
+    is clean; None on any violation, held or degraded verdict, so the
+    original stands."""
+    view = _Unlocked(position=position, conversation=_JudgedConversation(id=conversation_id, composition_json={}))
+    guard = conversation_guardrails.inspect_answer(text)
+    judged = await _judge(
+        view, _JudgedQuestion(id=question_id, prompt=prompt), guard, extra=False, words=followup.word_count(text),
+    )
+    degraded = bool(view.conversation.composition_json.get("degradations"))
+    if judged.violation is not None or judged.review is not None or degraded or not judged.model_text.strip():
+        return None
+    return judged.model_text
 
 
 async def uncertain_spans(taken: Taken, model_text: str) -> tuple[str, ...]:
@@ -1061,11 +1218,19 @@ async def apply_answer(
     label = answer_label(violation, words=words, off_topic=off_topic)
     # The transcript keeps the words, abuse and injection included, with any
     # credential redacted; every model reads `guard.model_text` instead.
+    spent = await _spent_on_screen(iv)
     message = await _say(iv, KIND_ANSWER, guard.transcript_text, str(question.id), label=label)
     await _store_answer(
         iv, question, message, judged.model_text, extra_kind=extra_kind, input_kind=taken.input_kind,
         review=judged.review, uncertain=judged.uncertain,
     )
+    if taken.input_kind != "typed":
+        # Spoken text is shown for review at the end; its voice is then deleted.
+        await voice_audio.note_spoken(iv.session, conversation, ordinal=message.ordinal, turn_seq=taken.turn_seq)
+    from app.services import voice_relay  # noqa: PLC0415 -- the voice module reads the engine
+
+    # The turn is answered: its relay stops forwarding and holding audio.
+    await voice_relay.close_turn(str(conversation.id), taken.turn_seq)
     if taken.input_kind != "voice":
         # Spoken words never feed the fast typing or quick answer rules. A
         # mixed answer's behaviour covers only its typed characters, so those
@@ -1083,7 +1248,6 @@ async def apply_answer(
         )
     action = followup.decide(
         extra_turn=extra_kind is not None, violation=violation, words=words, off_topic=off_topic,
-        probe=judged.probe,
     )
     if violation is not None:
         await _record_violation(iv, proctoring, question, violation)
@@ -1091,33 +1255,92 @@ async def apply_answer(
         "interview.turn conversation_id=%s position=%d extra=%s label=%s action=%s",
         conversation.id, iv.position, extra_kind, label, action,
     )
+    covers = generation.covers_of(question)
+    _cover(iv, question, judged, covers, words=words, spent=spent)
+    if judged.reading is not None and judged.reading.signal != agent.SIGNAL_NONE:
+        await _say(iv, KIND_NOTICE, agent.GRADES_REPLY if judged.reading.signal == agent.SIGNAL_GRADES
+                   else agent.UNWELL_REPLY, str(question.id))
     if iv.clock is not None and iv.clock.time_is_up:
         # Sent in time, arrived in the grace: recorded, and the time is over.
         await finish(iv, REASON_TIME_UP)
         return
-    if action in followup.EXTRA_TEXT:
-        said = judged.probe if action == followup.ASK_FOLLOW_UP and words >= followup.FOLLOW_UP_WORDS else None
-        said = said or followup.EXTRA_TEXT[action]
-        await _say(iv, action, said, str(question.id))
-        conversation.pending_kind = action
-        conversation.pending_prompt = said
-        _open_turn(conversation, iv.now)
-        await iv.session.flush()
+    ledger = generation.ledger_of(conversation)
+    if action == followup.ASK_REDIRECT:
+        first_open = next((c for c in covers if coverage.by_id(ledger).get(c, {}).get("mark") != coverage.ENOUGH), None)
+        await _ask_extra(iv, question, followup.ASK_REDIRECT, followup.REDIRECT, first_open)
+        return
+    target = coverage.follow_up_target(ledger, covers)
+    if target is not None:
+        asked = [m for m in await _extra_prompts(iv, question)]
+        text, written = agent.follow_up_text(
+            judged.reading, target, avoid=asked, hidden=agent.hidden_from_ledger(ledger),
+        )
+        if not written:
+            _record_degradation(iv, f"follow_up_fixed_text:{target[1]}")
+        await _ask_extra(iv, question, followup.ASK_FOLLOW_UP, text, target[0])
         return
     conversation.next_question_index += 1
     conversation.pending_question_key = None
     conversation.pending_kind = None
     conversation.pending_prompt = None
-    if conversation.next_question_index >= iv.total:
-        await finish(iv, REASON_CANDIDATE)
-        return
+    _set_follow_up_for(conversation, None)
     await show(iv)
+
+
+def _cover(
+    iv: Interview, question: CandidateQuestion, judged: Judged, covers: list[str], *, words: int, spent: int,
+) -> None:
+    """Record what this answer gave each sub-parameter its question covers
+    (`coverage.apply_answer`), in code. A held answer or a violation counts as
+    asked with nothing usable; a failed reading is recorded and code goes on
+    without it."""
+    conversation = iv.conversation
+    if judged.reading_failed:
+        _record_degradation(iv, "coverage_agent")
+    follow_up_for = (conversation.composition_json or {}).get("follow_up_for") if conversation.pending_kind else None
+    usable = judged.violation is None and judged.review != miti_interview.REVIEW_NOT_ASSESSED
+    ledger = coverage.apply_answer(
+        generation.ledger_of(conversation), covers, judged.reading.verdicts if judged.reading else (),
+        words=words if usable else 0, seconds=spent, question_id=str(question.id), follow_up_for=follow_up_for,
+    )
+    if usable and generation.kind_of(question) == "code_reading" and judged.model_text:
+        ledger["code_reading_checked"] = True
+    if judged.reading is not None and judged.reading.signal != agent.SIGNAL_NONE:
+        ledger["signals"] = [*(ledger.get("signals") or []), {"position": iv.position, "signal": judged.reading.signal}]
+    generation.save_ledger(conversation, ledger)
+
+
+async def _ask_extra(iv: Interview, question: CandidateQuestion, kind: str, text: str, item_id: str | None) -> None:
+    conversation = iv.conversation
+    await _say(iv, kind, text, str(question.id))
+    conversation.pending_kind = kind
+    conversation.pending_prompt = text
+    _set_follow_up_for(conversation, item_id)
+    _open_turn(conversation, iv.now)
+    await iv.session.flush()
+
+
+async def _extra_prompts(iv: Interview, question: CandidateQuestion) -> list[str]:
+    """The follow-ups already asked on this question, so a new one never repeats them."""
+    return list((await iv.session.execute(
+        select(AssessmentMessage.content).where(
+            AssessmentMessage.conversation_id == iv.conversation.id,
+            AssessmentMessage.question_key == str(question.id),
+            AssessmentMessage.domain == KIND_FOLLOW_UP,
+        )
+    )).scalars())
 
 
 async def save_draft(iv: Interview, *, turn_seq: int, answer: str) -> None:
     """Keep the unsent answer for the prompt on screen, so a reload restores
     it. A draft is never submitted for the candidate."""
     _require_open_prompt(iv, turn_seq)
+    await resume_code.require_cleared(iv.conversation.id)
+    row = _turn_timing(iv.conversation, await _on_screen(iv))
+    if row is not None:
+        answer_window.require_ready(iv.conversation)
+        if await _spent_on_screen(iv) > answer_window.whole_window(row) + get_settings().assessment_submit_grace_seconds:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=answer_window.TIME_OVER_DETAIL)
     iv.conversation.draft_answer_json = {"answer": answer}
     iv.conversation.draft_turn_seq = turn_seq
     iv.conversation.draft_saved_at = iv.now
@@ -1132,12 +1355,18 @@ async def finish(iv: Interview, reason: str) -> None:
     are asked for after the commit. Unanswered positions stay unanswered.
 
     One that proctoring ended keeps the `terminated` status proctoring wrote
-    and no `completed_at`, which is what the credit rules read. Every other
-    end completes it and charges the one credit (idempotent on its key).
+    and no `completed_at`. Every other end completes it. No credit is used
+    here: credits are used when the V-HINT report is ready.
     """
     session, conversation = iv.session, iv.conversation
     if conversation.submit_reason is not None:
         return
+    if reason == REASON_CANDIDATE and not coverage.may_close(generation.ledger_of(conversation)):
+        # Gate 2, in code: nothing closes while a sub-parameter is Not asked or
+        # Partly with a follow-up left. Only the clock may end it then.
+        raise RuntimeError(f"interview {conversation.id} cannot close: its coverage is not complete")
+    if reason != REASON_CANDIDATE:
+        _record_not_asked(iv)
     ended_at = iv.now
     if reason == REASON_TIME_UP and iv.clock is not None:
         ended_at = min(iv.now, iv.clock.deadline_at)
@@ -1162,15 +1391,24 @@ async def finish(iv: Interview, reason: str) -> None:
             correlation_id=iv.job.correlation_id,
             payload={"conversation_id": str(conversation.id)},
         )
-        await credit_reconciliation.charge_completed(
-            session,
-            conversation_id=conversation.id,
-            tenant_id=conversation.tenant_id,
-            job_candidate_link_id=iv.link.id,
-        )
-    dispatch_after_commit(session, SCORE_TASK, args=[str(iv.link.id)])
+    # Spoken answers are graded once their review closes (`voice_audio`).
+    if not await voice_audio.open_review(session, conversation, now=iv.now):
+        dispatch_after_commit(session, SCORE_TASK, args=[str(iv.link.id)])
     dispatch_after_commit(session, PROCTORING_REPORT_TASK, args=[str(iv.link.id)])
     logger.info("interview.finished conversation_id=%s reason=%s", conversation.id, reason)
+
+
+def _record_not_asked(iv: Interview) -> None:
+    """At the limit (or any other end before the coverage was complete), what
+    is still Not asked is a system problem: kept on the ledger for the report
+    ("Not enough information", never a weakness) and alerted."""
+    ledger = generation.ledger_of(iv.conversation)
+    if not ledger:
+        return
+    missed = coverage.record_system_problem(ledger)
+    generation.save_ledger(iv.conversation, ledger)
+    if missed:
+        logger.error(NOT_ASKED_ALERT, len(missed), iv.conversation.id)
 
 
 async def end_for_generation_failure(
@@ -1189,6 +1427,10 @@ async def end_for_generation_failure(
     conversation.pending_kind = None
     conversation.pending_prompt = None
     await pauses.close_all_open(session, conversation.id, at=now)
+    if ledger := generation.ledger_of(conversation):
+        if missed := coverage.record_system_problem(ledger):
+            logger.error(NOT_ASKED_ALERT, len(missed), conversation.id)
+        generation.save_ledger(conversation, ledger)
     await session.flush()
     logger.error(
         "interview.generation_failed conversation_id=%s position=%d",
@@ -1238,7 +1480,9 @@ async def settle(session: AsyncSession, conversation_id: uuid.UUID, *, now: date
     job = await session.get(Job, conversation.job_id)
     if link is None or job is None:
         raise LookupError(f"interview {conversation_id} has no application or no job")
-    return (await open_interview(session, job=job, link=link, conversation=conversation, now=now)).finished
+    return (await open_interview(
+        session, job=job, link=link, conversation=conversation, now=now, candidate=False,
+    )).finished
 
 
 # ── The view ─────────────────────────────────────────────────────────────────
@@ -1246,25 +1490,29 @@ async def settle(session: AsyncSession, conversation_id: uuid.UUID, *, now: date
 
 async def view(iv: Interview) -> dict[str, Any]:
     """`InterviewOut` of the design, section 5. An allowlist: the chat, the
-    position, the clock. No label, rubric or grade."""
+    progress counts (no topic named), the clock and the time for the turn. No
+    label, rubric, mark or grade."""
     conversation = iv.conversation
     rows = (
         await iv.session.execute(
-            select(AssessmentMessage.speaker, AssessmentMessage.domain, AssessmentMessage.content)
+            select(AssessmentMessage.speaker, AssessmentMessage.domain, AssessmentMessage.content,
+                   AssessmentMessage.question_key)
             .where(AssessmentMessage.conversation_id == conversation.id)
             .order_by(AssessmentMessage.ordinal)
         )
     ).all()
-    messages = [
-        {
-            "speaker": "candidate" if speaker == "candidate" else "ai",
-            "kind": KIND_ANSWER if speaker == "candidate" else (
-                domain if domain in AGENT_KINDS else KIND_QUESTION
-            ),
-            "text": content,
-        }
-        for speaker, domain, content in rows
-    ]
+    shown = await _shown_questions(iv)
+    messages = []
+    for speaker, domain, content, key in rows:
+        kind = KIND_ANSWER if speaker == "candidate" else (domain if domain in AGENT_KINDS else KIND_QUESTION)
+        message: dict[str, Any] = {"speaker": "candidate" if speaker == "candidate" else "ai", "kind": kind,
+                                   "text": content}
+        code = (shown.get(key or "") or {}).get("code")
+        if kind == KIND_QUESTION and code:
+            # Invented code to read, never to write; the screen shows it so it
+            # cannot be copied.
+            message["code"] = code
+        messages.append(message)
     if conversation.status == "completed":
         notice = (
             followup.NOTICE_TIME_UP if conversation.submit_reason == REASON_TIME_UP
@@ -1272,8 +1520,23 @@ async def view(iv: Interview) -> dict[str, Any]:
         )
         messages.append({"speaker": "ai", "kind": KIND_NOTICE, "text": notice})
     total = iv.total
-    number = min(conversation.next_question_index + 1, total) if total else 0
     running = not iv.finished and iv.clock is not None
+    # The question being worked on (or waited for) while it runs; then how many were asked.
+    number = conversation.next_question_index + 1 if running else total
+    ledger = generation.ledger_of(conversation)
+    on_screen = shown.get(conversation.pending_question_key or "") or {}
+    timing = answer_window.timing(on_screen.get("kind"), follow_up=conversation.pending_kind is not None)
+    # Until Ready the question on screen is hidden: it opens with its time.
+    awaiting_ready = bool(
+        running and conversation.pending_question_key and timing is not None
+        and not answer_window.is_ready(conversation)
+    )
+    if awaiting_ready:
+        for message in reversed(messages):
+            if message["speaker"] == "ai" and message["kind"] in AGENT_KINDS:
+                message["text"] = answer_window.HIDDEN
+                message.pop("code", None)
+                break
     clock = iv.clock
     pause_reason = clock.pause_reason if running and clock is not None else None
     draft = conversation.draft_answer_json or {}
@@ -1281,14 +1544,22 @@ async def view(iv: Interview) -> dict[str, Any]:
     if conversation.status == "terminated":
         termination = (
             GENERATION_FAILED_DETAIL if conversation.end_reason == END_GENERATION_FAILED
+            else returns.ABANDONED_DETAIL if conversation.submit_reason == returns.REASON_ABANDONED
             else proctoring_gate.SESSION_ENDED_DETAIL
         )
     return {
         "conversation_id": conversation.id,
         "status": conversation.status if conversation.status in ("completed", "terminated") else "active",
         "question_number": number,
-        "total_questions": total,
-        "progress_label": f"Question {number} of {total}" if running else "Interview ended",
+        "progress_label": coverage.progress_line(ledger) if running and ledger else "Conversation ended",
+        "coverage_progress": coverage.progress(ledger) if ledger else [],
+        "turn_timing": timing if running and conversation.pending_question_key else None,
+        "awaiting_ready": awaiting_ready,
+        "resume_code_required": bool(running and await resume_code.pending(conversation.id)),
+        "turn_elapsed_seconds": (
+            await _spent_on_screen(iv)
+            if running and conversation.pending_question_key and not awaiting_ready else 0
+        ),
         "turn_seq": conversation.turn_seq,
         "turn_kind": conversation.pending_kind or "main",
         "waiting": running and iv.waiting,
@@ -1314,6 +1585,18 @@ async def view(iv: Interview) -> dict[str, Any]:
         ),
         "termination_message": termination,
     }
+
+
+async def _shown_questions(iv: Interview) -> dict[str, dict[str, Any]]:
+    """Question id to its kind and code, for the questions asked so far."""
+    rows = (await iv.session.execute(
+        select(CandidateQuestion.id, CandidateQuestion.payload_json).where(
+            CandidateQuestion.job_candidate_link_id == iv.conversation.job_candidate_link_id,
+            CandidateQuestion.ordinal < generation.POOL_BASE,
+        )
+    )).all()
+    return {str(qid): {"kind": (payload or {}).get("kind"), "code": (payload or {}).get("code")}
+            for qid, payload in rows}
 
 
 # ── Streaming the interviewer's question (setting INTERVIEW_STREAM_QUESTION) ─

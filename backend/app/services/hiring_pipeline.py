@@ -32,13 +32,11 @@ recruiter's own filing cabinet indistinguishable from an inbound application,
 and every count, every funnel and every "applicants" figure downstream inherits
 the lie.
 
-So `sourced` is the first stage, and its ONLY forward edge is `applied`. That
-single missing edge is the enforcement: a sourced candidate cannot be invited
-to an assessment and cannot be shortlisted, because the transition does not
-exist. It is not a flag somebody has to remember to check, and it cannot be
-routed around by a caller who did not read this docstring.
-
-The candidate leaves `sourced` by applying, in the portal, like anybody else.
+So `sourced` is the first stage. Its forward edges are `applied` (the person
+applies in the portal) and `assessment_invited` (the company sends the one
+assessment email, build document 2026-12-27 section 10). `shortlisted` is not
+one of them: a sourced candidate cannot be decided on, because nobody is
+decided on without a finished V-HINT Analysis (`decision_refusal`).
 
 TWO WRITES, ONE TRUTH
 ---------------------
@@ -124,10 +122,11 @@ ALWAYS_AVAILABLE: frozenset[str] = frozenset({REJECTED, HOLD})
 #: The forward path. `hold` returns to the stage it paused, so it is handled
 #: separately rather than given outward edges here.
 _FORWARD: dict[str, frozenset[str]] = {
-    # ONE edge, deliberately. See "SOURCED IS NOT APPLIED" above: everything
-    # Gate 5 promises rests on `assessment_invited` and `shortlisted` being
-    # unreachable from here.
-    SOURCED: frozenset({APPLIED}),
+    # Applying, or the assessment email (build document 2026-12-27, section
+    # 10: Send assessments goes to every candidate not yet invited, best AI
+    # Match first, databank candidates included). `shortlisted` stays
+    # unreachable from here: nobody is decided on without a V-HINT Analysis.
+    SOURCED: frozenset({APPLIED, ASSESSMENT_INVITED}),
     APPLIED: frozenset({ASSESSMENT_INVITED, SHORTLISTED}),
     ASSESSMENT_INVITED: frozenset({ASSESSMENT_IN_PROGRESS, ASSESSMENT_COMPLETED}),
     ASSESSMENT_IN_PROGRESS: frozenset({ASSESSMENT_COMPLETED}),
@@ -138,7 +137,8 @@ _FORWARD: dict[str, frozenset[str]] = {
     OFFER_EXTENDED: frozenset({JOINED}),
     JOINED: frozenset(),
     REJECTED: frozenset(),
-    HOLD: frozenset(),
+    # A candidate on hold can be shortlisted later (section 10's Action).
+    HOLD: frozenset({SHORTLISTED}),
 }
 # `applied -> shortlisted` is deliberately legal: the spec's own permission
 # matrix keeps `shortlist_reject_hold` available on an application that was
@@ -265,8 +265,11 @@ def can_transition(current: str | None, target: str) -> bool:
 # the report's one writer (`assessment_pipeline.persistence.
 # mark_assessment_completed`) moves the application in the same transaction
 # as the insert. A hand move claimed a report that did not exist.
+#
+# `shortlisted` is offered again (build document 2026-12-27, section 10):
+# Shortlist is the first of the three decisions on the Candidates list.
 MANUAL_TRANSITION_EXCLUDED: frozenset[str] = frozenset(
-    {SHORTLISTED, ASSESSMENT_IN_PROGRESS, ASSESSMENT_COMPLETED}
+    {ASSESSMENT_IN_PROGRESS, ASSESSMENT_COMPLETED}
 )
 
 #: Targets `api/pipeline.change_status` refuses outright, because a system
@@ -324,6 +327,101 @@ def assert_transition(current: str | None, target: str) -> str:
     return target
 
 
+# ── Decisions on the Candidates list (build document 2026-12-27, section 10) ─
+#
+# Shortlist, Hold and Not shortlisted are taken on a candidate with a finished
+# V-HINT Analysis, and on nobody else: an unfinished candidate cannot be acted
+# on. After Shortlist the same control offers Interview, Offer and Joined.
+# Not shortlisted needs one reason, saved on the history row with the date and
+# the person (`pipeline_status.reason`, the text for Other in `remarks`). The
+# reason is the company's: no email, feed row or candidate screen reads it.
+
+#: The three decisions, each needing a finished V-HINT Analysis.
+DECISION_TARGETS: frozenset[str] = frozenset({SHORTLISTED, HOLD, REJECTED})
+
+#: The decision words the company reads, by stage.
+DECISION_LABELS: dict[str, str] = {
+    SHORTLISTED: "Shortlisted",
+    HOLD: "On hold",
+    REJECTED: "Not shortlisted",
+    INTERVIEW_SCHEDULED: "Interview",
+    INTERVIEW_COMPLETED: "Interview done",
+    OFFER_EXTENDED: "Offer",
+    OFFERED: "Offer",
+    JOINED: "Joined",
+}
+
+#: What each move is called on the Action control, in this order.
+DECISION_ACTIONS: dict[str, str] = {
+    SHORTLISTED: "Shortlist",
+    INTERVIEW_SCHEDULED: "Interview",
+    INTERVIEW_COMPLETED: "Interview done",
+    OFFER_EXTENDED: "Offer",
+    JOINED: "Joined",
+    HOLD: "Hold",
+    REJECTED: "Not shortlisted",
+}
+
+REASON_OTHER = "other"
+
+#: Not shortlisted: one reason, from this list (owner copy, section 10).
+NOT_SHORTLISTED_REASONS: dict[str, str] = {
+    "must_have_not_proven": "Must-have not proven",
+    "overall_not_suitable": "Overall grade not suitable for this job",
+    "compensation_not_matching": "Compensation not matching",
+    "joining_date_not_suitable": "Joining date not suitable",
+    "another_candidate_selected": "Another candidate selected",
+    "candidate_withdrew": "Candidate withdrew",
+    REASON_OTHER: "Other",
+}
+
+UNFINISHED_REFUSAL = (
+    "This candidate has no finished V-HINT Analysis yet, so no decision can be "
+    "recorded."
+)
+REASON_REFUSAL = "Choose one reason for Not shortlisted."
+OTHER_REFUSAL = "Write the reason in the box for Other."
+
+
+def decision_options(current: str | None) -> list[dict[str, str]]:
+    """The moves the Action control offers from `current`, with their words."""
+    available = manual_transitions(current)
+    return [
+        {"status": stage, "label": label}
+        for stage, label in DECISION_ACTIONS.items()
+        if stage in available
+    ]
+
+
+def not_shortlisted_reason(reason: str | None, other: str | None) -> tuple[str, str | None]:
+    """The (code, remarks) a Not shortlisted decision is saved with.
+
+    Raises InvalidTransition with the sentence to show when the reason is
+    missing, unknown, or Other without its text."""
+    if reason not in NOT_SHORTLISTED_REASONS:
+        raise InvalidTransition(REASON_REFUSAL)
+    text_other = (other or "").strip()
+    if reason == REASON_OTHER:
+        if not text_other:
+            raise InvalidTransition(OTHER_REFUSAL)
+        return reason, text_other[:500]
+    return reason, None
+
+
+async def decision_refusal(session: AsyncSession, link_id: uuid.UUID, target: str) -> str | None:
+    """Why `target` cannot be decided on this application, or None.
+
+    Only the three decisions are checked; the moves after Shortlist are
+    reachable only from a decided application anyway."""
+    if normalize(target) not in DECISION_TARGETS:
+        return None
+    from app.services.vhint import reading  # noqa: PLC0415 -- reading imports the report stack
+
+    if link_id in (await reading.standing(session, [link_id])).opens:
+        return None
+    return UNFINISHED_REFUSAL
+
+
 @dataclass
 class TransitionResult:
     link_id: uuid.UUID
@@ -342,6 +440,7 @@ async def apply_transition(
     target: str,
     actor_user_id: uuid.UUID | None = None,
     remarks: str | None = None,
+    reason: str | None = None,
     now: datetime | None = None,
     effective_on: date | None = None,
 ) -> TransitionResult:
@@ -352,7 +451,8 @@ async def apply_transition(
     even though RLS is the real boundary (claude.md rule 1).
 
     `effective_on` is the day a joiner actually started, when a person states it;
-    the move itself is always stamped `now`.
+    the move itself is always stamped `now`. `reason` is a Not shortlisted
+    reason code (`not_shortlisted_reason`), saved on the history row.
 
     This does NOT send the email. It returns the type to send, and the caller
     (which owns drafting, recruiter review and the dispatch) decides —
@@ -443,12 +543,13 @@ async def apply_transition(
     await session.execute(
         text(
             "INSERT INTO pipeline_status "
-            "(id, tenant_id, job_candidate_link_id, status, remarks, set_by, at) "
-            "VALUES (gen_random_uuid(), :tid, :lid, :status, :remarks, :actor, :at)"
+            "(id, tenant_id, job_candidate_link_id, status, remarks, reason, set_by, at) "
+            "VALUES (gen_random_uuid(), :tid, :lid, :status, :remarks, :reason, :actor, :at)"
         ),
         {
             "tid": str(tenant_id), "lid": str(link_id), "status": status,
-            "remarks": remarks, "actor": str(actor_user_id) if actor_user_id else None,
+            "remarks": remarks, "reason": reason,
+            "actor": str(actor_user_id) if actor_user_id else None,
             "at": now,
         },
     )
@@ -527,13 +628,13 @@ async def start_sourced(
     remarks: str | None = None,
     now: datetime | None = None,
 ) -> None:
-    """Enter a link the recruitment team or AI Matching CREATED at `sourced`.
+    """Enter a link the recruitment team CREATED at `sourced`.
 
-    The one way a non-applicant enters a job (audit Part 1 #5). Three callers
-    make such a link: the databank bulk upload, the single recruiter upload and
-    the matching run's databank discovery. Each used to set the mirror by hand
-    or not at all, so a link the matcher minted read `applied` (the column
-    default) and none of the three wrote the `pipeline_status` row the rest of
+    The one way a non-applicant enters a job (audit Part 1 #5). The callers:
+    the databank bulk upload and the single recruiter upload. AI Matching adds
+    nobody (build document section 1, item 13). The callers used to set the
+    mirror by hand or not at all, so such a link read `applied` (the column
+    default) and none of them wrote the `pipeline_status` row the rest of
     this module treats as authoritative. Here, the same two writes
     `apply_transition` makes, for the one stage that is ENTERED rather than
     reached: there is no previous status, so there is no transition to assert.

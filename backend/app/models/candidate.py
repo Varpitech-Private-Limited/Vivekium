@@ -372,6 +372,10 @@ class JobCandidateLink(Base, UUIDPKMixin, CreatedAtMixin):
     # created before 2026-07-30 predate the fields; every new application is
     # refused without them (services/application_validation).
     validation_json: Mapped[dict | None] = mapped_column(JSONB)
+    #: The corrected address the one assessment email goes to (migration
+    #: 0181), when the candidate record is shared with other companies or
+    #: bound to a sign-in and so may not be changed by this company.
+    assessment_email: Mapped[str | None] = mapped_column(String(320))
 
     # `hm_access_granted` (migration 0001, server default false) is still a
     # COLUMN and deliberately no longer an attribute: its only writer, an HR
@@ -381,6 +385,12 @@ class JobCandidateLink(Base, UUIDPKMixin, CreatedAtMixin):
     # migration of its own; the server default keeps every INSERT valid.
     archived_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), index=True
+    )
+    #: The application on the earlier job this candidate was carried from when
+    #: the job was activated as a new job (migration 0175). Its report stays
+    #: readable as "From the earlier job" and is never charged again.
+    carried_from_link_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("job_candidate_links.id", ondelete="SET NULL")
     )
 
 
@@ -446,6 +456,9 @@ class PipelineStatusEntry(Base, UUIDPKMixin):
         Enum(PipelineStatus, native_enum=False, length=30), nullable=False
     )
     remarks: Mapped[str | None] = mapped_column(Text)
+    #: Why a candidate was Not shortlisted (migration 0181), one of
+    #: `hiring_pipeline.NOT_SHORTLISTED_REASONS`. Company-only.
+    reason: Mapped[str | None] = mapped_column(String(40))
     set_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )

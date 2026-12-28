@@ -52,7 +52,6 @@ from app.models import (
 )
 from app.workers.dispatch import PRIORITY_BULK, dispatch, dispatch_after_commit
 from app.workers.registry import Queue, task
-from app.workers.schedule import schedule_once_after_commit
 from app.workers.runtime import (
     TaskContext,
     resolve_tenant_id as _resolve_tenant_id,
@@ -587,8 +586,8 @@ async def _autosend_lifecycle_email(
 ) -> dict:
     """Draft and queue one of the AUTOMATIC lifecycle emails.
 
-    Types 1 and 2 (application confirmation, assessment reminder) fire on an
-    event rather than on a recruiter's click, so there is no human in the loop
+    The application confirmation fires on an event rather than on a
+    recruiter's click, so there is no human in the loop
     to approve the copy  -  the draft goes straight into `email_log` and out.
     `edited_by_human` is therefore False on these rows, which is exactly the
     distinction the audit trail needs to record.
@@ -597,9 +596,7 @@ async def _autosend_lifecycle_email(
     they were rejected, shortlisted, or put on hold is a decision a person
     makes and should read before it is sent (api/emails).
 
-    IDEMPOTENT BY `dedupe_key`, which names the STAGE. It used to be "any row
-    of this type for this application", so the 72 hour reminder always found
-    the 24 hour one and was never sent. The key is checked BEFORE drafting, so
+    IDEMPOTENT BY `dedupe_key`. The key is checked BEFORE drafting, so
     a redelivery does not pay for a model call, and the outbox's insert is
     `ON CONFLICT DO NOTHING` on the unique key, so two concurrent runs still
     produce one row. The row carries the tenant's connected mailbox, chosen by
@@ -628,9 +625,8 @@ async def _autosend_lifecycle_email(
         "job_title": job.title,
         "company_name": tenant.name if tenant else "",
         "link_id": link.id,
-        # Same signed link as the recruiter-drafted path. Built through the
-        # one builder so a reminder and an invitation can never point at
-        # different things (services/assessment_invite).
+        # Same signed link as the recruiter-drafted path, built through the
+        # one builder (services/assessment_invite).
         "assessment_link": assessment_invite.assessment_link_url(
             frontend, link_id=link.id, email=candidate.email
         ),
@@ -681,58 +677,6 @@ def send_application_confirmation(link_id: str):
                 link_id,
                 "application_confirmation",
                 dedupe_key=email_outbox.confirmation_key(link_id),
-            )
-
-    return _run(_task())
-
-
-def reminder_stage_for(hours_elapsed: int) -> int:
-    """The schedule stage a reminder payload with no explicit stage belongs to.
-
-    The largest `REMINDER_SCHEDULE_HOURS` entry at or below the elapsed hours,
-    which is what a payload queued before stages were explicit meant; below the
-    first entry it is the first. Only such in-flight payloads reach this: the
-    reconciliation passes the stage itself.
-    """
-    from app.services.credit_reconciliation import REMINDER_SCHEDULE_HOURS
-
-    due = [hours for hours in REMINDER_SCHEDULE_HOURS if hours <= int(hours_elapsed)]
-    return max(due) if due else REMINDER_SCHEDULE_HOURS[0]
-
-
-@task(
-    name="pickready.send_assessment_reminder",
-    queue=Queue.MAIL,
-    rls="bypass",
-    rls_reason=(
-        "reads the candidate row, which a tenant session cannot see when a databank "
-        "candidate owned by another tenant is linked to this job"
-    ),
-)
-def send_assessment_reminder(
-    link_id: str, hours_elapsed: int = 24, reminder_stage: int | None = None
-):
-    """Email type 2: nudge a candidate whose assessment is still unfinished.
-
-    `reminder_stage` is the schedule entry in hours (24, then 72) and it keys
-    the idempotence, so each stage sends once. It is TRAILING and optional
-    because a payload queued before this release carries only the elapsed
-    hours; `reminder_stage_for` derives its stage.
-    """
-    async def _task():
-        from app.services import email_outbox
-
-        stage = (
-            int(reminder_stage)
-            if reminder_stage is not None
-            else reminder_stage_for(hours_elapsed)
-        )
-        async with _worker_session() as session:
-            return await _autosend_lifecycle_email(
-                session,
-                link_id,
-                "assessment_reminder",
-                dedupe_key=email_outbox.reminder_key(link_id, stage),
             )
 
     return _run(_task())
@@ -821,8 +765,8 @@ def reconcile_queued_emails():
     queue=Queue.BULK,
     rls="bypass",
     rls_reason=(
-        "databank discovery reads the tenant-free profiles and candidates of every "
-        "consenting candidate"
+        "retrieval ranks over the tenant-free profiles and candidates of every "
+        "consenting candidate; only people already on the job are read"
     ),
     max_attempts=2,
     backoff_seconds=5.0,
@@ -1157,7 +1101,8 @@ def run_functional_assessment(ctx: TaskContext, link_id: str):
     from app.models.assessment import AssessmentConversation
     from app.models.candidate import JobCandidateLink
     from app.models.job import Job
-    from app.services import entitlements, locks
+    from app.services import credits as credits_service
+    from app.services import locks
     from app.services.activity import events as ev
     from app.services.activity.stream import ActivityStream
     from app.services.assessment_pipeline import persistence
@@ -1223,9 +1168,14 @@ def run_functional_assessment(ctx: TaskContext, link_id: str):
                                 link_id, owed,
                             )
                             return
-                if await entitlements.restriction_reason(
-                    session, link.tenant_id, entitlements.ACTION_BILLABLE_AI_WORK
-                ) is not None:
+                # The candidate has finished; the report's credits are
+                # reserved atomically before any model work, or the report
+                # waits for credits and a top-up orders it again (final build
+                # document, section 11). The wait is recorded with its date.
+                if not await credits_service.reserve_report(
+                    session, tenant_id=link.tenant_id, link_id=link.id, job=job
+                ):
+                    await session.commit()
                     logger.warning(
                         "functional_assessment.held_pending_credits link_id=%s tenant_id=%s",
                         link_id, link.tenant_id,
@@ -1264,6 +1214,7 @@ def run_functional_assessment(ctx: TaskContext, link_id: str):
                     # A run that will be retried is not the end of the grading.
                     if ctx.is_final_attempt:
                         activity.fail()
+                        await _release_report_credits(session, link.id)
                     raise
                 # Not assessed writes no report and is graded again by the sweep.
                 if result.status == RUN_NOT_ASSESSED:
@@ -1271,6 +1222,24 @@ def run_functional_assessment(ctx: TaskContext, link_id: str):
                 else:
                     activity.complete()
     _run(_task())
+
+
+async def _release_report_credits(session, link_id) -> None:
+    """A report that failed for good uses no credits: free what it reserved.
+    The failed transaction is rolled back first; the release commits on its
+    own. A release that cannot be written is logged and the original error is
+    what the caller re-raises (an abandoned reservation frees itself after
+    `credits.RESERVATION_ABANDONED_AFTER`)."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.services import credits as credits_service
+
+    try:
+        await session.rollback()
+        await credits_service.release_reservation(session, link_id)
+        await session.commit()
+    except SQLAlchemyError:
+        logger.exception("credits.reservation_release_failed link_id=%s", link_id)
 
 
 @task(
@@ -1283,9 +1252,10 @@ def run_functional_assessment(ctx: TaskContext, link_id: str):
 )
 def generate_vhint_analysis(ctx: TaskContext, link_id: str):
     """Write one V-HINT Analysis from the stored report. A draft that never
-    meets the rules raises: nothing is written and the job reads failed. The
-    first run that fails sets one run of the sweep for soon after; the nightly
-    sweep orders every later one (`vhint.gate.owed` bounds them).
+    meets the rules, or a report gate 3 refuses, raises: nothing is written and,
+    after the last attempt, the run reads failed. The report then says "Report
+    failed" and offers Try again (`vhint.gate`, `POST /vhint/links/{id}/retry`);
+    no credit is used for it.
 
     THE GATE COMES BEFORE THE LEASE. The graded report and the proctoring
     report each order this task after their own commit, so the later of the two
@@ -1298,6 +1268,8 @@ def generate_vhint_analysis(ctx: TaskContext, link_id: str):
     the one a settings change dispatched. A held lease therefore always means
     another run is writing exactly this analysis."""
     from app.models.candidate import JobCandidateLink
+    from app.models.job import Job
+    from app.services import credits as credits_service
     from app.services import evaluation_cycles, locks
     from app.services.activity import events as ev
     from app.services.activity.stream import ActivityStream
@@ -1308,19 +1280,7 @@ def generate_vhint_analysis(ctx: TaskContext, link_id: str):
         if tenant_id is None:
             logger.warning("vhint.link_missing link_id=%s", link_id)
             return
-        try:
-            await _write(tenant_id)
-        except Exception:
-            # Set at the first attempt: a run stopped for time has no last one.
-            # If a later attempt writes the Analysis, the sweep finds nothing owed.
-            if ctx.attempt == 1:
-                async with _tenant_worker_session(tenant_id) as session:
-                    if not await gate.failed_before(session, uuid.UUID(str(link_id))):
-                        schedule_once_after_commit(
-                            session, gate.SWEEP, datetime.now(timezone.utc) + gate.RETRY_AFTER
-                        )
-                        await session.commit()
-            raise
+        await _write(tenant_id)
 
     async def _write(tenant_id):
         async with _tenant_worker_session(tenant_id) as session:
@@ -1343,6 +1303,18 @@ def generate_vhint_analysis(ctx: TaskContext, link_id: str):
                     operation_id=f"{key}:{ctx.run_id}",
                     publish=lambda payload: ctx.publish(payload, run_id=key),
                 )
+                # The report's credits are reserved (or renewed, after a failed
+                # run released them) before any model call, under the company's
+                # credit lock; without credits it waits and a grant orders it
+                # again through `release_held_assessments`.
+                job = await session.get(Job, link.job_id)
+                if not await credits_service.reserve_report(
+                    session, tenant_id=link.tenant_id, link_id=link.id, job=job
+                ):
+                    await session.commit()
+                    logger.info("vhint.waiting_for_credits link_id=%s", link_id)
+                    return
+                await session.commit()
                 activity.emit(ev.TASK_STARTED)
                 try:
                     # REL-D12: no transaction is held across the model call.
@@ -1353,6 +1325,7 @@ def generate_vhint_analysis(ctx: TaskContext, link_id: str):
                     # A run that will be retried is not the end of the writing.
                     if ctx.is_final_attempt:
                         activity.fail()
+                        await _release_report_credits(session, link.id)
                     raise
                 activity.complete()
     _run(_task())
@@ -1366,8 +1339,10 @@ def generate_vhint_analysis(ctx: TaskContext, link_id: str):
     backoff_seconds=5.0,
 )
 def suggest_vhint_outcomes(job_id: str):
-    """Fill an UNLOCKED job's five outcomes with suggestions (V-06), condensed
-    from the attached KPI or KRA file when there is one (spec section 6)."""
+    """Fill an UNLOCKED job's five agreed results with recommendations (build
+    document section 3): from the attached file or the pasted KRAs, KPIs, OKRs
+    or appraisal sheet when there is one, stripped of names, ratings and
+    comments first; else from the job. Never a target: the company sets it."""
     from app.models.job import Job
     from app.services import object_storage
     from app.services.projects import reading
@@ -1384,22 +1359,28 @@ def suggest_vhint_outcomes(job_id: str):
             if row is None or row.job_grade is None or row.locked_at is not None:
                 logger.info("vhint.suggest_not_due job_id=%s", job_id)
                 return
-            kpi_text = ""
+            # Each source is cleaned on its own (names, ratings, comments), then joined.
+            pasted = job_settings.clean_sheet_text(
+                str((row.inputs_json or {}).get("pasted_results") or "")
+            )
+            from_file = ""
             if row.kpi_file_key is not None:
                 try:
-                    kpi_text = reading.read_document(
-                        object_storage.get_bytes(row.kpi_file_key), None
-                    )["text"]
+                    # Tables arrive one row per tab-delimited line (`document_text._sheet_text`).
+                    from_file = job_settings.clean_sheet_text(reading.read_document(
+                        object_storage.get_bytes(row.kpi_file_key), None, part="sheet"
+                    )["text"])
                 except reading.DocumentRefused as exc:
                     if exc.temporary:
                         raise  # the task is tried again
                     logger.warning("vhint.kpi_refused job_id=%s", job_id)
-                if not kpi_text:
-                    # Recorded: the outcomes then carry "ai", not "kpi".
+                if not from_file:
+                    # Recorded: the results then carry "ai", not "kpi".
                     logger.warning("vhint.kpi_unreadable job_id=%s", job_id)
+            kpi_text = "\n".join(filter(None, (pasted, from_file)))
             # REL-D12: no transaction is held across the model call.
             async with commit_before_model_calls(session):
-                texts = await generation.suggest_outcomes(
+                suggested = await generation.suggest_outcomes(
                     session, job=job, job_grade=row.job_grade, kpi_text=kpi_text
                 )
             # Locked while the model was writing: the confirmed five stand.
@@ -1410,9 +1391,51 @@ def suggest_vhint_outcomes(job_id: str):
             await job_settings.save(
                 session, job=job, user_id=None,
                 change=job_settings.SettingsInput(
-                    outcomes=[{"text": text, "source": source} for text in texts]
+                    outcomes=[result | {"source": source} for result in suggested.results]
                 ),
             )
+            # Read once: the pasted text is not kept after the suggestion.
+            row.inputs_json = {
+                k: v for k, v in (row.inputs_json or {}).items() if k != "pasted_results"
+            } | {"suggested_capabilities": suggested.capabilities}
+            await session.commit()
+    _run(_task())
+
+
+@task(
+    name="pickready.suggest_job_level",
+    queue=Queue.WAITING_PERSON,
+    rls="tenant",
+    max_attempts=2,
+    backoff_seconds=5.0,
+)
+def suggest_job_level(job_id: str):
+    """Suggest a job's level from its duties and reporting line when the fixed
+    rules could not (build document section 2). Only a suggestion: the level
+    the client chose stays."""
+    from app.models.job import Job
+    from app.services.vhint import job_settings
+
+    async def _task():
+        tenant_id = await _resolve_tenant_id("job", job_id)
+        if tenant_id is None:
+            logger.warning("vhint.job_missing job_id=%s", job_id)
+            return
+        async with _tenant_worker_session(tenant_id) as session:
+            job = await session.get(Job, uuid.UUID(str(job_id)))
+            row = await job_settings.get(session, job.id)
+            if row is None or row.suggested_level is not None or row.locked_at is not None:
+                logger.info("vhint.level_suggestion_not_due job_id=%s", job_id)
+                return
+            duties, reporting_to = job_settings.job_duties(job)
+            # REL-D12: no transaction is held across the model call.
+            async with commit_before_model_calls(session):
+                level = await job_settings.ask_model_for_level(
+                    session, title=job.title, duties=duties, reporting_to=reporting_to
+                )
+            await session.refresh(row, with_for_update=True)
+            if row.suggested_level is None:
+                row.suggested_level = level
             await session.commit()
     _run(_task())
 
@@ -1652,8 +1675,8 @@ def release_held_assessments(tenant_id: str | None = None):
 
     AND IT REPAIRS A MISSING V-HINT ANALYSIS (D9): an application whose graded
     report exists, whose gate is open and which has no analysis for the current
-    settings had its last dispatch lost or its draft refused. `vhint.gate.owed`
-    bounds the search to recent reports.
+    settings had its last dispatch lost. `vhint.gate.owed` bounds the search to
+    recent reports and leaves out one whose report failed: Try again orders it.
 
     A PAPER WITH A CODE REVIEW STILL OWED is left out until the review ends or
     `miti.paper.REVIEW_MAX_WAIT` passes: its report is written once, and the
@@ -2994,28 +3017,18 @@ def reconcile_project_intake():
     rls_reason="a sweep: one run reads every tenant's rows",
 )
 def reconcile_assessment_credits():
-    """Daily sweep: charge abandoned assessments and queue due reminders.
+    """Daily sweep: settle abandoned assessments and repair lost invitations.
 
     A completed assessment charges itself the moment it completes. An abandoned
-    one has no such moment, so it is settled here once the reminder sequence has
-    been exhausted (services/credit_reconciliation). Every write is idempotent,
-    so a retry of this task never double-charges.
+    one has no such moment, so it is settled here (services/credit_reconciliation).
+    Every write is idempotent, so a retry of this task never double-charges. No
+    reminder is sent: one assessment email per candidate per job.
     """
     async def _task():
         from app.services import credit_reconciliation
 
         async with _worker_session() as session:
-
-            def _queue(link_id: str, hours_elapsed: int, stage_hours: int) -> None:
-                # AFTER the commit that increments `reminders_sent`: a run that
-                # rolls back queues nothing, and the next run re-derives it.
-                dispatch_after_commit(
-                    session,
-                    "pickready.send_assessment_reminder",
-                    args=[link_id, hours_elapsed, stage_hours],
-                )
-
-            result = await credit_reconciliation.reconcile(session, queue_reminder=_queue)
+            result = await credit_reconciliation.reconcile(session)
             await session.commit()
             return result.as_dict()
 
@@ -3031,9 +3044,8 @@ def send_credit_warning_email(tenant_id: str, level: int):
     """The Part 5 §4 balance warnings: LOW at 20 credits, CRITICAL at 10.
 
     Enqueued by `credits._sync_warning_flags` exactly once per tier per
-    purchase cycle. The estimate is computed HERE, at send time, so the figure
-    in the email matches the balance the deduction left behind rather than a
-    stale snapshot from whenever the task queued.
+    purchase cycle. The balance is read HERE, at send time, so the figure in
+    the email matches the balance the charge left behind.
     """
     async def _task():
         async with _tenant_worker_session(uuid.UUID(str(tenant_id))) as session:
@@ -3058,9 +3070,6 @@ def send_credit_warning_email(tenant_id: str, level: int):
 
             tid = uuid.UUID(tenant_id)
             balance = await credits_service.balance_subunits(session, tid)
-            average = await credits_service.average_credits_per_assessment(session, tid)
-            estimate = credits_service.estimated_assessments_remaining(balance, average)
-            stem_note = ""
             dispatch_after_commit(
                 session,
                 "pickready.send_email",
@@ -3073,14 +3082,66 @@ def send_credit_warning_email(tenant_id: str, level: int):
                         "balance_credits": str(
                             credits_service.credits_from_subunits(balance)
                         ),
-                        "estimated_assessments": str(estimate),
-                        "stem_note": stem_note,
                         "billing_url": f"{get_settings().frontend_url}/org/billing",
                     },
                 ],
             )
             await session.commit()
             return {"sent": True, "level": level}
+
+    return _run(_task())
+
+
+@task(
+    name="pickready.send_trial_reminders",
+    queue=Queue.MAIL,
+    rls="bypass",
+    rls_reason="finds every company whose Trial ends within seven days",
+)
+def send_trial_reminders():
+    """The Trial reminders, 7 days and 1 day before it ends (final build
+    document, section 11). Scheduled at both moments when a Trial settles;
+    each reminder is sent once (`credit_packs.due_trial_reminders` stamps it
+    before the email is queued, in the same transaction)."""
+    from app.services import credit_packs
+
+    async def _task():
+        async with _worker_session() as session:
+            sent = 0
+            for due in await credit_packs.due_trial_reminders(session):
+                recipient = (
+                    await session.execute(
+                        text(
+                            "SELECT u.email, t.name FROM users u JOIN tenants t ON t.id = u.tenant_id "
+                            "WHERE u.tenant_id = :tid AND u.role = 'client' "
+                            "AND u.status <> 'disabled' AND u.email IS NOT NULL "
+                            "ORDER BY u.created_at LIMIT 1"
+                        ),
+                        {"tid": str(due.tenant_id)},
+                    )
+                ).mappings().first()
+                if recipient is None:
+                    logger.warning(
+                        "billing.trial_reminder_no_recipient tenant=%s", due.tenant_id
+                    )
+                    continue
+                dispatch_after_commit(
+                    session,
+                    "pickready.send_email",
+                    args=[
+                        str(due.tenant_id),
+                        recipient["email"],
+                        "trial_ending",
+                        {
+                            "company_name": recipient["name"],
+                            "end_date": due.ends_at.strftime("%d %B %Y"),
+                            "billing_url": f"{get_settings().frontend_url}/org/billing",
+                        },
+                    ],
+                )
+                sent += 1
+            await session.commit()
+            return {"sent": sent}
 
     return _run(_task())
 
@@ -3224,10 +3285,10 @@ def send_credit_invoice_email(purchase_id: str):
                         # NULL and keeps saying what it said when it was
                         # issued.
                         "validity_sentence": (
-                            "These reports never expire."
+                            "These credits never expire."
                             if credit_packs.validity_phrase(purchase) is None
                             else (
-                                "These reports are valid for "
+                                "These credits are valid for "
                                 f"{credit_packs.validity_phrase(purchase)} "
                                 "from the date of this invoice."
                             )

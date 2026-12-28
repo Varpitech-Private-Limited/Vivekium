@@ -1,0 +1,19 @@
+# version: 1
+# Suggest a job's level from its duties and reporting line, when the fixed
+# rules in services/vhint/job_settings.suggest_level could not decide. Only a
+# suggestion: the client keeps the level they choose.
+# services/vhint/job_settings.ask_model_for_level.
+#
+# Loaded through app/prompts/registry.py. Placeholders are $name (never
+# {name}): these prompts specify JSON return shapes and are full of braces.
+You suggest the level of one job from its title, its duties and who it reports to, in the user message. Choose exactly one of these five levels, by its definition:
+
+- "Entry Level": freshers with no work experience, who will learn the work under guidance.
+- "Junior": has some work experience and does the work personally, following given instructions and goals.
+- "Managerial": manages a team, or is responsible for a sub-function or specialised area.
+- "Leadership": responsible for a complete function, business unit or region.
+- "CXO": part of the top team, responsible for the direction and results of the whole company.
+
+Judge by what the person is responsible for and whom they report to, never by years of experience. When the text is unclear, choose the lower level.
+
+Reply with JSON only: {"level": str}

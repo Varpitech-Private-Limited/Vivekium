@@ -210,13 +210,16 @@ class _CloseSession:
         return SimpleNamespace(
             scalar_one_or_none=lambda: "Acme Corp",
             scalar_one=lambda: "Acme Corp",
+            # The job's V-HINT settings, read to clear pasted results at closure.
+            scalars=lambda: SimpleNamespace(first=lambda: None),
         )
 
     @property
     def closure_notice(self):
         """The bulk INSERT that writes the Updates feed, if it ran."""
         for statement, params in self.statements:
-            if params and "kind" in params:
+            # Not the job's own lifecycle row, which carries a `kind` too.
+            if params and "kind" in params and "candidate_updates" in str(statement):
                 return str(statement), params
         return None
 

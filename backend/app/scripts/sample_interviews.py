@@ -2,13 +2,12 @@
 
     python -m app.scripts.sample_interviews --out DIR [--role "Finance Manager"]
 
-An operator's quality check (docs/spec/HARNESS.md): the same plan, writer and
-style check a candidate's interview goes through
-(`assessment_conversation.slots`, `writer`), for ten roles over the five
-levels. Every position is written, prepared and live alike (a live one here
-has no earlier answers), plus the two reserves. It needs the model keys, costs
-real calls, and reads and writes no database: the jobs, resumes and projects
-below are invented.
+An operator's quality check (docs/spec/HARNESS.md): the same coverage ledger,
+resume study, question set writer and checks a candidate's conversation goes
+through (`assessment_conversation.coverage`, `agent`, `writer`), for ten roles
+over the five levels. The whole prepared set is written, with each question's
+rubric. It needs the model keys, costs real calls, and reads and writes no
+database: the jobs, resumes and projects below are invented.
 
 It writes one JSON file a role, WITH the hidden rubrics, for a person to read.
 The printed checks say an interview is sound by the rules; only a person can
@@ -25,7 +24,7 @@ import uuid
 from dataclasses import dataclass
 
 from app.services.assessment_contract import AssessmentContract, ContractSkill
-from app.services.assessment_conversation import generation, slots, style, writer
+from app.services.assessment_conversation import agent, coverage, generation, slots, style, writer
 from app.services.assessment_conversation.inputs import InterviewInputs, PersonalContext, personal_context
 
 
@@ -137,42 +136,39 @@ def _inputs(role: Role) -> tuple[InterviewInputs, PersonalContext]:
 
 
 async def write_interview(role: Role) -> dict:
-    """One role's plan, every question with its rubric, and the checks."""
+    """One role's ledger, its question set with each rubric, and the checks."""
     inputs, personal = _inputs(role)
-    claimed = personal.claimed(inputs.contract.skills)
-    plan = slots.plan_for(inputs, role.level, claimed=claimed)
-    wanted = [*plan, *slots.reserves_for(inputs, role.level, claimed=claimed)]
+    ledger = coverage.new_ledger(inputs.contract.skills, inputs.outcomes, writes_code=inputs.writes_code)
     started = time.monotonic()
-    written: dict[int, dict] = {}
-    why_missing: dict[str, str] = {}
-    for slot in wanted:
-        asked = [(q["question"], q["competency_id"], q["slot"]) for q in written.values()]
-        result = await writer.write(
-            None, slot, inputs, personal, avoid=[text for text, _, _ in asked],
-            related=writer.nearby(slot, asked, []), attempts=generation.PREPARE_ATTEMPTS,
-        )
-        key = f"{'reserve' if slot.position in slots.RESERVE_ORDINALS else 'position'}-{slot.position}"
-        if result.degraded:
-            why_missing[key] = "; ".join(result.reasons) or "no question came back"
+    ledger["resume_study"], _ = await agent.study(None, inputs, personal, ledger)
+    result = await writer.write_set(None, inputs, personal, ledger, avoid=[])
+    why_missing = {f"set:{n}": reason for n, reason in enumerate(result.missing)}
+    written: list[dict] = []
+    for n, question in enumerate(result.questions):
+        slot = writer.rubric_slot(inputs, question, generation.POOL_BASE + n)
+        graded = await writer.rubric_for(None, inputs, slot, attempts=generation.PREPARE_ATTEMPTS, deadline=120.0)
+        if graded.degraded or graded.value is None:
+            why_missing[f"rubric:{n}"] = "; ".join(graded.reasons) or "no rubric came back"
         else:
-            written[slot.position] = {**slot.as_json(), **result.value}
-    asked = [written[s.position]["question"] for s in plan if s.position in written]
-    must = {str(s.id) for s in inputs.contract.skills if s.bucket == "must_have"}
-    behavioural = {str(s.id) for s in inputs.contract.skills if s.bucket == "behavioural"}
-    covered = {s.competency_id for s in plan}
+            written.append({**question.as_json(), **graded.value})
+    asked = [q.question for q in result.questions]
+    covers = [list(q.covers) for q in result.questions]
+    kinds = {q.kind for q in result.questions}
     checks = {
-        "exact_count": len(plan) == slots.total_for(role.level),
-        "every_position_written": not why_missing,
-        "every_must_have_asked": must <= covered,
-        "behavioural_covered": behavioural <= covered,
+        "every_sub_parameter_covered": not coverage.uncovered(ledger, covers, coverage.JOIN_STAY_QUESTIONS),
+        "every_question_written": not why_missing,
+        "questions_short_enough": all(len(q.split()) <= style.MAX_WORDS for q in asked),
+        "never_ask_clean": not any(style.never_asked(q) for q in asked),
         "style_clean": all(not style.defects(q, asked[:n]) for n, q in enumerate(asked)),
-        "rubric_complete": all(not writer.defects(q, []) for q in written.values()),
+        "business_situation": role.level not in slots.BUSINESS_LEVELS or slots.BUSINESS in kinds,
+        "code_reading_when_code": inputs.writes_code == (slots.CODE_READING in kinds),
+        "rubric_complete": all(not writer.rubric_defects(q["rubric"]) for q in written),
     }
     return {
         "role": role.title, "level": role.level, "checks": checks,
         "seconds": round(time.monotonic() - started),
         "missing": sorted(why_missing), "why_missing": why_missing,
-        "questions": [written[s.position] for s in wanted if s.position in written],
+        "resume_study": ledger["resume_study"], "questions": written,
     }
 
 

@@ -100,9 +100,6 @@ SKILLS = "job_skills.contract"
 #: start past the redispatch window or a retry must not pay for the same set
 #: twice. The subject is the `job_candidate_links.id`.
 QUESTIONS = "assessment_questions.generate"
-#: One review of a paper's coding answers per APPLICATION at a time (a lease):
-#: a redelivery must not pay for the same review twice.
-PAPER_CODING = "assessment_paper.coding_review"
 #: One claim on the question bank per CANDIDATE at a time: two of their
 #: applications prepared together must not take the same question. WAITS, held
 #: until the claim commits. The subject is the `candidates.id`.
@@ -129,6 +126,11 @@ CREDIT_GATE = "credits.gate"
 #: second of two racing checkouts reads the first one's settled row and is
 #: refused. The subject is the tenant id.
 ONE_TIME_PLAN = "billing.one_time_plan"
+#: One Trial decision per COMPANY IDENTITY at a time, across accounts. WAITS.
+#: The subjects are the normalised verified identifiers (`domain:...`,
+#: `gstin:...`), taken in sorted order after `ONE_TIME_PLAN`, so two accounts
+#: of one company checking out or settling at once are answered in turn.
+TRIAL_IDENTITY = "billing.trial_identity"
 #: One Cal.com booking event at a time: a move names two uids, so two events
 #: for one booking may share no row. WAITS. The subject is constant.
 DEMO_BOOKINGS = "demo_bookings.events"

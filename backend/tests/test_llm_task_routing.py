@@ -214,10 +214,10 @@ SPEC_B3_ASSIGNMENT = {
     # Miti -- triangulation agent -> the reasoning tier
     "triangulation": llm_providers.MODEL_TERRA,
     # Siddhi -- dossier / V-HINT generation -> the reasoning tier
-    "report_synthesis": llm_providers.MODEL_TERRA,
+    "report_synthesis": llm_providers.MODEL_SOL,
     # Siddhi's remarks and gap probes are writing too: the reasoning tier, on
     # their own task types so their ceilings fit a short text.
-    "remark_writing": llm_providers.MODEL_TERRA,
+    "remark_writing": llm_providers.MODEL_SOL,
     "gap_probe_writing": llm_providers.MODEL_TERRA,
     # ── Assessment question formats (assessment-spec-doc.md) ────────────────
     # Writing a structured question's payload and anchoring an evidence
@@ -225,12 +225,11 @@ SPEC_B3_ASSIGNMENT = {
     # evaluating an evidence or coding answer against its rubric is JUDGING.
     # Both are the reasoning tier by section B.2's own split.
     "answer_evaluation": llm_providers.MODEL_TERRA,
-    # The assessment paper (W-89): written, then answered blind by a second
-    # call. Both reason, so both sit on the reasoning tier.
-    "interview_question_writing": llm_providers.MODEL_TERRA,
-    # The paper's coding review (W-89) judges against reviewer notes, so it
-    # sits on the reasoning tier with `answer_evaluation`.
-    "coding_quality_review": llm_providers.MODEL_TERRA,
+    # The questions for one candidate, and the report: the stronger model; each
+    # answer of the conversation: the smaller one (Final Build Document, cost
+    # paragraph, 2026-12-28).
+    "interview_question_writing": llm_providers.MODEL_SOL,
+    "interview_coverage": llm_providers.MODEL_TERRA,
     # Web research, both halves. BOTH WERE ON THE EXTRACTION TIER under the
     # `extraction` hint until 2026-09-08, which is the one place a task DID
     # silently sit on the wrong tier, and it cost the product a BD page that
@@ -260,6 +259,8 @@ DELETED_TASK_TYPES = (
     "question_generation",
     "format_composition",
     "coding_question_generation",
+    # Nobody writes code in an assessment (Final Build Document section 5).
+    "coding_quality_review",
     # Its one caller, the objective scorer, was deleted with AI-08 (2026-12-26).
     "fill_blank_equivalence",
 )
@@ -666,14 +667,14 @@ EXPECTED_TIER = {
     "leadership_draft": "terra",
     "yukti_matching": "terra",
     "conversation_turn": "terra",
-    "interview_question_writing": "terra",
+    "interview_coverage": "terra",
+    "interview_question_writing": "sol",
     "answer_evaluation": "terra",
     "dimension_evaluation": "terra",
     "triangulation": "terra",
     "project_evidence": "terra",
-    "coding_quality_review": "terra",
-    "report_synthesis": "terra",
-    "remark_writing": "terra",
+    "report_synthesis": "sol",
+    "remark_writing": "sol",
     "gap_probe_writing": "terra",
     "company_profile_research": "terra",
     "bd_reach_evaluate": "terra",

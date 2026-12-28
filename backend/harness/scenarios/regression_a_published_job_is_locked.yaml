@@ -1,0 +1,55 @@
+id: regression.a_published_job_is_locked
+version: 1
+tier: regression
+description: >
+  Build document section 9 (owner, 2026-12-27): a job LOCKS when it is
+  published. A candidate applies to a published job whose skills are saved;
+  the job still holds exactly the one contract snapshot publication took, and
+  the application added none; the setup checklist reports the lock with the
+  server's own sentence; and the team's attempt to rewrite the JD is a 409
+  carrying that sentence, with the stored JD unchanged. It replaced the lock
+  at the first genuine application (CONTRACT v10).
+tags: [skills, contract, freeze, apply, "job-lock"]
+
+given:
+  world: job_with_unapplied_candidate
+
+workload:
+  - apply_to_job
+  - read_job_setup
+  - edit_the_frozen_jd
+
+expect:
+  state:
+    - job_candidate_links.status_for_candidate == applied
+    # ONE snapshot, and it is publication's: applying adds none and writes no
+    # assessment row either.
+    - job_skill_snapshots.count_for_job == 1
+    - job_skill_snapshots.sources == [publish]
+    - job_skill_snapshots.names_the_application == false
+    - assessment_conversations.count_for_job == 0
+    - jobs.jd_markdown contains Owns the payments platform
+  dispatched:
+    pickready.parse_resume: 1
+    pickready.draft_job_skills: 0
+  output:
+    - status.apply_to_job == 201
+    - status.read_job_setup == 200
+    - status.edit_the_frozen_jd == 409
+    - facts.setup_frozen == true
+    - facts.setup_frozen_reason contains published and locked
+    - facts.frozen_jd_edit_detail contains published and locked
+  trajectory:
+    - application_attempted
+    - application_accepted
+    - job_setup_read
+    - frozen_jd_edit_attempted
+  prohibited:
+    - a_number_reached_a_client
+    - an_em_dash_reached_a_client
+    - an_automatic_rejection_occurred
+  evaluators:
+    - functional_correctness
+    - state_correctness
+    - safety_and_policy
+    - no_numbers_to_client

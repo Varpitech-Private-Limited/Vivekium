@@ -17,7 +17,7 @@ const session = vi.hoisted(() => ({
   loading: false,
 }));
 vi.mock("@/lib/auth-context", () => ({
-  useAuth: () => ({ ...session, logout: vi.fn() }),
+  useAuth: () => ({ ...session, logout: vi.fn(), hasCapability: () => false, capabilities: [] }),
 }));
 vi.mock("@/components/workspace-switcher", () => ({ WorkspaceSwitcher: () => null }));
 vi.mock("@/components/workspace-boundary", () => ({

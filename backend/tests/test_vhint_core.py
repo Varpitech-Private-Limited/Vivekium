@@ -5,6 +5,7 @@ Phase 4 plan steps 1 to 3 (docs/history/rebuild/phase-4-v-hint.md).
 from __future__ import annotations
 
 import asyncio
+import io
 import importlib.util
 import json
 import pathlib
@@ -12,13 +13,15 @@ import uuid
 from datetime import datetime, timezone
 
 import pytest
+from pypdf import PdfReader
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from app.core.db import superadmin_scope
 from app.models.enums import Role
+from app.schemas.vhint_report import VHintReport
 from app.services import erasure, llm_router, rating
-from app.services.vhint import facts, generation, join_stay, spec, text_rules
+from app.services.vhint import facts, generation, join_stay, pdf, spec, text_rules
 from app.workers import dispatch, tasks
 from app.workers.runtime import TaskContext
 from harness.doubles.vhint_model import OUTCOMES, Model
@@ -46,21 +49,21 @@ ROLE_OFFER = {
 } | {"pay_path": {"level": "Partly", "example": "Reviewed once a year"}}
 PAY = {"pay_min_inr": 1_000_000, "pay_max_inr": 1_400_000}
 
-#: The owner's sample shape (spec section 18.6): two jobs of about two years
-#: left by choice, growth and manager style offered, pay path partly.
+#: Words a candidate typed into private answers: no employer account may ever
+#: read them (build document section 6, step 5).
+PRIVATE = "Kavitha in payroll said the night shifts are brutal"
 ANSWERS = {
-    "notice": {"notice_days": 90, "negotiable": "Yes"},
-    "other_offers": {"status": "None", "decision_date": None},
-    "counter_offer": {"stance": "Would consider"},
-    "interest_in_role": {"text": "The team lead path."},
-    "keep_words": {"text": "A manager who teaches and a clear path."},
-    "top_drivers": {"drivers": ["growth", "manager_style", "pay_path"]},
-    "past_jobs": {"jobs": [
-        {"employer": "Acme Labs", "from": "2019-01", "to": "2021-01",
-         "reason": "Wanted to grow.", "ended_by": "My choice"},
-        {"employer": "Beta Works", "from": "2021-02", "to": "2023-02",
-         "reason": "No growth path left.", "ended_by": "My choice"},
-    ]},
+    "urgency": {"choices": ["I am waiting for the right role"], "explanation": "Stable job now."},
+    "top_three": {"choices": ["Career growth", "Role", "Pay"], "explanation": PRIVATE},
+    "leave_reason": {"choices": ["Growth"], "explanation": PRIVATE},
+    "counter_fix": {"choices": ["I might stay"], "explanation": PRIVATE},
+    "other_offers": {"choices": ["No"], "explanation": None},
+    "two_offers": {"choices": ["Role"], "explanation": PRIVATE},
+    "heard": {"choices": ["Work hours and load"], "explanation": PRIVATE},
+    "growth": {"choices": ["Leading a team"], "explanation": None},
+    "manager": {"choices": ["Close guidance"], "explanation": None},
+    "must_be_true": {"choices": ["A clear path to grow", "A supportive manager"],
+                     "explanation": "A manager who teaches."},
 }
 
 
@@ -76,7 +79,13 @@ def test_the_migration_carries_the_same_words_as_the_code() -> None:
     assert module.WORK_MODES == spec.WORK_MODES
     assert module.PHRASES == rating.GRADES
     assert module.RECOMMENDATIONS == rating.NEXT_ROUND_LABELS
-    assert module.DECISIONS == spec.DECISIONS
+    latest = pathlib.Path(__file__).parents[1] / "alembic/versions/0179_vhint_v14.py"
+    later = importlib.util.module_from_spec(
+        found := importlib.util.spec_from_file_location("m0179", latest)
+    )
+    found.loader.exec_module(later)
+    assert set(spec.DECISIONS) <= {*module.DECISIONS, *later.NEW_DECISIONS}
+    assert spec.NO_RECOMMENDATION == later.NOT_GIVEN
 
 
 @pytest.mark.parametrize("limit", [spec.PROBE_MAX_WORDS, spec.OUTCOME_MAX_WORDS])
@@ -111,6 +120,9 @@ async def world():
     w = await fx.seed(
         extra_users=[("recruiter", "recruiter"), ("hiring_manager", "hiring_manager")]
     )
+    # The writer reserves the report's credits before its model call; a
+    # demonstration tenant is never refused, so the analysis is written.
+    await http.demo(w)
     yield w
     await http.drop(w)
 
@@ -178,6 +190,22 @@ async def test_lock_then_generate(world, monkeypatch) -> None:
         suggested = (await api.http.get(_settings_url(w))).json()["outcomes"]
         assert [o["source"] for o in suggested] == ["ai"] * spec.OUTCOME_COUNT
 
+        # Section 3: the agents leave every target to the company, so the five
+        # cannot be confirmed, and the lock waits for the confirmation.
+        assert all("target" not in o for o in suggested)
+        unconfirmed = await api.http.put(_settings_url(w), json={"results_confirmed": True})
+        assert unconfirmed.status_code == 422 and "target" in unconfirmed.json()["detail"]
+        refused = await api.http.post(_settings_url(w, "/lock"))
+        assert refused.json()["detail"] == "Confirm the 5 agreed results before locking."
+        confirmed = await api.http.put(
+            _settings_url(w), json={"outcomes": OUTCOMES, "results_confirmed": True}
+        )
+        assert confirmed.json()["results_confirmed"] is True, confirmed.text
+        refused = await api.http.post(_settings_url(w, "/lock"))
+        assert refused.json()["detail"] == "Agree the meaning of the grades before locking."
+        agreed = await api.http.put(_settings_url(w), json={"grades_agreed": True})
+        assert agreed.json()["grades_agreed"] is True, agreed.text
+
         # Join and Stay (V-55): the lock waits for the pay range and the inputs.
         refused = await api.http.post(_settings_url(w, "/lock"))
         assert refused.status_code == 409
@@ -238,12 +266,28 @@ async def test_lock_then_generate(world, monkeypatch) -> None:
                 {"l": link},
             ),
         )
-        # The pay ask is open and the notice needs its buy-out; two of three
-        # drivers are met in full.
-        assert (content["joining"]["likelihood"], content["stay"]["likelihood"]) == (
-            "Medium", "Medium"
-        )
-        assert len(content["parameters"][3]["groups"][-1]["lines"]) == spec.OUTCOME_COUNT
+        # Seven checks a part, each a grade word and one line of reason; the
+        # questions and answers end with Join and Stay; no private words anywhere.
+        block = content["join_stay"]
+        for part in ("join", "stay"):
+            assert len(block[part]["checks"]) == 7
+            assert block[part]["grade"] in (*join_stay.GRADES, join_stay.NOT_ENOUGH)
+        assert block["stay"]["label"] == "Likely to stay for 3 years"
+        items = content["questions_answers"]["items"]
+        js = [i for i in items if i["ref"].startswith("J")]
+        assert js and js[0]["ref"] == "J1" and items[-len(js):] == js
+        heard = next(i for i in js if i["question"].startswith("What have you heard"))
+        assert heard["answer"] is None
+        # The bare topic: the page and the PDF print the sentence around it once.
+        assert heard["private_topic"] == "work hours and load"
+        assert PRIVATE not in json.dumps(content) and "Kavitha" not in json.dumps(content)
+        # Step 5: no employer account reads the words, on any route that shows answers.
+        for path in (f"/api/v2/vhint/links/{link}", f"/api/v2/assessments/transcripts/links/{link}"):
+            read = await api.http.get(path)
+            assert read.status_code == 200, (path, read.text[:300])
+            assert "Kavitha" not in read.text and "brutal" not in read.text, path
+            assert "work hours and load" in read.text, path
+        assert len(content["parts"][3]["items"]) == spec.OUTCOME_COUNT
 
         # With a reason the locked grade changes, as a new version.
         changed = await api.http.put(
@@ -275,11 +319,14 @@ def _recorded() -> list[tuple]:
     return [(entry.name, entry.args) for entry in dispatch.recorded()]
 
 
-async def test_suggested_outcomes_are_five_plain_lines(monkeypatch) -> None:
+async def test_suggested_outcomes_are_five_checkable_results_without_targets(monkeypatch) -> None:
     monkeypatch.setattr(llm_router, "invoke_llm", Model())
     job = type("J", (), {"title": "Data Engineer", "jd_markdown": "Run pipelines."})()
-    texts = await generation.suggest_outcomes(None, job=job, job_grade="Junior")
-    assert texts == [o["text"] for o in OUTCOMES]
+    suggested = await generation.suggest_outcomes(None, job=job, job_grade="Junior")
+    assert [r["text"] for r in suggested.results] == [o["text"] for o in OUTCOMES]
+    # The company sets every target: the agents never write one.
+    assert all("target" not in r for r in suggested.results)
+    assert suggested.capabilities == ["Teamwork"]
 
 
 # ── Join and Stay: the candidate's step (spec section 18.4) ──────────────────
@@ -324,24 +371,30 @@ async def test_the_candidate_answers_join_and_stay_without_seeing_the_employer_i
             assert body["due"] and not body["finished"] and body["answers"] == {}
             assert body["intro"] == join_stay.INTRO
             assert [q["key"] for q in body["questions"]] == list(join_stay.QUESTION_KEYS)
-            assert {q["section"] for q in body["questions"]} == {"About joining", "About staying"}
-            counter = next(q for q in body["questions"] if q["key"] == "counter_offer")
-            assert counter["options"] == ["Would stay", "Would consider", "Would leave"]
-            # Never the horizon, the needed-by date or the role offer (V-55).
+            assert {q["part"] for q in body["questions"]} == {"join", "stay"}
+            counter = next(q for q in body["questions"] if q["key"] == "counter_fix")
+            assert counter["options"] == ["Yes, I would stay", "I might stay", "No, I would still leave"]
+            heard = next(q for q in body["questions"] if q["key"] == "heard")
+            assert heard["private"] and heard["notice"] == join_stay.PRIVATE_NOTICE
+            # Only the expected years cross; never the date, the offer or money.
+            assert any("stay for 3 years" in q["text"] for q in body["questions"])
             for secret in ("2031-07-19", "stay_horizon", "needed_by", "role_offer",
                            "Reviewed once a year", "150000"):
                 assert secret not in got.text, secret
 
-            saved = client.put(url, json={"key": "notice", "answer": {"notice_days": 60, "negotiable": "Yes"}})
+            saved = client.put(url, json={"key": "urgency", "answer": {"choices": ["I am only exploring"]}})
             assert saved.status_code == 200, saved.text
-            assert client.put(url, json={"key": "notice", "answer": {"notice_days": 900}}).status_code == 422
+            assert client.put(url, json={"key": "urgency", "answer": {"choices": ["Soon"]}}).status_code == 422
             assert client.put(url, json={"key": "salary", "answer": None}).status_code == 422
             skipped = client.put(url, json={"key": "other_offers", "answer": None})
             assert skipped.json()["answers"]["other_offers"] == {"skipped": True}
-            scrubbed = client.put(
-                url, json={"key": "keep_words", "answer": {"text": "I got married last year. Growth keeps me."}}
-            )
-            assert scrubbed.json()["answers"]["keep_words"] == {"text": "Growth keeps me."}
+            scrubbed = client.put(url, json={"key": "heard", "answer": {
+                "choices": ["Leadership"],
+                "explanation": "I got married last year. Mr. Verma said the boss shouts.",
+            }})
+            assert scrubbed.json()["answers"]["heard"] == {
+                "choices": ["Leadership"], "explanation": "[name removed] said the boss shouts.",
+            }
             assert "2031-07-19" not in scrubbed.text
 
             # Once the assessment has begun the step is no longer due.
@@ -351,7 +404,7 @@ async def test_the_candidate_answers_join_and_stay_without_seeing_the_employer_i
             assert done.status_code == 200 and done.json()["finished"] is True
 
             await cw.set_conversation(factory, world, completed_at=datetime.now(timezone.utc))
-            late = client.put(url, json={"key": "counter_offer", "answer": {"stance": "Would leave"}})
+            late = client.put(url, json={"key": "counter_fix", "answer": {"choices": ["I might stay"]}})
             assert late.status_code == 409, late.text
         rows = await cw.committed(
             factory,
@@ -359,6 +412,6 @@ async def test_the_candidate_answers_join_and_stay_without_seeing_the_employer_i
             l=str(world.link),
         )
         assert rows[0].finished_at is not None
-        assert set(rows[0].answers_json) == {"notice", "other_offers", "keep_words"}
+        assert set(rows[0].answers_json) == {"urgency", "other_offers", "heard"}
     finally:
         await cw.cleanup(factory, world)

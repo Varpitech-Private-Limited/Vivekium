@@ -1,4 +1,8 @@
-"""Inviting a batch: one credit question, nothing drafted in the click (PLAN-p3 WP1).
+"""Inviting a batch: no credit used, one email ever, nothing drafted in the click.
+
+Build document 2026-12-27, section 10: sending uses no credits, and each
+candidate receives ONE assessment email per job (the earlier one-credit-question
+gate of PLAN-p3 WP1 is replaced: a credit is used only when a report is ready).
 
 THE DEFECTS
 -----------
@@ -20,8 +24,6 @@ answered 202 and rolled back, or a dispatch sent before the commit, cannot
 pass.
 
 Mutation checks (each broke the code, saw the failure, restored):
-  * `count=len(eligible)` replaced by the default of one -> the refusal test
-    fails (the batch is invited into a deficit);
   * `dispatch_after_commit` for the invitation replaced by `dispatch` -> the
     rollback test fails (a dispatch escapes a rolled-back batch);
   * `FOR UPDATE OF l` removed -> the concurrent invitation test fails (the
@@ -41,6 +43,7 @@ from app.core.db import tenant_scope
 from app.core.security import AUDIENCE_ORG
 from app.main import app
 from app.models.enums import Role
+from app.services import candidate_identity
 from app.services import assessment_invitations, evaluation_cycles, lifecycle_email, skills
 from app.workers import dispatch as dispatch_mod
 from tests import comms_world, evaluation_fixtures, invite_world
@@ -133,41 +136,77 @@ def _invite(http: TestClient, world, link_ids) -> object:
     )
 
 
-# ── The one credit question ──────────────────────────────────────────────────
+# ── Sending uses no credits ──────────────────────────────────────────────────
 
 
-async def test_a_batch_the_balance_cannot_cover_is_refused_whole_and_writes_nothing(
+async def test_a_batch_is_sent_with_no_credits_at_all(
     seeded, no_drafting_in_the_request
 ) -> None:
-    """Two STEM reports of credit, three applicants ticked: 402, naming the
-    count, the cost per report, the balance and the gap, and NOTHING written.
-    The old gate asked about one report and would have invited all three."""
-    world = await seeded(applicants=3, grant_subunits=2 * STEM_REPORT)
+    """Section 10: "Sending uses no credits." An empty balance sends to all three."""
+    world = await seeded(applicants=3, grant_subunits=0)
     with _client(world) as http:
-        refused = _invite(http, world, world.links)
-
-    assert refused.status_code == 402, refused.text
-    detail = refused.json()["detail"]
-    assert "3 candidates" in detail
-    assert "STEM role needs 1 report per V-HINT Analysis" in detail
-    assert "3 reports in all" in detail
-    assert "Current balance: 2 reports, 1 short" in detail
-    assert "Nobody was invited" in detail
-
-    assert await _conversations(world) == 0
-    assert await _statuses(world) == ["applied"] * 3
+        sent = _invite(http, world, world.links)
+    assert sent.status_code == 202, sent.text
+    assert sent.json() == {"invited": 3, "skipped": []}
+    assert await _conversations(world) == 3
     assert await invite_world.scalar(
-        "SELECT count(*) FROM pipeline_status ps JOIN job_candidate_links l "
-        " ON l.id = ps.job_candidate_link_id WHERE l.job_id = :j",
-        {"j": str(world.job)},
+        "SELECT count(*) FROM credit_ledger WHERE tenant_id = :t AND event_type <> 'grant'",
+        {"t": str(world.tenant)},
     ) == 0
-    assert dispatch_mod.recorded_names() == []
+
+
+async def test_the_ai_match_held_at_send_time_is_saved(seeded, no_drafting_in_the_request) -> None:
+    world = await seeded(applicants=1, grant_subunits=0)
+    link = world.links[0]
+    await invite_world.scalar(
+        "UPDATE job_candidate_links SET yukti_status = 'scored', yukti_pre_score = 92 "
+        "WHERE id = :l RETURNING 1",
+        {"l": str(link)},
+    )
+    with _client(world) as http:
+        assert _invite(http, world, [link]).status_code == 202
+    assert await invite_world.scalar(
+        "SELECT ai_match_at_send FROM assessment_conversations WHERE job_candidate_link_id = :l",
+        {"l": str(link)},
+    ) == "Highly Matching"
+
+
+async def test_a_second_assessment_email_is_never_sent(seeded, no_drafting_in_the_request) -> None:
+    """One assessment email per candidate per job, whatever their stage since."""
+    world = await seeded(applicants=1, grant_subunits=0)
+    link = world.links[0]
+    with _client(world) as http:
+        assert _invite(http, world, [link]).status_code == 202
+        await invite_world.scalar(
+            "UPDATE job_candidate_links SET status = 'applied' WHERE id = :l RETURNING 1",
+            {"l": str(link)},
+        )
+        again = _invite(http, world, [link])
+    assert again.status_code == 202, again.text
+    assert again.json()["invited"] == 0
+    assert again.json()["skipped"][0]["reason"] == assessment_invitations.ALREADY_SENT_DETAIL
+    assert dispatch_mod.recorded_names().count(INVITE) == 1
+
+
+async def test_a_databank_candidate_can_be_sent_the_assessment(
+    seeded, no_drafting_in_the_request
+) -> None:
+    world = await seeded(applicants=1, grant_subunits=0)
+    link = world.links[0]
+    await invite_world.scalar(
+        "UPDATE job_candidate_links SET status = 'sourced' WHERE id = :l RETURNING 1",
+        {"l": str(link)},
+    )
+    with _client(world) as http:
+        sent = _invite(http, world, [link])
+    assert sent.json() == {"invited": 1, "skipped": []}
+    assert await _statuses(world) == ["assessment_invited"]
 
 
 async def test_a_batch_the_balance_covers_is_invited_and_mailed_after_the_commit(
     seeded, no_drafting_in_the_request
 ) -> None:
-    world = await seeded(applicants=3, grant_subunits=2 * STEM_REPORT)
+    world = await seeded(applicants=3, grant_subunits=0)
     chosen = world.links[:2]
     with _client(world) as http:
         sent = _invite(http, world, chosen)
@@ -222,25 +261,6 @@ async def test_a_batch_the_balance_covers_is_invited_and_mailed_after_the_commit
     assert audited[0]["metadata_json"]["invited"] == 2
 
 
-async def test_open_invitations_hold_credit_against_the_next_batch(
-    seeded, no_drafting_in_the_request
-) -> None:
-    """W-47 (SVC-03): two reports of credit, two people invited one request at
-    a time, then a third. Each request alone fits the balance; the third is
-    refused because the two open invitations already hold both credits."""
-    world = await seeded(applicants=3, grant_subunits=2 * STEM_REPORT)
-    with _client(world) as http:
-        assert _invite(http, world, world.links[:1]).status_code == 202
-        assert _invite(http, world, world.links[1:2]).status_code == 202
-        refused = _invite(http, world, world.links[2:])
-
-    assert refused.status_code == 402, refused.text
-    detail = refused.json()["detail"]
-    assert "Not enough reports for another invitation" in detail
-    assert "3 reports in all" in detail
-    assert await _conversations(world) == 2
-
-
 async def test_a_demo_tenant_is_never_refused_and_still_charged_nothing_now(
     seeded, no_drafting_in_the_request
 ) -> None:
@@ -259,9 +279,8 @@ async def test_skips_are_named_and_a_duplicate_is_one_invitation(
 ) -> None:
     """A stranger id, an application on another job, and an application
     already past `applied` are each skipped WITH a reason; the same id ticked
-    twice is one invitation, and only the eligible count is asked about."""
-    # Two reports: the first invitation stays open and holds one (W-47).
-    world = await seeded(applicants=3, grant_subunits=2 * STEM_REPORT)
+    twice is one invitation."""
+    world = await seeded(applicants=3, grant_subunits=0)
     other = await seeded(applicants=1, grant_subunits=0)
     stranger = uuid.uuid4()
     with _client(world) as http:
@@ -278,7 +297,7 @@ async def test_skips_are_named_and_a_duplicate_is_one_invitation(
     assert body["invited"] == 1
     reasons = {item["link_id"]: item["reason"] for item in body["skipped"]}
     assert reasons == {
-        str(world.links[1]): "Already at stage 'Assessment invitation sent'",
+        str(world.links[1]): assessment_invitations.ALREADY_SENT_DETAIL,
         str(stranger): "Application not found",
         # Another tenant's application is invisible to this one: the same
         # answer as an id that does not exist, never a hint that it does.
@@ -286,6 +305,35 @@ async def test_skips_are_named_and_a_duplicate_is_one_invitation(
     }
     assert await _conversations(world) == 2
     assert await _conversations(other) == 0
+
+
+async def test_only_our_own_team_seat_stops_an_invitation(
+    seeded, no_drafting_in_the_request
+) -> None:
+    """Build document item 16. A seat another tenant holds under an applicant's
+    address changes nothing here, neither the result nor any reason."""
+    world = await seeded(applicants=2, grant_subunits=2 * STEM_REPORT)
+    other = await seeded(applicants=1)
+    theirs, ours = (world.email_for[link] for link in world.links)
+    async with comms_world.factory()() as session, session.begin():
+        await comms_world.bypass(session)
+        for tenant_id, email in ((other.tenant, theirs), (world.tenant, ours)):
+            await session.execute(
+                sa.text(
+                    "INSERT INTO users (id, tenant_id, role, email, status, "
+                    " firebase_uid, created_at) VALUES (gen_random_uuid(), :t, "
+                    " 'recruiter', :e, 'active', :uid, now())"
+                ),
+                {"t": str(tenant_id), "e": email, "uid": f"fb-{uuid.uuid4().hex}"},
+            )
+    with _client(world) as http:
+        sent = _invite(http, world, world.links)
+
+    assert sent.status_code == 202, sent.text
+    assert sent.json()["invited"] == 1
+    (skipped,) = sent.json()["skipped"]
+    assert skipped["link_id"] == str(world.links[1])
+    assert skipped["reason"] == candidate_identity.COMPANY_ACCOUNT_DETAIL
 
 
 async def test_nobody_is_invited_before_a_matching_run_has_taken_them_in(
@@ -357,7 +405,8 @@ def test_the_ready_state_is_the_one_skills_writes() -> None:
 async def test_a_batch_that_rolls_back_dispatches_nothing(
     seeded, no_drafting_in_the_request
 ) -> None:
-    world = await seeded(applicants=2, grant_subunits=2 * STEM_REPORT)
+    # No grant: a grant commits its own release dispatch before the batch.
+    world = await seeded(applicants=2, grant_subunits=0)
     async with comms_world.factory()() as session:
         await session.begin()
         async with tenant_scope(session, world.tenant):
@@ -431,10 +480,10 @@ async def test_the_hand_move_to_invited_goes_through_the_invitation(
 ) -> None:
     """Applied directly, the hand move wrote the stage with NO conversation
     row, which is the invitation: the candidate was mailed a link the start
-    route refused, no credit was asked about, and `select-candidates` could
-    never invite them afterwards because they had left `applied`. It is the
-    one invitation path now: the row, the credit question, the email by a
-    worker after the commit, and a second move is refused, not doubled.
+    route refused, and `select-candidates` could never invite them afterwards
+    because they had left `applied`. It is the one invitation path now: the
+    row, the email by a worker after the commit, and a second move is refused,
+    not doubled (one assessment email per candidate per job).
 
     Mutation-checked: routing the move back to `apply_transition` fails the
     conversation-row assertion (0 rows) and the dispatch assertion."""
@@ -449,7 +498,7 @@ async def test_the_hand_move_to_invited_goes_through_the_invitation(
         again = _move(http, link, "assessment_invited")
 
     assert again.status_code == 409
-    assert again.json()["detail"] == "Already at stage 'Assessment invitation sent'"
+    assert again.json()["detail"] == assessment_invitations.ALREADY_SENT_DETAIL
     rows = await comms_world.rows(
         comms_world.factory(),
         "SELECT invitation_sent_at, invited_by FROM assessment_conversations "
@@ -464,20 +513,6 @@ async def test_the_hand_move_to_invited_goes_through_the_invitation(
     ) == 1
     assert dispatch_mod.recorded_names().count(INVITE) == 1
     assert dispatch_mod.recorded_names().count(QUESTIONS) == 1
-
-
-async def test_the_hand_move_to_invited_asks_the_credit_question(
-    seeded, no_drafting_in_the_request
-) -> None:
-    world = await seeded(applicants=1, grant_subunits=0)
-    link = world.links[0]
-    with _client(world) as http:
-        refused = _move(http, link, "assessment_invited")
-    assert refused.status_code == 402, refused.text
-    assert "Nobody was invited" in refused.json()["detail"]
-    assert await _statuses(world) == ["applied"]
-    assert await _conversations(world) == 0
-    assert dispatch_mod.recorded_names() == []
 
 
 async def test_the_hand_move_to_invited_needs_the_invitation_capability(
@@ -530,3 +565,102 @@ async def test_a_hand_move_to_in_progress_is_refused_and_not_offered(
     assert refused.json()["detail"] == hp.SYSTEM_ONLY_REFUSAL
     assert await _statuses(world) == ["assessment_invited"]
     assert await _conversations(world) == 1
+
+
+# ── A wrong address, corrected (section 10) ─────────────────────────────────
+
+
+async def _bounce(world, link, status: str) -> None:
+    await invite_world.scalar(
+        "INSERT INTO email_log (id, tenant_id, email_type, recipient_email, job_id, "
+        " job_candidate_link_id, subject, body, status) SELECT gen_random_uuid(), l.tenant_id, "
+        " 'assessment_invitation', 'wrong@example.invalid', l.job_id, l.id, 'Invite', 'Body', "
+        " :status FROM job_candidate_links l WHERE l.id = :l RETURNING 1",
+        {"l": str(link), "status": status},
+    )
+
+
+async def _correct(http, link, email: str):
+    return http.post(f"/api/v1/pipeline/applications/{link}/assessment-email", json={"email": email})
+
+
+async def test_an_owned_record_is_corrected_in_place_and_mailed(seeded) -> None:
+    world = await seeded(applicants=1, grant_subunits=0)
+    link = world.links[0]
+    await invite_world.scalar(
+        "UPDATE candidates SET tenant_id = :t WHERE id = :c RETURNING 1",
+        {"t": str(world.tenant), "c": str(world.candidate_for[link])},
+    )
+    with _client(world) as http:
+        assert _invite(http, world, [link]).status_code == 202
+        await _bounce(world, link, "bounced")
+        sent = await _correct(http, link, "right.address@mailbox.in")
+    assert sent.status_code == 202, sent.text
+    assert await invite_world.scalar(
+        "SELECT email FROM candidates WHERE id = :c", {"c": str(world.candidate_for[link])}
+    ) == "right.address@mailbox.in"
+    assert await invite_world.scalar(
+        "SELECT count(*) FROM email_log WHERE job_candidate_link_id = :l "
+        "AND recipient_email = 'right.address@mailbox.in' AND dedupe_key LIKE '%:corrected:%'",
+        {"l": str(link)},
+    ) == 1
+
+
+async def test_a_shared_record_is_never_changed_for_another_company(seeded) -> None:
+    """A databank record (tenant_id NULL) linked to two companies: company A's
+    correction lives on A's application only. B sees and sends to what it did."""
+    world = await seeded(applicants=1, grant_subunits=0)
+    other = await seeded(applicants=1, grant_subunits=0)
+    link = world.links[0]
+    shared = world.candidate_for[link]
+    original = await invite_world.scalar("SELECT email FROM candidates WHERE id = :c", {"c": str(shared)})
+    assert await invite_world.scalar(
+        "SELECT tenant_id FROM candidates WHERE id = :c", {"c": str(shared)}
+    ) is None
+    b_link = await invite_world.scalar(
+        "INSERT INTO job_candidate_links (id, tenant_id, job_id, candidate_id, source, status) "
+        "VALUES (gen_random_uuid(), :t, :j, :c, 'databank', 'applied') RETURNING id",
+        {"t": str(other.tenant), "j": str(other.job), "c": str(shared)},
+    )
+    with _client(world) as http:
+        assert _invite(http, world, [link]).status_code == 202
+        await _bounce(world, link, "bounced")
+        sent = await _correct(http, link, "right.address@mailbox.in")
+    assert sent.status_code == 202, sent.text
+    assert await invite_world.scalar(
+        "SELECT email FROM candidates WHERE id = :c", {"c": str(shared)}
+    ) == original
+    assert await invite_world.scalar(
+        "SELECT assessment_email FROM job_candidate_links WHERE id = :l", {"l": str(link)}
+    ) == "right.address@mailbox.in"
+    assert await invite_world.scalar(
+        "SELECT assessment_email FROM job_candidate_links WHERE id = :l", {"l": str(b_link)}
+    ) is None
+    assert await invite_world.scalar(
+        "SELECT recipient_email FROM email_log WHERE job_candidate_link_id = :l "
+        "AND dedupe_key LIKE '%:corrected:%'",
+        {"l": str(link)},
+    ) == "right.address@mailbox.in"
+    # Company B's own send still goes to the record's address.
+    from app.services import email_outbox
+
+    async with comms_world.factory()() as session, session.begin():
+        await comms_world.bypass(session)
+        queued = await email_outbox.queue_transition_email(
+            session, link_id=b_link, email_type="assessment_invitation", sent_by=None,
+        )
+        assert queued is not None and queued.recipient_email == original
+
+
+async def test_an_email_that_reached_the_candidate_is_never_sent_again(seeded) -> None:
+    world = await seeded(applicants=1, grant_subunits=0)
+    link = world.links[0]
+    with _client(world) as http:
+        assert _invite(http, world, [link]).status_code == 202
+        await _bounce(world, link, "delivered")
+        refused = http.post(
+            f"/api/v1/pipeline/applications/{link}/assessment-email",
+            json={"email": "right.address@mailbox.in"},
+        )
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == assessment_invitations.REACHED_DETAIL

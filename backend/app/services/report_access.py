@@ -1,7 +1,6 @@
-"""Consent, view and download of the V-HINT Analysis, its transcript and any
-session video stored before the AI interview (W-95, W-96, W-106, V-21; spec
-section 11). An AI interview takes no video; its consent (`SHARING_VERSION`
-3) names the report and the transcript.
+"""Consent, view and download of the V-HINT Analysis and its transcript
+(W-95, W-96, W-106, V-21; spec section 11). There is no video any more (owner,
+2026-12-28): no decision here is about one.
 
 The candidate's choice is part of the ONE consent on the assessment consent
 screen (W-60, W-96). It is recorded on the application's
@@ -9,21 +8,14 @@ screen (W-60, W-96). It is recorded on the application's
 (`assessment_consent.record_consent`) as "Consented". Rows from the earlier
 separate tick may read "Did not consent".
 
-`sharing` is the ONE decision, for the page, the PDF, playing the video,
-downloading it, and the words in the candidates table:
+`sharing` is the ONE decision, for the page, the PDF and the words in the
+candidates table:
 
-* A consent whose text names the report AND the video (`VIDEO_VERSION`)
-  opens both, and its refusal or withdrawal closes both, viewing included.
-* The AI interview's consent (version 3) names the report and the transcript:
-  it opens the report and closes the video, unless an earlier consent of the
-  same application on the video text still stands (`video_consented`), which
-  keeps the recordings made under it open.
-* The earlier text named the report's download only. Consented opens the
-  report, and the video keeps the rule recorded for that person
-  (`retention_consent`). Refused or withdrawn leaves the report view only and
-  closes the video.
-* An accepted employer request opens the report. It names the report only, so
-  the video stays closed.
+* A consent on a text from `VIEWING_VERSION` on opens the report, and its
+  refusal or withdrawal closes it, viewing included.
+* The earliest text named the report's download only. Consented opens the
+  report; refused or withdrawn leaves it view only.
+* An accepted employer request opens the report.
 * Nothing waits for a day or a proctoring finding (W-95). Everything closes
   when the 30 days after closure end (V-21), when everything goes.
 * Withdrawal, recorded through Vivekium support (the candidate has no withdraw
@@ -54,11 +46,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.dual_mode import AssessmentConsent
 
-#: The consent text that names the session video beside the report. Only this
-#: version covers the video: version 1 named the report's download only, and
-#: version 3 (`assessment_consent.SHARING_VERSION`, the AI interview, which
-#: takes no video) the report and the transcript.
-VIDEO_VERSION = 2
 #: The first version that covers VIEWING as well as downloading the report, so
 #: that its refusal or withdrawal closes viewing too. Versions 2 and 3 do.
 VIEWING_VERSION = 2
@@ -87,16 +74,8 @@ REPORT_NOT_SHARED = (
     "This V-HINT Analysis is not available, because there is no current consent to "
     "share it with the hiring team for this job."
 )
-VIDEO_NOT_SHARED = (
-    "This session video is not available, because there is no current consent to "
-    "share it with the hiring team for this job."
-)
 #: The earlier rule (`retention_consent`): seen on screen, no copy kept.
 REPORT_VIEW_ONLY = "The candidate consented to view-only access for this assessment."
-VIDEO_VIEW_ONLY = (
-    "There is no consent to a copy of the session video, so it can be watched here "
-    "but not downloaded."
-)
 NOT_CONSENTED_MESSAGE = (
     "This V-HINT Analysis cannot be downloaded, because there is no current consent "
     "to download it for this job."
@@ -118,13 +97,8 @@ class AccessFacts:
     downloaded: bool = False
     #: Which consent text the choice was made on. None reads as the earliest.
     version: int | None = None
-    #: A consent of this application on the text that names the video
-    #: (`VIDEO_VERSION`), still standing: recordings made under it keep it
-    #: when the candidate later consents again on a later text.
-    video_consented: bool = False
     #: What the earlier rule recorded for this person (`retention_consent`).
     keeps_report: bool = False
-    keeps_video: bool = False
 
 
 #: Why something is closed, as (HTTP status, sentence).
@@ -133,13 +107,10 @@ Refusal = tuple[int, str]
 
 @dataclass(frozen=True)
 class Sharing:
-    """What the hiring team may do with one application's report and session
-    video. None is open."""
+    """What the hiring team may do with one application's report. None is open."""
 
     read: Refusal | None
     download: Refusal | None
-    watch: Refusal | None
-    keep_video: Refusal | None
 
 
 def granted(facts: AccessFacts) -> bool:
@@ -147,38 +118,24 @@ def granted(facts: AccessFacts) -> bool:
 
 
 def sharing(facts: AccessFacts, now: datetime) -> Sharing:
-    """THE decision for the report, its PDF and the session video."""
-    video_view_only = (status.HTTP_403_FORBIDDEN, VIDEO_VIEW_ONLY)
+    """THE decision for the report and its PDF."""
     if facts.report_download is None:
         return Sharing(
             read=None,
             download=None if facts.keeps_report
             else (status.HTTP_403_FORBIDDEN, REPORT_VIEW_ONLY),
-            watch=None,
-            keep_video=None if facts.keeps_video else video_view_only,
         )
     if facts.job_purge_due_at is not None and now >= facts.job_purge_due_at:
         ended = (status.HTTP_410_GONE, WINDOW_ENDED_MESSAGE)
-        return Sharing(ended, ended, ended, ended)
-    names_video = facts.version == VIDEO_VERSION or facts.video_consented
-    covers_viewing = (facts.version or 0) >= VIEWING_VERSION
-    no_video = (status.HTTP_403_FORBIDDEN, VIDEO_NOT_SHARED)
-    if facts.report_download == CONSENTED:
-        if not names_video and covers_viewing:
-            # The AI interview's consent names the report and the transcript.
-            return Sharing(read=None, download=None, watch=no_video, keep_video=no_video)
-        return Sharing(
-            read=None, download=None, watch=None,
-            keep_video=None if names_video or facts.keeps_video else video_view_only,
-        )
+        return Sharing(ended, ended)
     if granted(facts):
-        return Sharing(read=None, download=None, watch=no_video, keep_video=no_video)
+        return Sharing(read=None, download=None)
+    covers_viewing = (facts.version or 0) >= VIEWING_VERSION
     no_report = (status.HTTP_403_FORBIDDEN, REPORT_NOT_SHARED)
     return Sharing(
         read=no_report if covers_viewing else None,
         download=no_report if covers_viewing
         else (status.HTTP_403_FORBIDDEN, NOT_CONSENTED_MESSAGE),
-        watch=no_video, keep_video=no_video,
     )
 
 
@@ -295,7 +252,7 @@ async def load_facts(session: AsyncSession, link_id: uuid.UUID) -> AccessFacts:
         await session.execute(
             text(
                 f"SELECT j.assessment_purge_due_at, {CONSENT_COLUMNS}, consent.consented_at, "
-                "c.retain_assessment_consent, c.retain_video_consent "
+                "c.retain_assessment_consent "
                 "FROM job_candidate_links l JOIN jobs j ON j.id = l.job_id "
                 "LEFT JOIN candidates c ON c.id = l.candidate_id "
                 f"{CONSENT_JOIN.format(link='l')} WHERE l.id = :lid"
@@ -303,16 +260,6 @@ async def load_facts(session: AsyncSession, link_id: uuid.UUID) -> AccessFacts:
             {"lid": str(link_id)},
         )
     ).one()
-    video_consented = (
-        await session.execute(
-            text(
-                "SELECT EXISTS (SELECT 1 FROM assessment_consents WHERE "
-                "job_candidate_link_id = :lid AND report_download = :yes "
-                "AND report_download_version = :video)"
-            ),
-            {"lid": str(link_id), "yes": CONSENTED, "video": VIDEO_VERSION},
-        )
-    ).scalar_one()
     downloaded = (
         await session.execute(
             text(
@@ -333,9 +280,7 @@ async def load_facts(session: AsyncSession, link_id: uuid.UUID) -> AccessFacts:
         job_purge_due_at=info.assessment_purge_due_at,
         downloaded=bool(downloaded),
         version=info.report_download_version,
-        video_consented=bool(video_consented),
         keeps_report=retention_consent.assessment_download_allowed(info),
-        keeps_video=retention_consent.video_download_allowed(info),
     )
 
 
@@ -356,8 +301,7 @@ async def withdraw(
     session: AsyncSession, *, link_id: uuid.UUID, candidate_id: uuid.UUID
 ) -> AssessmentConsent:
     """Withdrawal takes effect at once: download closes in this transaction.
-    EVERY consent of the application still standing is withdrawn, the one
-    kept for earlier recordings (`video_consented`) included. An accepted
+    EVERY consent of the application still standing is withdrawn. An accepted
     employer request is withdrawn with it, so the employer may ask again.
     Recorded by Vivekium support on the candidate's request
     (`api/report_access.staff_withdraw`); the candidate has no route to it."""

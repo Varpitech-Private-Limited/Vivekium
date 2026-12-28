@@ -109,10 +109,10 @@ async def assign(world: fx.World, key: str, assignment_role: str) -> None:
 
 
 async def lock(world: fx.World) -> None:
-    """A snapshot row, which IS the freeze (CONTRACT v10). Written directly:
-    this is the state a candidate's first genuine application leaves, and the
-    tests here are about what the routes do with it, not about how the apply
-    path takes it (`tests/test_freeze_at_application.py` is about that)."""
+    """A snapshot row, which IS the freeze. Written directly: this is the
+    state publication leaves, and the tests here are about what the routes do
+    with it, not about how publication takes it
+    (`tests/test_job_lock_at_publish.py` is about that)."""
     async with fx.sessions()() as session:
         async with session.begin():
             async with superadmin_scope(session):
@@ -120,7 +120,7 @@ async def lock(world: fx.World) -> None:
                     text(
                         "INSERT INTO job_skill_snapshots (id, tenant_id, job_id, version, "
                         "skills_json, grade, digest, source, locked_at) VALUES (:i, :t, :j, "
-                        "1, '[]'::jsonb, 'managerial', :d, 'application', now())"
+                        "1, '[]'::jsonb, 'managerial', :d, 'publish', now())"
                     ),
                     {"i": uuid.uuid4(), "t": world.tenant, "j": world.job, "d": "a" * 64},
                 )
@@ -178,6 +178,29 @@ async def demo(world: fx.World) -> None:
     test does not have to buy a bundle first. The gate's own refusal is tested
     on a tenant that is NOT demo."""
     await sql(world, "UPDATE tenants SET is_demo = true WHERE id = :t", t=world.tenant)
+
+
+#: Five complete agreed results (build document section 3).
+AGREED_RESULTS = [
+    {"id": f"o{n}", "text": f"Ledger books moved {n}", "definition": "Every book moved.",
+     "how_checked": "From the migration log.", "result_type": "Date", "target": "By March",
+     "importance": "High", "source": "edited"}
+    for n in range(1, 6)
+]
+
+
+async def confirm_agreed_results(world: fx.World, job_id=None) -> None:
+    """The company confirmed the five agreed results: publish waits for it."""
+    import json  # noqa: PLC0415
+
+    await sql(
+        world,
+        "INSERT INTO job_vhint_settings (id, tenant_id, job_id, outcomes_json, "
+        "results_confirmed_at) VALUES (gen_random_uuid(), :t, :j, CAST(:o AS jsonb), now()) "
+        "ON CONFLICT (job_id) DO UPDATE SET outcomes_json = EXCLUDED.outcomes_json, "
+        "results_confirmed_at = now()",
+        t=world.tenant, j=job_id or world.job, o=json.dumps(AGREED_RESULTS),
+    )
 
 
 async def sql(world: fx.World, statement: str, **params) -> None:

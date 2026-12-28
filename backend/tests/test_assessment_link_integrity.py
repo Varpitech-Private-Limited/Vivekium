@@ -23,7 +23,6 @@ import pytest
 
 from app.models.email_log import (
     EMAIL_TYPE_ASSESSMENT_INVITATION,
-    EMAIL_TYPE_ASSESSMENT_REMINDER,
     EMAIL_TYPE_REJECTED,
 )
 from app.services import lifecycle_email
@@ -123,7 +122,7 @@ def test_an_email_type_that_carries_no_link_is_not_link_checked() -> None:
 
 def test_a_link_invented_when_none_was_given_is_still_rejected() -> None:
     reasons = lifecycle_email.link_defects(
-        EMAIL_TYPE_ASSESSMENT_REMINDER,
+        EMAIL_TYPE_ASSESSMENT_INVITATION,
         {**CTX, "assessment_link": ""},
         _body("link.to.assessment"),
     )
@@ -135,7 +134,9 @@ def test_a_link_invented_when_none_was_given_is_still_rejected() -> None:
 def test_the_template_carries_the_real_link() -> None:
     """The fixed template is what the candidate receives, so it must carry
     the signed link exactly."""
-    for email_type in (EMAIL_TYPE_ASSESSMENT_INVITATION, EMAIL_TYPE_ASSESSMENT_REMINDER):
+    # One assessment email per candidate per job; the reminder is gone
+    # (build document section 10).
+    for email_type in (EMAIL_TYPE_ASSESSMENT_INVITATION,):
         body = lifecycle_email.draft(email_type, CTX)["body"]
         assert LINK in body
         assert lifecycle_email.link_defects(email_type, CTX, body) == []

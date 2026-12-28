@@ -6,10 +6,11 @@ import { getState } from "@/lib/demo-sim/store";
 import { agreeToAssessment, findCompany, findJob } from "@/lib/demo-sim/actions";
 import { setupOf } from "@/lib/demo-sim/hiring";
 import type { Application, Assessment, DemoState } from "@/lib/demo-sim/types";
-import { MAX_WARNINGS, warningsUsed, type MonitoringEvent } from "../proctoring";
+import type { MonitoringEvent } from "../proctoring";
 import { refuse, route } from "../router";
 import { sessionUser, signedIn } from "../session";
 import { change, myApplication, now } from "./candidate-common";
+import { startRefusal } from "./jobs-shared";
 import type { InterviewRun } from "./candidate-interview";
 
 // ── What the demo keeps beside an application's assessment ─────────────────
@@ -25,8 +26,8 @@ export interface Runtime {
   events?: MonitoringEvent[];
   /** When the page was last heard from. */
   heardAt?: string;
-  /** The last warning given. The clock waits until the candidate closes it. */
-  warning?: { at: string; open: boolean };
+  /** When the candidate last left the screen, for the merge window. */
+  awayAt?: string;
   /** The candidate's consent to download was taken back, through Vivekium support. */
   downloadWithdrawn: boolean;
 }
@@ -74,11 +75,10 @@ const jobClosed = (state: DemoState, application: Application) => {
   return Boolean(closedAt || archivedAt);
 };
 
-/** A closed job starts no assessment. One that was started can be finished. */
+/** A closed, held or expired job starts no assessment. One that was started can be finished. */
 function startable(state: DemoState, application: Application) {
-  if (application.assessment.status === "invited" && jobClosed(state, application)) {
-    throw refuse(409, "This job has closed, so this assessment can no longer be started.");
-  }
+  const refused = application.assessment.status === "invited" ? startRefusal(setupOf(state, application.jobId)) : null;
+  if (refused) throw refuse(409, refused);
 }
 
 function invited(state: DemoState, application: Application) {
@@ -90,34 +90,35 @@ function invited(state: DemoState, application: Application) {
 
 // ── The one agreement (spec 3.2) ────────────────────────────────────────────
 
-/** The assessment terms in full, shown in a box the candidate scrolls to the end (owner spec section 9). */
+/** The start screen (Final Build Document section 5), word for word, as the server serves it. */
+const START_SCREEN = [
+    "Please take your time and answer with real examples: what happened, what you did, why, and the result.",
+    "Clear and complete answers usually mean fewer questions and a shorter conversation. If something is unclear, we will ask again, so that you get a fair chance to show your experience.",
+    "Please keep 90 minutes free. Many conversations can end earlier.",
+    "",
+    "Your answers will be used only for this job and only by this employer.",
+    "You may speak or type. If you speak, your voice is changed into text and then deleted automatically.",
+    "Your text answers become part of your V-HINT Analysis. They cannot be changed after you give them.",
+    "For some Join and Stay questions, the employer will see only the topic, not your exact words.",
+    "Please answer in your own words, on one device, and stay on this screen. We note if you leave the screen, paste text, or if another voice is heard.",
+];
 export const TERMS = {
-  text: "Before you begin, read these terms for the Vivekium AI interview.",
-  statements: [
-    "Vivekium AI will interview you in text. You may type or use the microphone.",
-    "Your speech is sent to Vivekium's speech recognition providers (Sarvam AI in India, and Amazon Web Services as a backup) to be turned into text as you speak. Vivekium does not store your voice. No video is taken.",
-    "We collect your answers, Join and Stay details, timings and browser activity such as leaving fullscreen, switching tabs and attempts to copy or paste.",
-    "AI analyses your answers to prepare a V-HINT Analysis used to assess and rank you for this job. It can contain errors and supports a human decision.",
-    "The hiring team for this job may view and download your report and transcript.",
-    "Abuse or attempts to manipulate the AI are recorded and lower your result.",
-    "Do not copy, paste, leave fullscreen or open other tabs.",
-    "Once given, consent cannot be withdrawn from this screen or your account. To withdraw it, contact Vivekium support at contact@vivekium.com. Withdrawal does not undo processing already done.",
-    "Data is kept and deleted as the Privacy Policy describes.",
-  ],
-  checkbox_label: "I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to the collection and AI analysis of my answers.",
-  consent_version: "2026-12-26.1",
-  privacy_policy_version: "2026-12-25",
-  terms_version: "2026-12-26",
+  text: START_SCREEN.join("\n"),
+  statements: START_SCREEN.filter(Boolean),
+  checkbox_label: "I agree, and the answers will be my own.",
+  consent_version: "2026-12-28.2",
+  privacy_policy_version: "2026-12-28",
+  terms_version: "2026-12-28.2",
 };
 
 /** An assessment begun in an earlier format starts again as an AI interview
- *  (`restart.reset_if_older`): a new consent, a fresh hour, new questions. A
+ *  (`restart.reset_if_older`): a new consent, a fresh 90 minutes, new questions. A
  *  finished one is never touched, and running this twice changes nothing. */
 export function restartIfOlder(application: Application): void {
   const runtime = readRuntime(application);
   if (application.assessment.status !== "in progress" || runtime.interview) return;
   Object.assign(application.assessment, { status: "invited", consentedAt: null, turns: [] });
-  Object.assign(runtimeOf(application), { sessionId: null, events: [], warning: undefined });
+  Object.assign(runtimeOf(application), { sessionId: null, events: [], awayAt: undefined });
 }
 
 const consentState = (application: Application) => ({ consented: Boolean(application.assessment.consentedAt), consent: TERMS });
@@ -144,28 +145,38 @@ route("POST", CONSENT, ({ params, body }) => {
   });
 });
 
-// ── Join and Stay (V-56): untimed, unproctored, every question skippable ────
+// ── Join and Stay (build document section 6): every question skippable ─────
+// The same questions as services/vhint/join_stay.py. A private answer is kept
+// for the candidate; the hiring team reads only its topic.
 
-const JOIN = "About joining";
-const STAY = "About staying";
-const JOIN_STAY_QUESTIONS = [
-  { key: "notice", section: JOIN, text: "What is your notice period? Can it be shortened or bought out?", kind: "notice" },
-  { key: "other_offers", section: JOIN, text: "Are you in other interviews, or holding other offers? When will you decide?", kind: "other_offers" },
-  { key: "reason_looking_now", section: JOIN, text: "Why are you looking now?", kind: "text" },
-  { key: "counter_offer", section: JOIN, text: "If your employer offers you more to stay, what would you do?", kind: "choice", options: ["Would stay", "Would consider", "Would leave"] },
-  { key: "interest_in_role", section: JOIN, text: "What attracts you to this role?", kind: "text" },
-  { key: "earliest_join_date", section: JOIN, text: "When could you realistically join?", kind: "date" },
-  { key: "keep_words", section: STAY, text: "What would keep you in a job for many years?", kind: "text" },
-  { key: "top_drivers", section: STAY, text: "Of growth, scope, pay path, manager style, learning, and location or flexibility, which three matter most to you?", kind: "drivers" },
-  { key: "past_jobs", section: STAY, text: "Why did you leave each of your last few jobs?", kind: "past_jobs" },
-  { key: "want_next_3_years", section: STAY, text: "Where do you want to be in three years?", kind: "text" },
-  { key: "leave_in_first_year", section: STAY, text: "What would make you leave within the first year?", kind: "text" },
+const PRIVATE = "This answer is private. The employer will see only the topic, never your words.";
+const CHOICE_ONLY = "The employer will see only your choice, never your explanation.";
+type Shows = "answer" | "choices" | "topic";
+type DemoQuestion = { key: string; part: "join" | "stay"; text: string; options: string[]; shows: Shows; employer_sees: string; checks: string[]; pick?: number; ordered?: boolean; phrases?: Record<string, string> };
+const TOP = ["Pay", "Role", "Career growth", "Next grade", "Culture", "Location", "Flexibility"];
+const QUESTIONS: DemoQuestion[] = [
+  { key: "urgency", part: "join", text: "Do you need to move soon, are you waiting for the right role, or only exploring?", options: ["I need to move soon", "I am waiting for the right role", "I am only exploring"], shows: "answer", employer_sees: "The answer", checks: ["real_interest"] },
+  { key: "top_three", part: "join", text: "Choose your top three, in order: pay, role, career growth, next grade, culture, location, flexibility.", options: TOP, shows: "choices", employer_sees: "The top three, beside what the job offers", checks: ["fit_job_company", "pay_offer"], pick: 3, ordered: true },
+  { key: "leave_reason", part: "stay", text: "Why do you want to leave? Choose up to two.", options: ["Pay", "Increment", "Company policies", "HR policies", "Projects", "Work culture", "Manager", "Growth", "Other"], shows: "choices", employer_sees: "The main reason in neutral words. Any complaint is private", checks: ["past_pattern", "leave_early"], pick: 2, phrases: { Manager: "Working relationship with the manager", Other: "Another reason" } },
+  { key: "same_problem", part: "stay", text: "Could the same problem exist here?", options: ["It could", "I am not sure", "I do not think so"], shows: "answer", employer_sees: "A point to discuss", checks: ["leave_early"] },
+  { key: "counter_fix", part: "join", text: "If your present company fixed this, would you stay?", options: ["Yes, I would stay", "I might stay", "No, I would still leave"], shows: "choices", employer_sees: "Whether a counter-offer needs attention", checks: ["other_choices"], phrases: { "Yes, I would stay": "A counter-offer needs attention", "I might stay": "A counter-offer may need attention", "No, I would still leave": "A counter-offer is unlikely to change the decision" } },
+  { key: "other_offers", part: "join", text: "Are you speaking with other companies now?", options: ["No", "Yes, in early talks", "Yes, in final rounds", "Yes, I hold an offer"], shows: "answer", employer_sees: "The answer", checks: ["other_choices"] },
+  { key: "two_offers", part: "join", text: "If you had two offers today, how would you choose?", options: [...TOP, "Joining date", "Company stability"], shows: "topic", employer_sees: "Private. Only what will decide it", checks: ["other_choices"] },
+  { key: "heard", part: "join", text: "What have you heard about this company? Is there anything you want cleared up? Please do not give names.", options: ["Nothing in particular", "Work culture", "Pay and increments", "Growth and promotion", "Job security", "Leadership", "Work hours and load", "Support for the role", "Policies"], shows: "topic", employer_sees: "Private. Only the topic", checks: ["fit_job_company"] },
+  { key: "must_be_true", part: "stay", text: "What must be true for you to stay for the period this employer expects? Choose up to two.", options: ["A clear path to grow", "Regular pay increases", "The role as described", "A supportive manager", "A stable team", "Location or flexibility"], shows: "answer", employer_sees: "Both sides, with any difference", checks: ["leave_early"], pick: 2 },
+  { key: "growth", part: "stay", text: "Where do you want to be in two or three years?", options: ["Same work, larger scope", "The next grade", "Leading a team", "A deeper specialist", "Not sure yet"], shows: "answer", employer_sees: "The answer, beside the growth the role offers", checks: ["career_growth"] },
+  { key: "manager", part: "stay", text: "Which way of working with a manager helps you most?", options: ["Close guidance", "Regular check-ins", "Freedom with clear goals", "No strong preference"], shows: "answer", employer_sees: "The answer, beside the role's manager style", checks: ["manager_fit"] },
+  { key: "daily_work", part: "stay", text: "Do you know the daily work of this role, including its hard parts, and does it suit you?", options: ["I know it and it suits me", "Most of it suits me, and I have questions", "I do not know it well yet", "Some of it does not suit me"], shows: "answer", employer_sees: "The answer", checks: ["daily_work", "true_picture"] },
+  { key: "hiring", part: "join", text: "How has this hiring process been for you so far?", options: ["Clear and quick", "Fine so far", "Slow or unclear"], shows: "answer", employer_sees: "The answer", checks: ["hiring_experience"] },
 ];
+const JOIN_STAY_QUESTIONS = QUESTIONS.map(({ shows, phrases: _phrases, pick = 1, ordered = false, ...rest }) => ({
+  ...rest, pick, ordered, private: shows !== "answer", notice: shows === "topic" ? PRIVATE : shows === "choices" ? CHOICE_ONLY : null,
+}));
 
 function joinStayState(application: Application) {
   const runtime = readRuntime(application);
   return {
-    intro: "A few questions about joining and staying. Answer in your own words. You can skip any question.",
+    intro: "About twelve short questions about joining and staying. Choose an answer, and add one short explanation if you like. You can skip any question.",
     questions: JOIN_STAY_QUESTIONS,
     answers: runtime.joinStay,
     finished: runtime.joinStayFinished,
@@ -173,18 +184,18 @@ function joinStayState(application: Application) {
   };
 }
 
-/** One answer as the hiring team reads it beside the question. */
-function joinStayWords(answer: unknown): string {
-  if (answer === null || answer === undefined) return "";
-  if (typeof answer === "string") return answer;
-  if (Array.isArray(answer)) return answer.map(joinStayWords).filter(Boolean).join("; ");
-  if (typeof answer === "object") {
-    return Object.entries(answer as Record<string, unknown>)
-      .map(([, value]) => joinStayWords(value))
-      .filter(Boolean)
-      .join(", ");
+const lowerFirst = (word: string) => (/^.[A-Z]/.test(word) ? word : word.charAt(0).toLowerCase() + word.slice(1));
+const listed = (words: string[]) => [words[0], ...words.slice(1).map(lowerFirst)].join(", ");
+
+/** One answer as every employer account reads it: a private answer is its topic only. */
+function joinStayWords(question: DemoQuestion, answer: unknown): string {
+  const given = answer as { choices?: string[]; explanation?: string | null } | null;
+  if (!given?.choices?.length) return "The candidate chose not to answer.";
+  const words = given.choices.map((choice) => question.phrases?.[choice] ?? choice);
+  if (question.shows === "topic") {
+    return words[0] === "Nothing in particular" ? "Private answer. No topic raised." : `Private answer. Topic for discussion: ${lowerFirst(listed(words))}.`;
   }
-  return String(answer);
+  return question.shows === "answer" && given.explanation ? `${listed(words)}. "${given.explanation}"` : `${listed(words)}.`;
 }
 
 const JOIN_BASE = "/api/v2/assessments/conversations/links/:id/join-stay";
@@ -196,7 +207,8 @@ route("GET", JOIN_BASE, ({ params }) => {
 route("PUT", JOIN_BASE, ({ params, body }) => {
   const { key, answer } = (body ?? {}) as { key?: string; answer?: unknown };
   if (!JOIN_STAY_QUESTIONS.some((question) => question.key === key)) throw refuse(422, "That is not one of the questions.");
-  if (typeof answer === "string" && answer.trim().split(/\s+/).length > 120) throw refuse(422, "Keep your answer to 120 words or fewer.");
+  const explanation = (answer as { explanation?: unknown } | null)?.explanation;
+  if (typeof explanation === "string" && (explanation.length > 400 || explanation.trim().split(/\s+/).length > 40)) throw refuse(422, "Keep the explanation to 40 words or fewer.");
   return change((draft) => {
     const application = myApplication(draft, params.id);
     startable(draft, application);
@@ -212,7 +224,7 @@ route("POST", `${JOIN_BASE}/finish`, ({ params }) =>
     const runtime = runtimeOf(application);
     runtime.joinStayFinished = true;
     application.assessment.joinStay = Object.fromEntries(
-      JOIN_STAY_QUESTIONS.map((question) => [question.text, joinStayWords(runtime.joinStay[question.key])]),
+      QUESTIONS.filter((question) => question.key in runtime.joinStay).map((question) => [question.text, joinStayWords(question, runtime.joinStay[question.key])]),
     );
     return joinStayState(application);
   }),
@@ -259,41 +271,35 @@ route("GET", "/api/v2/assessments/invitations/:token", ({ params }) => {
   const assessment = `/portal/assessments/${application.id}`;
   if (status === "in progress") return out("in_progress", "You have started this assessment. Carry on from the question you are on.", assessment);
   if (jobClosed(state, application)) return out("window_closed", "This job posting has closed, so the assessment is no longer open. Nothing you have already sent is lost.");
-  return out("ready", "Your assessment is ready. It is an AI interview of up to an hour.", assessment);
+  return out("ready", "Your assessment is ready. It is an AI interview of up to ninety minutes.", assessment);
 });
 
-// ── Proctoring: the rules and the session; what is recorded is decided in
-// candidate-interview.ts and worded in ../proctoring.ts ─────────────────────
+// ── Conversation notes: what is noted and the session; what is recorded is
+// decided in candidate-interview.ts and worded in ../proctoring.ts ──────────
 
 export const CONFIG = {
-  max_warnings: MAX_WARNINGS,
   focus_loss_ignore_under_seconds: 2,
   display_check_interval_seconds: 5,
   heartbeat_interval_seconds: 10,
-  integrity_failure_termination_seconds: 60,
   mouse_sample_hz: 10,
   max_keystroke_samples: 2000,
   event_batch_max: 50,
 };
 
-/** The rules shown before the interview (`phrasing.candidate_rules`): no camera, no recording. */
+/** What the candidate is told is noted (`phrasing.candidate_rules`). */
 export const RULES = [
-  "Vivekium AI interviews you in text. Type your answers, or use the microphone where it is offered: your speech is sent to Vivekium's speech recognition providers (Sarvam AI in India, and Amazon Web Services as a backup) and becomes text in the box as you speak, and you can correct it before you send. Vivekium does not store your voice, and no video is taken.",
-  "Stay in fullscreen and keep this window in front until you finish. Each of these counts as one attempt to break the rules: leaving fullscreen, switching tab or leaving the window, trying to copy or paste, typing far faster than you did earlier, and entering an answer very quickly after a long pause. You are warned for the first three. The interview is never stopped for them: you can always finish, and every attempt is recorded for the hiring team.",
-  "Copying, cutting, pasting, dragging text and keyboard shortcuts are blocked, and every attempt is noted in the report.",
-  "Abuse, and attempts to make the AI do anything other than interview you, are recorded and lower your result.",
-  "The interview has 25 questions for Entry Level and Junior roles and 15 for Managerial roles and above, asked one at a time. A short answer may get one follow-up question. An answer you send is final.",
-  "One clock of 60 minutes covers the whole interview, measured by our server. It stops while the next question is being prepared, and it keeps running if you lose your internet connection. When the time runs out, the interview ends with the answers you have sent.",
+  "We note if you leave the screen, paste text, or if another voice is heard.",
+  "Please answer on one device.",
 ];
 
 /** The interview never pauses for a device: a lost microphone only hides the mic. */
 export const NO_PAUSE = { paused: false, message: null, grace_deadline_at: null, pauses_used: 0, max_pauses: 0 };
 export const PROCTORING = "/api/v2/proctoring";
 
-route("GET", `${PROCTORING}/config`, () => ({ config: CONFIG, max_warnings: CONFIG.max_warnings, candidate_rules: RULES }));
+route("GET", `${PROCTORING}/config`, () => ({ config: CONFIG, candidate_rules: RULES }));
 
 route("POST", `${PROCTORING}/links/:id/session`, ({ params, body }) => {
-  if ((body as { consent?: unknown } | undefined)?.consent !== true) throw refuse(422, "Agree to the monitoring rules before you start.");
+  if ((body as { consent?: unknown } | undefined)?.consent !== true) throw refuse(422, "Agree to what is noted before you start.");
   return change((draft) => {
     const application = myApplication(draft, params.id);
     ready(draft, application);
@@ -305,8 +311,6 @@ route("POST", `${PROCTORING}/links/:id/session`, ({ params, body }) => {
       session_id: runtime.sessionId,
       conversation_id: conversationId(application.id),
       status: "active",
-      warnings_used: warningsUsed(runtime.events),
-      max_warnings: CONFIG.max_warnings,
       consented_at: application.assessment.consentedAt ?? now(),
       config: CONFIG,
       pause: NO_PAUSE,

@@ -1,359 +1,415 @@
 "use client";
 
 /**
- * The parts a candidate's table row and narrow-screen card share: the four documents
- * and the menu, the one-line skill results, and the details that open under
- * the row.
+ * The cells of one Candidates list row that do something: the grade chip, the
+ * exact words of where an unfinished candidate stands (with Try again and the
+ * corrected address), the Action control, and the row's menu.
  *
- * An action the reader has no permission for is left out. One that is not
- * available YET stays in its place and says why (hover, focus or press), so
- * the buttons line up from row to row and nobody has to guess.
+ * Build document 2026-12-27, section 10. The browser decides nothing: every
+ * word, every option and whether a candidate is finished come from the server.
  */
 
 import * as React from "react";
-import {
-  Check,
-  Download,
-  FileText,
-  Loader2,
-  MoreHorizontal,
-  Play,
-  ScrollText,
-  X,
-  type LucideIcon,
-} from "lucide-react";
+import Link from "next/link";
+import { ChevronDown, MoreHorizontal, type LucideIcon } from "lucide-react";
 
-import { VivekiumAiMark } from "@/components/brand";
-import { downloadFile } from "@/lib/download";
-import type { EvidenceTag, RankedCandidate } from "@/lib/types";
+import { apiPost } from "@/lib/api";
+import type { RankedCandidate } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { EvidenceTags, NEGATIVE_PREFIX, POSITIVE_PREFIX } from "@/components/evidence-tags";
-import { ProcurementBadge } from "@/components/procurement-badge";
-import { resumeTabUrl } from "@/components/resume-viewer";
+import { bandClassName } from "@/components/rating-label";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 type OnRow = (row: RankedCandidate) => void;
 
-/** What a row can open. A missing handler means the reader may not. */
-export interface RowHandlers {
-  canOpenResume?: boolean;
-  onOpenReport?: OnRow;
-  canDownloadReport?: boolean;
-  onOpenVideo?: OnRow;
-  /** The rest of the actions, in menu order. */
-  menu: Array<{ label: string; icon: LucideIcon; open: OnRow }>;
-}
+/** The V-HINT grade words on the product's one violet ramp. */
+const GRADE_BAND: Record<string, string> = {
+  "Very High": "Highly Matching",
+  High: "Matching",
+  Medium: "Partly Matching",
+  Low: "Not Matching",
+};
 
-/** In a table too narrow for the words, each action is its icon alone: a
- *  square, with its name and state in a tooltip and for screen readers. */
-const COMPACT = "[@container(max-width:903px)]:w-8 [@container(max-width:903px)]:px-0";
-const WORD = "[@container(max-width:903px)]:hidden";
-/** A little less room: the words stay and the space around them shrinks. */
-const TIGHT = "[@container(min-width:904px)_and_(max-width:1055px)]:gap-1 [@container(min-width:904px)_and_(max-width:1055px)]:px-1.5";
-const ACTION = cn("h-8 gap-1.5 px-2 max-lg:h-11 max-lg:w-full", COMPACT, TIGHT);
-const NOT_YET = "border-dashed bg-transparent font-normal shadow-none";
-
-/** What an action is, on hover and on keyboard focus. */
-function Tip({ text, children }: { text: string; children: React.ReactElement }) {
+/** A V-HINT or Join grade: the word, always printed, on the rating ramp. */
+export function GradeChip({ grade }: { grade: string }) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent>{text}</TooltipContent>
-    </Tooltip>
+    <span
+      className={cn(
+        "inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-chip font-bold leading-tight",
+        bandClassName(GRADE_BAND[grade] ?? null),
+      )}
+    >
+      {grade}
+    </span>
   );
 }
 
-function RowAction({
-  icon: Icon,
-  label,
-  name,
-  reason,
-  busy = false,
-  thinking = false,
-  onClick,
-}: {
-  icon: LucideIcon;
-  /** The word on the button. */
-  label: string;
-  /** What a screen reader hears; starts with the word on the button. */
-  name: string;
-  /** Why this cannot be opened yet; null when it can. */
-  reason?: string | null;
-  busy?: boolean;
-  /** Vivekium AI is working on what this opens: the animated mark replaces the icon. */
-  thinking?: boolean;
-  onClick: () => void;
-}) {
-  const { toast } = useToast();
-  const says = reason ? `${name}. ${reason}` : name;
-  return (
-    <Tip text={says}>
-      <Button
-        variant="outline"
-        size="sm"
-        className={cn(ACTION, reason && NOT_YET)}
-        aria-label={says}
-        aria-disabled={reason ? true : undefined}
-        aria-busy={busy || undefined}
-        onClick={() => {
-          if (busy) return;
-          if (reason) toast({ title: `${label} is not available yet`, description: reason });
-          else onClick();
-        }}
-      >
-        {busy ? (
-          <Loader2 className="animate-spin" aria-hidden="true" />
-        ) : thinking ? (
-          <VivekiumAiMark size={16} thinking />
-        ) : (
-          <Icon aria-hidden="true" />
-        )}
-        <span className={WORD}>{label}</span>
-      </Button>
-    </Tip>
-  );
-}
+/** The Not shortlisted reasons, owner copy (section 10). The codes are the
+ *  server's `hiring_pipeline.NOT_SHORTLISTED_REASONS`. */
+export const NOT_SHORTLISTED_REASONS: ReadonlyArray<readonly [string, string]> = [
+  ["must_have_not_proven", "Must-have not proven"],
+  ["overall_not_suitable", "Overall grade not suitable for this job"],
+  ["compensation_not_matching", "Compensation not matching"],
+  ["joining_date_not_suitable", "Joining date not suitable"],
+  ["another_candidate_selected", "Another candidate selected"],
+  ["candidate_withdrew", "Candidate withdrew"],
+  ["other", "Other"],
+];
 
-/** Only an assessment taken before the AI interview can have a stored video.
- *  An interview records none, so its row has no Video action at all. */
-export const hasStoredVideo = (row: RankedCandidate): boolean => row.video_status === "Ready";
+const errorText = (e: unknown) => (e instanceof Error ? e.message : undefined);
 
-const NO_RESUME = "This candidate has no resume on file.";
-
-export function RowActions({
+/** Not shortlisted needs one reason; Other needs its box filled. The reason
+ *  is the company's and is never sent to the candidate. */
+function NotShortlistedDialog({
   row,
-  handlers,
-  children,
+  onClose,
+  onDone,
 }: {
-  row: RankedCandidate;
-  handlers: RowHandlers;
-  /** One more control in the same grid. */
-  children?: React.ReactNode;
+  row: RankedCandidate | null;
+  onClose: () => void;
+  onDone: () => void;
 }) {
   const { toast } = useToast();
-  const [saving, setSaving] = React.useState(false);
-  const who = row.full_name;
-  const noReport = row.has_report
-    ? null
-    : row.vhint_report_detail || "There is no V-HINT Analysis for this candidate yet.";
-  // A report on its way opens too: the dialog shows it being written.
-  const writing = row.vhint_report_status === "Processing";
-  const cannotOpen = writing ? null : noReport;
-  const resume = row.has_resume
-    ? resumeTabUrl({
-        profileId: row.profile_id,
-        resumeFileName: row.resume_filename,
-        resumeMimeType: row.resume_mime_type,
-      })
-    : null;
+  const [reason, setReason] = React.useState("");
+  const [other, setOther] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const name = React.useId();
+  React.useEffect(() => {
+    setReason("");
+    setOther("");
+  }, [row?.link_id]);
+  const ready = reason !== "" && (reason !== "other" || other.trim() !== "");
 
-  const savePdf = async () => {
-    setSaving(true);
+  const save = async () => {
+    if (!row || !ready) return;
+    setBusy(true);
     try {
-      await downloadFile(`/api/v2/vhint/links/${row.link_id}/pdf`);
-    } catch (e) {
-      toast({
-        title: "The PDF was not downloaded",
-        description: e instanceof Error ? e.message : undefined,
-        variant: "destructive",
+      await apiPost(`/pipeline/applications/${row.link_id}/change-status`, {
+        status: "rejected",
+        reason,
+        remarks: reason === "other" ? other.trim() : null,
       });
+      toast({ title: `${row.full_name}: Not shortlisted` });
+      onDone();
+      onClose();
+    } catch (e) {
+      toast({ title: "The decision was not saved", description: errorText(e), variant: "destructive" });
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
 
   return (
-    <div
-      data-row-actions
-      className="flex items-center gap-1.5 [@container(max-width:1055px)]:gap-1 max-lg:grid max-lg:grid-cols-2 max-lg:gap-2"
-    >
-      {!handlers.canOpenResume ? null : resume ? (
-        // A real link, so middle-click and "open in new window" work.
-        <Tip text={`Resume of ${who}, opens in a new tab`}>
-          <Button asChild variant="outline" size="sm" className={ACTION}>
-            <a href={resume} target="_blank" rel="noopener" aria-label={`Resume of ${who}, opens in a new tab`}>
-              <FileText aria-hidden="true" />
-              <span className={WORD}>Resume</span>
-            </a>
+    <Dialog open={row !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Not shortlisted: {row?.full_name}</DialogTitle>
+          <DialogDescription>
+            Choose one reason. It is kept for your company and never sent to the candidate.
+          </DialogDescription>
+        </DialogHeader>
+        <fieldset className="space-y-2">
+          <legend className="sr-only">Reason</legend>
+          {NOT_SHORTLISTED_REASONS.map(([code, label]) => (
+            <label key={code} className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name={name}
+                value={code}
+                checked={reason === code}
+                onChange={() => setReason(code)}
+                className="h-4 w-4 accent-foreground"
+              />
+              {label}
+            </label>
+          ))}
+        </fieldset>
+        {reason === "other" ? (
+          <div className="space-y-1.5">
+            <Label htmlFor={`${name}-other`}>The reason</Label>
+            <Textarea
+              id={`${name}-other`}
+              rows={3}
+              value={other}
+              onChange={(e) => setOther(e.target.value)}
+              required
+            />
+          </div>
+        ) : null}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
           </Button>
-        </Tip>
-      ) : (
-        <RowAction
-          icon={FileText}
-          label="Resume"
-          name={`Resume of ${who}`}
-          reason={NO_RESUME}
-          onClick={() => undefined}
-        />
-      )}
-      {handlers.onOpenReport ? (
-        <RowAction
-          icon={ScrollText}
-          label="V-HINT"
-          name={
-            writing
-              ? `V-HINT Analysis of ${who} is being written. Click to see its progress`
-              : `V-HINT Analysis of ${who}`
-          }
-          reason={cannotOpen}
-          thinking={writing}
-          onClick={() => handlers.onOpenReport?.(row)}
-        />
-      ) : null}
-      {handlers.canDownloadReport ? (
-        <RowAction
-          icon={Download}
-          label="PDF"
-          name={saving ? `PDF for ${who} is downloading` : `PDF of the V-HINT Analysis of ${who}`}
-          reason={noReport}
-          busy={saving}
-          onClick={() => void savePdf()}
-        />
-      ) : null}
-      {handlers.onOpenVideo && hasStoredVideo(row) ? (
-        <RowAction
-          icon={Play}
-          label="Video"
-          name={`Stored video of ${who}`}
-          onClick={() => handlers.onOpenVideo?.(row)}
-        />
-      ) : null}
-      {handlers.menu.length ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 w-8 px-0 max-lg:h-11 max-lg:w-full"
-              aria-label={`More actions for ${who}`}
-            >
-              <MoreHorizontal aria-hidden="true" />
-              <span className="lg:hidden">More</span>
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {handlers.menu.map(({ label, icon: Icon, open }) => (
-              <DropdownMenuItem key={label} className="gap-2 max-lg:min-h-11" onSelect={() => open(row)}>
-                <Icon className="h-4 w-4" aria-hidden="true" />
-                {label}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : null}
-      {children}
+          <Button disabled={!ready || busy} onClick={() => void save()}>
+            Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Action: Shortlist, Hold, Not shortlisted; after Shortlist the same control
+ *  offers Interview, Offer and Joined. An unfinished candidate cannot be
+ *  acted on, and the server refuses it too. */
+export function DecisionCell({
+  row,
+  canMoveTo,
+  onChanged,
+}: {
+  row: RankedCandidate;
+  canMoveTo?: (stage: string) => boolean;
+  onChanged: () => void;
+}) {
+  const { toast } = useToast();
+  const [busy, setBusy] = React.useState(false);
+  const [rejecting, setRejecting] = React.useState<RankedCandidate | null>(null);
+  const options = row.decision_options.filter((o) => canMoveTo?.(o.status));
+
+  const move = async (status: string, label: string) => {
+    if (status === "rejected") {
+      setRejecting(row);
+      return;
+    }
+    setBusy(true);
+    try {
+      await apiPost(`/pipeline/applications/${row.link_id}/change-status`, { status });
+      toast({ title: `${row.full_name}: ${label}` });
+      onChanged();
+    } catch (e) {
+      toast({ title: "The decision was not saved", description: errorText(e), variant: "destructive" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  let control: React.ReactNode;
+  if (row.progress_state !== "finished" || !canMoveTo) {
+    control = <span className="text-xs">{row.progress_state === "finished" ? row.decision_label ?? "" : "Inactive"}</span>;
+  } else if (!row.decision_label) {
+    // No decision yet: the three decisions side by side.
+    control = (
+      <div className="flex items-center gap-1">
+        {options.map((o) => (
+          <Button
+            key={o.status}
+            size="sm"
+            variant={o.status === "shortlisted" ? "default" : "outline"}
+            className="h-8 px-2"
+            disabled={busy}
+            onClick={() => void move(o.status, o.label)}
+          >
+            {o.label}
+          </Button>
+        ))}
+      </div>
+    );
+  } else if (options.length === 0) {
+    control = <span className="text-xs font-semibold">{row.decision_label}</span>;
+  } else {
+    control = (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-8 gap-1 px-2.5"
+            disabled={busy}
+            aria-label={`${row.decision_label}. Next step for ${row.full_name}`}
+          >
+            {row.decision_label}
+            <ChevronDown aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {options.map((o) => (
+            <DropdownMenuItem key={o.status} onSelect={() => void move(o.status, o.label)}>
+              {o.label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
+  return (
+    <div data-decision>
+      {control}
+      <NotShortlistedDialog row={rejecting} onClose={() => setRejecting(null)} onDone={onChanged} />
     </div>
   );
 }
 
-type SkillGroup = "must_have" | "nice_to_have";
+/** The one assessment email did not reach the candidate: correct the
+ *  address and send it there. */
+function CorrectAddressDialog({
+  row,
+  onClose,
+  onDone,
+}: {
+  row: RankedCandidate | null;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { toast } = useToast();
+  const [email, setEmail] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const id = React.useId();
+  React.useEffect(() => setEmail(""), [row?.link_id]);
 
-const inGroup = (row: RankedCandidate, group: SkillGroup | null): EvidenceTag[] =>
-  row.evidence_tags.filter((tag) => (tag.skill_group ?? null) === group);
+  const send = async () => {
+    if (!row) return;
+    setBusy(true);
+    try {
+      await apiPost(`/pipeline/applications/${row.link_id}/assessment-email`, { email: email.trim() });
+      toast({ title: "The assessment email was sent to the corrected address" });
+      onDone();
+      onClose();
+    } catch (e) {
+      toast({ title: "The email was not sent", description: errorText(e), variant: "destructive" });
+    } finally {
+      setBusy(false);
+    }
+  };
 
-/** What to say where there is no tag to show. */
-const noTags = (row: RankedCandidate) =>
-  row.ai_match_status === "scored"
-    ? "None evidenced"
-    : row.ai_match_label
-      ? "Not listed"
-      : row.ai_match_status_word ?? "Not checked yet";
-
-/** One list of the job's skills on one line, cut short when it does not fit;
- *  the whole line is in its title and in the row's details. */
-export function SkillLine({ row, group }: { row: RankedCandidate; group: SkillGroup }) {
-  const tags = inGroup(row, group);
-  if (tags.length === 0) return <span className="text-xs">{noTags(row)}</span>;
-  const say = (tag: EvidenceTag) =>
-    `${tag.polarity === "positive" ? POSITIVE_PREFIX : NEGATIVE_PREFIX} ${tag.text}`;
   return (
-    <p className="truncate text-xs" title={tags.map(say).join("\n")}>
-      {tags.map((tag) => (
-        <span key={`${tag.polarity}:${tag.text}`} data-polarity={tag.polarity} className="mr-2.5">
-          {tag.polarity === "positive" ? (
-            <Check className="mr-0.5 inline h-3.5 w-3.5 text-violet-700" aria-hidden="true" />
-          ) : (
-            <X className="mr-0.5 inline h-3.5 w-3.5" aria-hidden="true" />
-          )}
-          <span className="sr-only">
-            {tag.polarity === "positive" ? POSITIVE_PREFIX : NEGATIVE_PREFIX}{" "}
-          </span>
-          {tag.text}
-        </span>
-      ))}
-    </p>
+    <Dialog open={row !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Correct the address</DialogTitle>
+          <DialogDescription>
+            The assessment email to {row?.email ?? "this candidate"} did not reach them. Enter the
+            correct address and it is sent there.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-1.5">
+          <Label htmlFor={id}>Email address</Label>
+          <Input id={id} type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={busy || !email.includes("@")} onClick={() => void send()}>
+            Send
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+/** The V-HINT cell of an unfinished candidate: the exact words, Try again for
+ *  a failed report, the billing link while it waits for credits, and the
+ *  corrected address for an email that bounced. */
+export function ProgressCell({
+  row,
+  canSend,
+  onChanged,
+}: {
+  row: RankedCandidate;
+  canSend: boolean;
+  onChanged: () => void;
+}) {
+  const { toast } = useToast();
+  const [busy, setBusy] = React.useState(false);
+  const [correcting, setCorrecting] = React.useState<RankedCandidate | null>(null);
+
+  const retry = async () => {
+    setBusy(true);
+    try {
+      await apiPost(`/api/v2/vhint/links/${row.link_id}/retry`);
+      toast({ title: "The report is being prepared again" });
+      onChanged();
+    } catch (e) {
+      toast({ title: "It could not be started again", description: errorText(e), variant: "destructive" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <div className="grid grid-cols-[8.5rem_minmax(0,1fr)] gap-3 py-1">
-      <dt className="font-semibold">{label}</dt>
-      <dd className="min-w-0">{children}</dd>
-    </div>
+    <span className="flex min-w-0 items-center gap-2 text-xs">
+      <span className="truncate" title={row.progress ?? undefined}>
+        {row.progress}
+      </span>
+      {row.progress_state === "failed" ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void retry()}
+          className="shrink-0 font-semibold underline underline-offset-4"
+        >
+          Try again
+        </button>
+      ) : null}
+      {row.progress_state === "waiting_credits" ? (
+        <Link href="/org/billing" className="shrink-0 font-semibold underline underline-offset-4">
+          Plans
+        </Link>
+      ) : null}
+      {row.can_correct_address && canSend ? (
+        <button
+          type="button"
+          onClick={() => setCorrecting(row)}
+          className="shrink-0 font-semibold underline underline-offset-4"
+        >
+          Correct address
+        </button>
+      ) : null}
+      <CorrectAddressDialog row={correcting} onClose={() => setCorrecting(null)} onDone={onChanged} />
+    </span>
   );
 }
 
-/** Everything that used to make a row tall. */
-export function CandidateDetails({ row, handlers }: { row: RankedCandidate; handlers: RowHandlers }) {
-  const lists: Array<[string, EvidenceTag[]]> = [
-    ["Must-have skills", inGroup(row, "must_have")],
-    ["Nice-to-have skills", inGroup(row, "nice_to_have")],
-    ["Experience and role", inGroup(row, null)],
-  ];
-  const notes = [
-    row.applicant_label,
-    row.profile_age === "old" ? row.profile_age_label : null,
-    row.is_new_candidate ? "New candidate" : null,
-    row.archived_at ? "Archived" : null,
-  ].filter(Boolean);
+export interface MenuItem {
+  label: string;
+  icon: LucideIcon;
+  open: OnRow;
+  /** Offered only for the rows where what it opens exists. */
+  shown?: (row: RankedCandidate) => boolean;
+}
+
+/** Everything else about a candidate, behind one small button. */
+export function RowMenu({ row, items: all }: { row: RankedCandidate; items: MenuItem[] }) {
+  const items = all.filter(({ shown }) => !shown || shown(row));
+  if (!items.length) return null;
   return (
-    <div className="grid gap-x-10 gap-y-5 text-xs lg:grid-cols-2">
-      <dl className="space-y-3">
-        {lists.map(([title, tags]) =>
-          tags.length || title !== "Experience and role" ? (
-            <div key={title}>
-              <dt className="mb-1.5 font-semibold">{title}</dt>
-              <dd>{tags.length ? <EvidenceTags tags={tags} /> : noTags(row)}</dd>
-            </div>
-          ) : null,
-        )}
-      </dl>
-      <dl>
-        <Fact label="Source">
-          <ProcurementBadge type={row.source_type} label={row.source_type_label} />
-          {notes.length ? <span className="mt-1 block">{notes.join(", ")}</span> : null}
-        </Fact>
-        <Fact label="CTC Match">{row.ctc_match_label ?? "Not stated"}</Fact>
-        <Fact label="Notice Period">{row.notice_period_label ?? "Not stated"}</Fact>
-        <Fact label="Education">{row.education_match_label ?? "Not stated"}</Fact>
-        <Fact label="Background Check">{row.bgv_status_label ?? "Not Started"}</Fact>
-        {handlers.onOpenReport ? (
-          <Fact label="V-HINT Analysis">
-            {row.vhint_report_status === "Processing" ? (
-              <span className="inline-flex items-center gap-2">
-                <VivekiumAiMark size={16} thinking />
-                {row.vhint_report_detail || "The V-HINT Analysis is being written."}
-              </span>
-            ) : row.has_report ? (
-              "Ready to read."
-            ) : (
-              row.vhint_report_detail || "Not available yet."
-            )}
-          </Fact>
-        ) : null}
-        {handlers.onOpenVideo && hasStoredVideo(row) ? (
-          <Fact label="Video">{row.video_status_detail || "Stored from an earlier assessment."}</Fact>
-        ) : null}
-      </dl>
-    </div>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 w-7 shrink-0 px-0 max-md:h-11 max-md:w-11"
+          aria-label={`More for ${row.full_name}`}
+        >
+          <MoreHorizontal aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        {items.map(({ label, icon: Icon, open }) => (
+          <DropdownMenuItem key={label} className="gap-2" onSelect={() => open(row)}>
+            <Icon className="h-4 w-4" aria-hidden="true" />
+            {label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

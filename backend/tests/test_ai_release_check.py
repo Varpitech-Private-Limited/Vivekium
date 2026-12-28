@@ -20,18 +20,8 @@ from harness.doubles import interview_model, vhint_model
 WORKFLOWS = pathlib.Path(__file__).resolve().parents[2] / ".github" / "workflows"
 NAME = "pickready.ai_release_check"
 LINE = re.compile(r"ai_release_check part=[A-Za-z ]+ seconds=\d+ passed=[a-z_,]+ failed=[a-z_,]+")
-#: An interview also says which questions stayed unwritten: positions and the code's own reasons.
-WHY = re.compile(r"ai_release_check part=[A-Za-z ]+ unconfirmed=(none|([a-z]+-\d+/[A-Za-z0-9' ]+=\d+,?)+)")
-
-
-def _review(request: dict) -> dict:
-    good = "set(" in request["code"]
-    return {
-        "band": "strong" if good else "weak", "syntax_ok": True,
-        "reasoning": " ".join(["The program reads the line and the result follows from what it does with it."] * 6),
-        "strengths": ["It reads the line."], "gaps": [] if good else ["It counts characters."],
-        "citations": ["input()"],
-    }
+#: An interview also says what stayed unwritten: the set or a rubric, and the code's own reasons.
+WHY = re.compile(r"ai_release_check part=[A-Za-z ]+ unconfirmed=(none|([a-z]+/[A-Za-z0-9_' -]+=\d+,?)+)")
 
 
 def _summary(_pack: str) -> dict:
@@ -56,8 +46,6 @@ class Models:
         said = messages[1]["content"]
         if task in interview_model.ANSWERS:
             reply = interview_model.ANSWERS[task](json.loads(said))
-        elif task == "coding_quality_review":
-            reply = _review(json.loads(said))
         elif task == "project_evidence":
             reply = _summary(said)
         else:
@@ -98,29 +86,20 @@ def test_a_sound_sample_passes_and_the_log_holds_no_content(part, monkeypatch, c
     assert LINE.fullmatch(line) and line.endswith("failed=none"), line
 
 
-def _flat(task, reply):
-    return {**reply, "band": "strong", "gaps": []} if task == "coding_quality_review" else reply
-
-
-def _dashed(task, reply):
-    return {**reply, "gaps": ["It counts" + chr(8212) + "characters."]} if task == "coding_quality_review" else reply
-
-
 def _uncited(task, reply):
     return {**reply, "capabilities": []} if task == "project_evidence" else reply
 
 
 def _dashed_question(task, reply):
-    return {**reply, "question": reply["question"].replace(" on ", " " + chr(8212) + " on ", 1)} \
-        if "question" in reply else reply
+    if "questions" not in reply:
+        return reply
+    return {**reply, "questions": [{**q, "question": q["question"].replace(", ", " " + chr(8212) + " ", 1)}
+                                   for q in reply["questions"]]}
 
 
 @pytest.mark.parametrize(("part", "spoil", "check"), [
-    ("coding review", _flat, "good_above_weak"),
-    ("coding review", _flat, "persuading_earns_nothing"),
-    ("coding review", _dashed, "no_em_dash"),
     ("project summary", _uncited, "cites_the_files"),
-    ("Data Engineer", _dashed_question, "every_position_written"),
+    ("Data Engineer", _dashed_question, "every_sub_parameter_covered"),
 ])
 def test_a_failed_check_is_named_and_is_a_failed_message(part, spoil, check, monkeypatch, caplog) -> None:
     monkeypatch.setattr(llm_router, "invoke_llm", Models(spoil))
@@ -130,9 +109,10 @@ def test_a_failed_check_is_named_and_is_a_failed_message(part, spoil, check, mon
     assert LINE.fullmatch(line) and check in line.rsplit("failed=", 1)[1].split(","), line
 
 
-def test_a_narrative_with_a_figure_is_a_failed_message(monkeypatch, caplog) -> None:
+def test_a_report_remark_stating_a_score_is_a_failed_message(monkeypatch, caplog) -> None:
     def figure(task, reply):
-        return {**reply, "narrative": reply["narrative"] + " That is 80% of the work."} if "narrative" in reply else reply
+        return {**reply, "remark": reply["remark"] + " That is a score of eighty out of a hundred."} \
+            if "remark" in reply else reply
 
     monkeypatch.setattr(llm_router, "invoke_llm", Models(figure))
     assert _send("report narrative") == [{"itemIdentifier": "ai-release-check"}]

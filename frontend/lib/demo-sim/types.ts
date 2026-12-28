@@ -115,8 +115,12 @@ export interface Assessment {
   turns: Turn[];
   /** Words only, filled when the assessment is complete. */
   report: Report | null;
-  /** Where the report of a sample application stands instead: still being written, waiting for the session's record, or given up. */
-  unwritten?: "writing" | "session" | "failed";
+  /** Where the report stands instead: still being written, waiting for the session's record, waiting for credits, or given up. */
+  unwritten?: "writing" | "session" | "credits" | "failed";
+  /** A finished report held until the company has the credits for it (build document section 11). */
+  heldReport?: Report;
+  /** Extra minutes the employer allowed before the start; only the minutes, never a reason. */
+  extraMinutes?: number;
 }
 
 export type Outcome = "Selected" | "Not proceeding" | "Withdrawn";

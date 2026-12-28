@@ -95,10 +95,7 @@ function consentState(consented: boolean) {
 const STUB_BRIDGE: ProctoringBridge = {
   status: "active",
   sessionId: "ps-1",
-  warningsUsed: 0,
-  maxWarnings: 3,
   endedMessage: null,
-  onWarning: vi.fn(),
   fieldHooksFor: () => ({
     onFieldFocus: vi.fn(),
     onFieldBlur: vi.fn(),

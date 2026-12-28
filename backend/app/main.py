@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api import ai_feedback
+from app.api import assessment_extra_time
 from app.api import health as health_api
 from app.api import leadership as leadership_api
 from app.api import (
@@ -51,7 +52,6 @@ from app.api import (
     telemetry,
     uploads,
     vhint,
-    videos,
     voice_relay,
 )
 from app.core.config import get_settings
@@ -306,10 +306,6 @@ app.include_router(
 app.include_router(
     employer_pages.router, prefix=f"{API_PREFIX}/employers", tags=["employers"]
 )
-# Client-portal video access (2026-09-05 dashboard/Executive Profile/video
-# spec, sections 15-19): metadata plus the audited preview/download URLs.
-# Mounted at one path only, new in this release with no v1/v2 split to honour.
-app.include_router(videos.router, prefix=f"{API_PREFIX}/videos", tags=["videos"])
 # The V-HINT access panel, its BGV section and the candidate's download
 # consent (Phase 4 steps 5 and 6).
 app.include_router(
@@ -361,6 +357,7 @@ app.include_router(companies.router, prefix="/api/v2/companies", tags=["companie
 app.include_router(matching.router, prefix="/api/v2/matching", tags=["matching-v2"])
 app.include_router(emails.router, prefix="/api/v2/emails", tags=["emails-v2"])
 app.include_router(pipeline.router, prefix="/api/v2/pipeline", tags=["pipeline-v2"])
+app.include_router(assessment_extra_time.router, prefix="/api/v2/pipeline", tags=["pipeline-v2"])
 # The Provider Portal spec names its routes under /api/v2/provider. Same
 # router object as the v1 mount above — one implementation, two prefixes.
 app.include_router(provider.router, prefix="/api/v2/provider", tags=["provider-v2"])

@@ -72,7 +72,6 @@ from app.services import object_storage
 from app.services import profile_autofill
 from app.services.rate_limit import rate_limit
 from app.services import application_validation
-from app.services import assessment_contract
 from app.services import candidate_identity
 from app.services import candidate_updates
 from app.services import candidate_profile_form as profile_form
@@ -779,8 +778,9 @@ async def save_profile_form(
 
 # ── Data-retention choices (Consent & Privacy spec, 2026-09-05) ─────────────
 #
-# Two consents the candidate controls from My Profile, stored on their own
-# candidate record beside the databank consent they extend. True means retain
+# One consent the candidate controls from My Profile, stored on their own
+# candidate record beside the databank consent it extends. The second, keeping
+# a stored video, went with video playback (owner, 2026-12-28). True means retain
 # for future jobs, False means this job only, and a consent that was never
 # given reads as "this job only": the Company Workspace's Download control is
 # enabled only on an explicit Yes (services/retention_consent.py is the one
@@ -793,24 +793,18 @@ class RetentionConsentsOut(BaseModel):
 
     retain_assessment: bool | None = None
     retain_assessment_updated_at: datetime | None = None
-    retain_video: bool | None = None
-    retain_video_updated_at: datetime | None = None
 
 
 class RetentionConsentsIn(BaseModel):
-    """Set one or both choices. A field left out is left unchanged, so the
-    two toggles can save independently."""
+    """Set the choice. A field left out is left unchanged."""
 
     retain_assessment: bool | None = None
-    retain_video: bool | None = None
 
 
 def _retention_consents_out(candidate: Candidate) -> RetentionConsentsOut:
     return RetentionConsentsOut(
         retain_assessment=candidate.retain_assessment_consent,
         retain_assessment_updated_at=candidate.retain_assessment_consented_at,
-        retain_video=candidate.retain_video_consent,
-        retain_video_updated_at=candidate.retain_video_consented_at,
     )
 
 
@@ -857,7 +851,7 @@ async def set_retention_consents(
     """Record the candidate's retention choices, stamping when each was made.
 
     Only the fields the request actually sent are written (`model_fields_set`),
-    so saving one toggle never rewrites the other's timestamp. An explicit
+    so an empty request rewrites no timestamp. An explicit
     null is refused rather than stored: once a candidate has been asked, the
     honest states are Yes and No, and "unask me" is not one of them.
     """
@@ -874,15 +868,6 @@ async def set_retention_consents(
         candidate.retain_assessment_consent = body.retain_assessment
         candidate.retain_assessment_consented_at = now
         changed.append("retain_assessment")
-    if "retain_video" in fields:
-        if body.retain_video is None:
-            raise HTTPException(
-                status_code=422,
-                detail="retain_video must be true or false",
-            )
-        candidate.retain_video_consent = body.retain_video
-        candidate.retain_video_consented_at = now
-        changed.append("retain_video")
     if changed:
         await session.flush()
         await audit(
@@ -917,7 +902,9 @@ async def decide_my_consent(
     act. Either way the server-side record is the one it always was.
     Self-service: the session scope is the authorization.
     """
-    if item_key not in consent_catalog.ITEMS_BY_KEY:
+    # Only registration items are decided here; the audio consent is given on
+    # an assessment's start screen and stands for that assessment.
+    if item_key not in consent_catalog.STAGE_A_KEYS:
         raise HTTPException(status_code=404, detail="Consent not found")
     candidate = await candidate_identity.require_candidate(session, user.user_id)
     if body.decision == consent_catalog.DECISION_ACCEPTED:
@@ -2023,17 +2010,9 @@ async def apply_to_job(
       were written and read by nothing; the name and city belong to the
       profile form, which this snapshots.
 
-    APPLYING FREEZES THE JOB (CONTRACT v10). This is the FIRST GENUINE
-    APPLICATION's transaction, so once the link is written (or a sourced link
-    converted), `assessment_contract.freeze_at_application` snapshots the
-    saved skills, the hidden context and the grade in the SAME transaction:
-    the application and the snapshot commit together, and a rolled-back
-    application leaves no snapshot. From then on the JD, the title, the
-    experience band, the grade and the skills are read-only. A legacy job with
-    no saved skills is not frozen and the application still succeeds; the
-    next genuine application after the skills are saved freezes them. This is
-    the ONE caller: a sourced upload, a databank link, the matching run's
-    links and an invitation are not applications.
+    APPLYING FREEZES NOTHING. The job locked when it was published
+    (`assessment_contract.freeze_at_publish`, build document section 9), so
+    every applicant answers for exactly the job they read.
 
     A SOURCED LINK IS CONVERTED, NEVER DUPLICATED (Gate 5). A recruiter's
     databank entry on this job is not an application, so it is not a
@@ -2228,10 +2207,6 @@ async def apply_to_job(
         await intelligence_events.on_application(
             session, tenant_id=job.tenant_id, job_id=job.id, link_id=link.id, at=link.status_updated_at
         )
-
-    # CONTRACT v10: the first genuine application freezes the JD and skills,
-    # in THIS transaction. Idempotent: a job already frozen is left as it is.
-    await assessment_contract.freeze_at_application(session, job.id, link.id)
 
     # Master Directive Part 2 section 5.1: EV_PROFILE_SUBMIT, the profile
     # entering this job's pipeline. `source_type` was derived by the link's

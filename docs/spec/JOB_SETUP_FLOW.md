@@ -1,6 +1,6 @@
-# Job setup: JD, Skills, approval, the Final Job Posting, publish, and the freeze
+# Job setup: JD, Skills, approval, the Final Job Posting, publish, the lock and the 30 days
 
-**Status:** current for what is built (sections 1 to 6, the Vivekium release as amended by CONTRACT v10, 2026-09-28). **Section 7 is decided 2026-10-14 and not built** (register J-10 to J-15, J-17, J-19, J-21); where it differs from sections 1 to 6, section 7 is the intent and the register's Pending change 1 is the work owed. **Reviewed:** 2026-10-14.
+**Status:** current for what is built (sections 1 to 6, the Vivekium release as amended by CONTRACT v10, 2026-09-28, and by the build document section 9, 2026-12-28). **Section 7 is decided 2026-10-14 and not built** (register J-10 to J-15, J-17, J-19, J-21); where it differs from sections 1 to 6, section 7 is the intent and the register's Pending change 1 is the work owed. **Reviewed:** 2026-10-14.
 The API shapes the frontend builds against: [../reference/JOB_SETUP_API.md](../reference/JOB_SETUP_API.md). Authorization is in [../spec/RBAC_SPECIFICATION.md](RBAC_SPECIFICATION.md) and [../reference/RBAC.md](../reference/RBAC.md). The end-to-end journey is [HIRING_WORKFLOW.md](HIRING_WORKFLOW.md).
 
 ## 1. The flow today
@@ -12,8 +12,10 @@ Create Job (a DRAFT, always, with its JD)
   -> Skills step: add / paste / rename / move / remove   per-bucket capability
   -> Save Skills: ONE Sutra context call, then one transaction
   -> Final Job Posting: GET .../posting-preview
-  -> Publish: JD + saved skills                          (section 7 adds approval)
-  -> first GENUINE application freezes JD + Skills       immutable snapshot
+  -> Publish and lock: JD + saved skills + five confirmed agreed results
+                       (+ requisition approval where asked)
+                       LOCKS JD + Skills, immutable snapshot; 30 days start
+  -> Hold / Close (the 30 days go on); after 30 days: Activate as new job
   -> first candidate start binds the conversation to the snapshot
 ```
 
@@ -22,9 +24,9 @@ Every "is it done" question is derived from the tables, never from a stamp:
 | Question | Asked of | Code |
 |---|---|---|
 | Are the skills saved? | `jobs.framework_approved_at` AND `jobs.assessment_context_json` | `assessment_contract.skills_saved` |
-| Is the job frozen? | a `job_skill_snapshots` row exists | `assessment_contract.is_locked`, `frozen_since` |
+| Is the job locked? | a `job_skill_snapshots` row (not `cycle`) exists | `assessment_contract.is_locked`, `frozen_since` |
 | Ready for candidates? | skills saved | `skills.refresh_setup_status` writes `assessment_status` |
-| May it publish? | the JD and saved skills, every missing one named | `api/jobs._publication_blocked` |
+| May it publish? | the JD, saved skills and the five confirmed agreed results, every missing one named; then the requisition approval | `api/jobs._publication_blocked`, `hiring_approvals.publication_refusal` |
 | May a draft be asked for? | the title and a JD body of at least `SKILLS_DRAFT_MIN_JD_WORDS` | `generation_sufficiency.skills_draft_input_state` |
 
 `framework_approved_at` means "skills saved at" (a persisted name is not renamed for copy).
@@ -33,7 +35,9 @@ Every "is it done" question is derived from the tables, never from a stamp:
 
 ### 2.1 Create Job
 
-`POST /api/v1/jobs` saves a DRAFT. `jd_markdown` is required and may not be headings only. `publish: true` is a 422 naming the separate publish step. Whoever creates a job joins its team in their own role (`job_team.assign_creator`; the Company Owner needs no seat), and active colleagues named on the form join it too (`job_team.sync_named`). The one dispatch is Sutra's skills draft from the JD, after the commit (`skills.after_jd_saved`); a JD too thin to draft from is recorded as the draft's `failed` state with a fixed sentence (the create succeeded, and a recorded state stops the sweep re-selecting the job). `POST /api/v1/jobs/generate-jd` runs the credit gate before the writer, commits its reads so no transaction is held while the model writes, and writes the draft in a new transaction under the company's RLS scope after asking the credit gate again (`services/ai_writer`). It and the team-review rewrite share a limit of 20 calls an hour per company (429).
+`POST /api/v1/jobs` saves a DRAFT. `jd_markdown` is required and may not be headings only. `publish: true` is a 422 naming the separate publish step. Whoever creates a job joins its team in their own role (`job_team.assign_creator`; the Company Owner needs no seat), and active colleagues named on the form join it too (`job_team.sync_named`). The one dispatch is Sutra's skills draft from the JD, after the commit (`skills.after_jd_saved`); a JD too thin to draft from is recorded as the draft's `failed` state with a fixed sentence (the create succeeded, and a recorded state stops the sweep re-selecting the job). `POST /api/v1/jobs/generate-jd` runs the credit gate before the writer, commits its reads so no transaction is held while the model writes, and writes the draft in a new transaction under the company's RLS scope after asking the credit gate again (`services/ai_writer`). It and the team-review rewrite share a limit of 20 calls an hour per company (429). Every field it takes is public (build document item 11): title, skills, duties, level, reporting line, department and experience band. There is no private brief. The leaders' saved statements are read only to check the draft, never sent: a model draft that repeats one of their sentences is sent back once, and a document that still repeats one (typed into the skills or duties) is refused with a 422 (`jd_generation.private_sentences`).
+
+The create screen shows the five levels with their definitions and no examples or years, and can suggest a level from the duties and reporting line (`POST /api/v2/vhint/level-suggestion`, fixed rules; [V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 6). The client may keep another level; a lower one is named in the report.
 
 ### 2.3 The Skills step
 
@@ -55,15 +59,34 @@ Every "is it done" question is derived from the tables, never from a stamp:
 
 ### 2.6 Publish
 
-`POST /api/v1/jobs/{id}/publish` is the only way a job goes live. Today it names every missing step ("Before this job can be published, write and save the job description and save the skills."), writes PUBLISHED, and dispatches `pickready.run_matching` and `pickready.index_document` after the commit, so a rolled-back publish starts nothing. That automatic matching run waits quietly until the evaluation inputs are complete; publishing itself never waits (W-92: [HIRING_WORKFLOW.md](HIRING_WORKFLOW.md) section 2). Authorization runs the RBAC chain in the handler so a caller stopped by the job's state is told the missing steps; a scope refusal is never told them.
+`POST /api/v1/jobs/{id}/publish` is the only way a job goes live. Today it names every missing step ("Before this job can be published, write and save the job description, save the skills and confirm the five agreed results."; the agreed results are [V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 6), deletes the uploaded KPI file and pasted results text so only the agreed results stay, writes PUBLISHED, fixes the credits one V-HINT report of the job uses from its level (`credits.fix_job_credit_cost`: 1, 2 or 4, [BILLING.md](BILLING.md)), and dispatches `pickready.run_matching` and `pickready.index_document` after the commit, so a rolled-back publish starts nothing. That automatic matching run waits quietly until the evaluation inputs are complete; publishing itself never waits (W-92: [HIRING_WORKFLOW.md](HIRING_WORKFLOW.md) section 2). Authorization runs the RBAC chain in the handler so a caller stopped by the job's state is told the missing steps; a scope refusal is never told them.
 
-### 2.7 The freeze and the snapshot
+### 2.7 The lock and the snapshot
 
-The first genuine application freezes the job: the candidate's own application through the one apply path (including a sourced link converted by applying). In that application's transaction `assessment_contract.freeze_at_application` writes an immutable `job_skill_snapshots` row (`source='application'`, `locked_by_link_id`) with the skills, the hidden context and the grade, under the SKILLS advisory lock. A rolled-back application leaves none. Not a freeze: a sourced upload, a databank link, the matching run's links, an invitation. A legacy job with no saved skills takes the application and freezes nothing; the next genuine application after the skills are saved does.
+A job LOCKS when it is published (build document section 9, owner 2026-12-27). In the publication's transaction `assessment_contract.freeze_at_publish` writes an immutable `job_skill_snapshots` row (`source='publish'`) with the skills, the hidden context and the grade, under the SKILLS advisory lock, audited as the publishing person. A rolled-back publication leaves none; saved skills with no active row are a 409 (`CONTRACT_NOT_READY`). An application, an upload, a databank link and an invitation lock nothing. The screen asks first: "Please check if any changes are required. Once published, this job will be locked and no further changes will be allowed. The job is valid for 30 days from publishing. After 30 days, it can be activated as a new job." with [Go back and edit] [Publish and lock].
 
-Frozen means the JD, title, experience band, grade and skills are read-only; each refusal is 409 with one dated server sentence (`FROZEN_DETAIL`: "The job description and skills are frozen because a candidate has applied. Frozen since 28 Sep 2026."). The company narrative, proctoring policy, department, requirement period stay editable. `/setup` reports `frozen`, `frozen_at` and `frozen_reason`.
+Locked means the JD, title, experience band, grade and skills are read-only; each refusal is 409 with one dated server sentence (`FROZEN_DETAIL`: "This job was published and locked on 28 Dec 2026, so no further changes are allowed."). The company narrative, pay, location, department, requirement period and team stay editable. `/setup` reports `frozen`, `frozen_at` and `frozen_reason`.
 
-The first candidate start calls `lock_contract`, the idempotent backstop: it binds the conversation to the existing snapshot and writes one (`source='lock'`) only for a job whose first application predated its saved skills. The snapshot is immutable twice (UPDATE revoked; a trigger refusing every UPDATE and DELETE not driven by a tenant or job cascade). Migration 0131 admits exactly one update: the nested `ON DELETE SET NULL` of `locked_by_link_id` when the application is erased, changing no other column.
+Publication alone locks the edits (`frozen_since` is the earlier of `ratified_at` and the first snapshot), so a job published before 2026-12-28 with no snapshot is locked too; `python -m app.scripts.backfill_publish_locks --apply` writes its snapshot through `freeze_at_publish`. Publication takes the SKILLS lock before any gate, so every gate reads state an edit cannot change under it. The first candidate start calls `lock_contract`, the idempotent backstop: it binds the conversation to the existing snapshot and writes one (`source='lock'`) only for a job still without one. Rows written by the retired lock at the first genuine application (`source='application'`) stay readable ([../history/job-lock-at-first-application.md](../history/job-lock-at-first-application.md)). The snapshot is immutable twice (UPDATE revoked; a trigger refusing every UPDATE and DELETE not driven by a tenant or job cascade). Migration 0131 admits exactly one update: the nested `ON DELETE SET NULL` of `locked_by_link_id` when the application is erased, changing no other column.
+
+### 2.8 The 30 days, Hold, Close and Activate as new job
+
+A published job is valid for 30 days from publication: publication stamps `posting_start_date`, and the window columns are generated from it. There is no Extend. `JobOut` carries `validity_state` (draft, active, on_hold, closed, over) and `validity_sentence` ("12 days left for this job", "30 days are over for this job"), computed at read time (`job_posting.validity`); the job page and the job list show the sentence verbatim. Hold (`POST /jobs/{id}/hold`, `jobs.held_at`) and Close never stop the count.
+
+| Time | Can the job be modified? | When Hold or Close is removed |
+|---|---|---|
+| Within 30 days | No | `POST /jobs/{id}/remove-hold` or `/remove-close`: the same job continues with the days left; a closed job's withheld records are readable again and nothing is purged |
+| After 30 days | Yes, before publishing again | Both answer 409 with "30 days are over for this job, so it will be activated as a new job. Your existing candidates will be available, and new V-HINT reports will use credits."; the screen offers [Activate as new job] [Cancel] |
+
+On Hold, on Close or after 30 days a candidate who has not started cannot start (`turns.require_open_job`, `job_posting.start_refusal`, a candidate-facing sentence); one already taking it can finish. On Hold or after 30 days no new assessment is sent (`assessment_invitations.invite_batch`, `job_posting.invitation_refusal`). The team can still view and compare reports and move candidates through the pipeline.
+
+`POST /jobs/{id}/activate-as-new` (`create_job`, plus `close_job` or `manage_job_team` on the earlier job, and the credit gate of Create Job) copies a job whose 30 days are over into a new draft with a new reference, `previous_job_id` pointing at the earlier job: the document, details, saved skills, V-HINT settings (unlocked), requisition facts and team. The earlier team is copied seat for seat and nobody else is seated. Every candidate still on the earlier job is carried, each with a `pipeline_status` row and `carried_from_link_id`: a decision already made stays made (rejected, joined), a sourced person stays sourced, everybody else enters as applied, so the earlier report stays readable as "From the earlier job" and is never charged again. The team may change the copy, then publishes it through the same gates for a fresh 30 days. `JobDetailOut.same_details_as_earlier` says whether the copy still states exactly what the earlier job did (document, title, band, grade, skills): when true earlier reports can be compared with new ones, when false they can only be viewed. Decided, pending (Candidates page): showing carried candidates' earlier reports with that label on the Candidates page, and the one new email for a carried candidate who did not complete (Candidates page work).
+
+Every event is recorded with its date and person in the insert-only `job_lifecycle_events` (build document section 15): a change made before publishing (one row per changed fact, old and new value, the job description as "changed" only), publication, hold, hold removed, close, close removed and activation as a new job (with the earlier job). Days on hold are derived from the hold rows. The display is Stage 2.
+
+### 2.9 The requisition approval gate
+
+Publication passes `hiring_approvals.publication_refusal` (build document section 1, item 12): an approved requisition is required when the company's policy requires one AND whenever somebody sent the requisition for approval and the request is still open, whatever the policy says. A cancelled request asks nothing. `/setup` reports the same refusal in `publish_blocked_reason`, so the Publish button says why before anybody clicks. `publish_job` is the only path that publishes; an activated job is a draft and publishes through it.
 
 ## 3. What runs in the background
 
@@ -86,8 +109,10 @@ The sweep selects a job only when it has a JD, is not frozen, and either no draf
 | A writer outage saves nothing and names no skill | `test_job_skills_save.py` | `regression.a_writer_outage_saves_nothing_and_names_no_skill` |
 | Draft dispatched after commit from the JD; verbatim quotes only | `test_job_skills_draft.py` | |
 | The publish gate names every step; dispatch after commit | `test_job_publish_gate.py` | |
-| The first genuine application freezes, in its own transaction; nothing else does | `test_freeze_at_application.py` | `regression.the_first_application_freezes_the_job` |
-| A frozen job refuses JD, title, band, grade and skills edits with one dated sentence | `test_job_skills_api.py`, `test_grade_lock.py` | same |
+| Publication locks the job, in its own transaction; nothing else does | `test_job_lock_at_publish.py` | `regression.a_published_job_is_locked` |
+| The 30 days, Hold, Close and Activate as new job | `test_job_validity.py` | |
+| An open requisition request holds publication | `test_hiring_approvals.py` | |
+| A locked job refuses JD, title, band, grade and skills edits with one dated sentence | `test_job_skills_api.py`, `test_grade_lock.py` | same |
 | The preview and the public posting carry no skill name or tier (W-56) | `test_posting_preview.py`, `test_employer_pages.py` | |
 | The contract snapshot is immutable | `test_assessment_contract.py` | |
 | The whole order, end to end | `test_golden_journey.py` | `integration.the_golden_journey` |
@@ -97,6 +122,7 @@ Harness worlds: `job_with_drafted_skills`, `job_with_team_written_skills`, `job_
 ## 5. Operator scripts
 
 - `python -m app.scripts.skills_overflow_report`: every bucket over the limit. Read only.
+- `python -m app.scripts.backfill_publish_locks`: dry run by default; lists published jobs with saved skills and no contract snapshot; `--apply` locks each through `assessment_contract.freeze_at_publish`, one transaction per job. Idempotent.
 - `python -m app.scripts.backfill_assessment_context`: dry run by default; lists saved, unfrozen jobs whose hidden context Sutra did not write; `--apply --operator-email` re-saves each through `skills.save`, one transaction per job, naming the platform operator on the audit rows.
 - `python -m app.scripts.seed_demo_applications`: saves demo jobs' drafted skills through `skills.save` (demo tenants only), then seeds applications.
 - `python -m app.scripts.legacy_reset`: clears the saved stamp, hidden context and draft state; `job_skill_snapshots` is preserved.

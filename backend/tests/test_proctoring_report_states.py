@@ -1,5 +1,9 @@
-"""The Proctoring Report: what it states about a session, the states it can be
-in, and the sweep that writes a missing one."""
+"""The Conversation notes: what they state about a session, the states they
+can be in, and the sweep that writes missing ones.
+
+Changed on 2026-12-28 with the behaviour it pins: the camera-analysis and
+slow-device sentences, the typing-timings note and the warning numbers in the
+activity log were removed with the camera and the warnings."""
 from __future__ import annotations
 
 import asyncio
@@ -16,7 +20,6 @@ from app.models.proctoring import (
     OUTCOME_COMPLETED,
     ProctoringReport,
     ProctoringSession,
-    QUALITY_GOOD,
 )
 from app.schemas.proctoring import EventBatchIn, EventIn
 from app.services.proctoring import catalog, ingestion, phrasing, state
@@ -50,7 +53,7 @@ def _no_merge_window(monkeypatch):
     real = state.start_cooldown
 
     async def _start_cooldown(session_id, key, seconds):
-        if key != ingestion._ATTEMPT_WINDOW:
+        if key != ingestion._AWAY_WINDOW:
             await real(session_id, key, seconds)
 
     monkeypatch.setattr(state, "start_cooldown", _start_cooldown)
@@ -63,10 +66,7 @@ async def _ingest(factory, fx, batch, *, now=None):
         async with s.begin():
             async with superadmin_scope(s):
                 ps = await _load(s, fx)
-                return await ingestion.ingest(
-                    s, ps, batch,
-                    now=now or datetime.now(timezone.utc), enqueue=fx.enqueue,
-                )
+                return await ingestion.ingest(s, ps, batch, now=now or datetime.now(timezone.utc))
 
 
 async def _stored(factory, fx) -> list:
@@ -78,20 +78,14 @@ async def _stored(factory, fx) -> list:
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# B. The sound-level advisory
-# ══════════════════════════════════════════════════════════════════════════
-
-
-# ══════════════════════════════════════════════════════════════════════════
-# A. A camera that could not see is not a camera that saw nothing
+# A. What the notes say about a session
 # ══════════════════════════════════════════════════════════════════════════
 
 
 def _ps(**overrides):
     base = dict(
         started_at=NOW, consented_at=NOW, ended_at=NOW + timedelta(minutes=30),
-        outcome=OUTCOME_COMPLETED, warnings_used=0, termination_reason=None,
-        session_quality=QUALITY_GOOD,
+        outcome=OUTCOME_COMPLETED,
     )
     base.update(overrides)
     return SimpleNamespace(**base)
@@ -102,7 +96,7 @@ def _view(event_type: str, *, at_minutes: int = 1, **metadata) -> proctoring_rep
         event_type=event_type,
         occurred_at=NOW + timedelta(minutes=at_minutes),
         duration_ms=None,
-        path=catalog.spec_for(event_type).path,
+        path=catalog.PATH_NOTED,
         warning_issued=False,
         warning_number=None,
         metadata=metadata,
@@ -123,47 +117,29 @@ def test_a_clean_session_with_no_events_reads_as_genuinely_clean() -> None:
     assert phrasing.NO_EVENTS_AT_ALL in content["summary"]
 
 
-def test_a_noted_session_is_not_said_to_hold_nothing() -> None:
-    content = _compose([
-        _view("TYPING_TIMINGS_MISSING"), _view("TYPING_TIMINGS_MISSING", at_minutes=2),
-    ])
-    assert content["outcome"] == "Assessment completed."
-    assert content["summary"].startswith("No concern was found. Two notes were recorded.")
-    assert len(content["activity_log"]) == 2
+def test_a_paste_attempt_alone_is_never_summed_up_as_nothing() -> None:
+    content = _compose([_view("BLOCKED_ACTION_ATTEMPTED", action="paste")])
+    assert content["findings"]["screen_browser"] == ["Tried to paste text into an answer once."]
+    assert content["summary"] == "Tried to paste text into an answer once."
 
 
-def test_blocked_attempts_alone_are_never_summed_up_as_no_issues() -> None:
-    content = _compose([_view("BLOCKED_ACTION_ATTEMPTED")])
-    assert content["findings"]["screen_browser"] != [phrasing.NO_ISSUES]
-    assert content["summary"].startswith("The most notable thing detected:")
-    assert "no issues" not in f"{content['outcome']} {content['summary']}".lower()
+def test_a_camera_row_of_a_session_before_is_not_stated() -> None:
+    """No camera since W-106 and no camera sentence since 2026-12-28."""
+    content = _compose([_view("SESSION_QUALITY_DEGRADED", note="camera_analysis_failing")])
+    assert content["activity_log"] == [] and content["monitoring_was_incomplete"] is False
+    assert content["summary"] == phrasing.NO_EVENTS_AT_ALL
 
 
-def test_failing_camera_analysis_is_stated_and_marks_the_report_incomplete() -> None:
-    content = _compose([_view("SESSION_QUALITY_DEGRADED", note=phrasing.CAMERA_ANALYSIS_FAILING_NOTE)])
-    assert content["monitoring_was_incomplete"] is True
-    assert phrasing.CAMERA_ANALYSIS_FAILING in content["summary"]
-    # It is not mistaken for the slow-device sentence.
-    assert phrasing.MONITORING_REDUCED_RATE not in content["summary"]
-    assert content["activity_log"][0]["what_happened"] == phrasing.CAMERA_ANALYSIS_FAILING_ACTIVITY
-
-
-def test_monitoring_that_stopped_responding_is_stated_and_marks_the_report_incomplete() -> None:
+def test_checks_that_stopped_responding_are_stated_and_mark_the_notes_incomplete() -> None:
     content = _compose(
-        [_view("INTEGRITY_CHECK_WARNING", components=["models"], source="heartbeat")]
+        [_view("INTEGRITY_CHECK_WARNING", components=["handlers"], source="heartbeat")]
     )
     assert content["monitoring_was_incomplete"] is True
-    assert phrasing.MONITORING_COMPONENT_STOPPED in content["summary"]
-
-
-def test_a_slow_device_is_still_stated_as_a_reduced_rate() -> None:
-    content = _compose([_view("SESSION_QUALITY_DEGRADED", note="inference_below_normal_rate")])
-    assert phrasing.MONITORING_REDUCED_RATE in content["summary"]
-    assert content["monitoring_was_incomplete"] is True
+    assert "not checked" in content["summary"]
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# F. Why is there no Proctoring Report?
+# F. Why are there no notes?
 # ══════════════════════════════════════════════════════════════════════════
 
 
@@ -250,7 +226,7 @@ async def test_a_late_report_for_a_long_finished_session_is_written_once() -> No
 
 
 @pytest.mark.asyncio
-async def test_a_report_with_several_warnings_lists_each_with_its_number() -> None:
+async def test_leaving_the_screen_three_times_is_noted_three_times_and_never_warned() -> None:
     engine, factory = await _factory_or_skip()
     fx = _Fx()
     try:
@@ -267,13 +243,10 @@ async def test_a_report_with_several_warnings_lists_each_with_its_number() -> No
                     ps.ended_at = datetime.now(timezone.utc)
                     await s.flush()
                     content = (await proctoring_report.generate(s, ps)).report_content
-        assert "three times" in content["outcome"] or "three" in content["outcome"]
-        # Owner 2026-12-21: the third attempt is the last warning, no hold.
-        assert [row["what_the_system_did"] for row in content["activity_log"]] == [
-            "Issued the first warning",
-            "Issued the second warning",
-            "Issued the third warning",
+        assert content["findings"]["screen_browser"] == [
+            "Left the conversation screen three times, for one minute and thirty seconds in total."
         ]
+        assert [row["what_the_system_did"] for row in content["activity_log"]] == ["Noted"] * 3
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()

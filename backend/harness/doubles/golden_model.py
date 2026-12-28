@@ -193,30 +193,6 @@ def _interview(answer: Callable[[Mapping[str, Any]], Any]) -> Answer:
 
 # ── Coding: read by the reviewer, never run ─────────────────────────────────
 
-#: What the candidate of `harness.golden_journey` writes for a coding question.
-PAPER_CODE = "line = input()\nwords = line.split()\nprint(len(words))\n"
-
-
-def _coding_review(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:
-    request = _user_payload(messages)
-    if not isinstance(request, Mapping) or request.get("code", "").strip() != PAPER_CODE.strip():
-        raise UnscriptedTask("coding_quality_review was asked about code this script did not submit")
-    return {
-        "band": "strong",
-        "syntax_ok": True,
-        "reasoning": (
-            "The program reads the whole line, splits it on any run of spaces and prints how "
-            "many parts there are, which is what the problem asks. Splitting without a "
-            "separator also handles repeated spaces and an empty line, so the unusual cases "
-            "give the expected answer. The names say what each step holds and the program has "
-            "no step it does not need, so another engineer could read and change it easily."
-        ),
-        "strengths": ["Handles repeated spaces", "Reads clearly"],
-        "gaps": [],
-        "citations": ["words = line.split()"],
-    }
-
-
 # ── The conversation (Vaada) ─────────────────────────────────────────────────
 
 _WRITE_MARKER = "The skill you are probing now:"
@@ -410,6 +386,25 @@ def _report_synthesis(model: "GoldenModel", messages: Sequence[Mapping[str, Any]
     raise UnscriptedTask("Siddhi was asked for something other than a report, a remark or probes")
 
 
+_PROBE_COUNT = re.compile(r"Return (\d+) probe")
+
+
+def _gap_probes(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:
+    """Siddhi's interview probes for one gap (`gap_analysis`): the asked count,
+    each 25 to 30 words in the locked "You mentioned X, ..." shape."""
+    system = next((str(m.get("content") or "") for m in messages if m.get("role") == "system"), "")
+    found = _PROBE_COUNT.search(system)
+    if found is None:
+        raise UnscriptedTask("gap probes were asked for with no count")
+    angles = ("what you checked before you changed it", "who you had to agree it with first",
+              "what you would do differently on the next run")
+    return {"probes": [
+        "You mentioned reconciling the settlement files against the ledger and fixing the matching "
+        f"rule yourself, so walk me through {angles[n % len(angles)]} and why."
+        for n in range(int(found.group(1)))
+    ]}
+
+
 def _context_prefix(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:
     """The situating sentence the retrieval index stores beside a chunk."""
     text = _all_text(messages)
@@ -430,7 +425,6 @@ SCRIPT: dict[str, Answer] = {
     "yukti_matching": _yukti,
     "extraction": _extraction,
     **{task: _interview(answer) for task, answer in interview_model.ANSWERS.items()},
-    "coding_quality_review": _coding_review,
     "conversation_turn": _conversation_turn,
     "answer_evaluation": _answer_evaluation,
     "dimension_evaluation": _dimension,
@@ -438,7 +432,7 @@ SCRIPT: dict[str, Answer] = {
     # Siddhi's remarks and gap probes, on their own task types since
     # 2026-12-25, answered exactly as they were under `report_synthesis`.
     "remark_writing": _report_synthesis,
-    "gap_probe_writing": _report_synthesis,
+    "gap_probe_writing": _gap_probes,
     "context_prefix": _context_prefix,
 }
 

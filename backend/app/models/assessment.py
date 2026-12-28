@@ -380,6 +380,9 @@ class AssessmentConversation(Base, UUIDPKMixin, CreatedAtMixin):
     # every attribute read of them raised AttributeError and turned
     # POST /assessments/conversations/links/{id}/start into a 500. The row IS
     # the invitation, so the gate cannot work without them being mapped.
+    #: The AI Match word the candidate held when the assessment email was sent
+    #: (migration 0181), for the Intelligence dashboard (build section 15).
+    ai_match_at_send: Mapped[str | None] = mapped_column(String(24))
     invitation_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     invited_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
@@ -480,6 +483,15 @@ class AssessmentConversation(Base, UUIDPKMixin, CreatedAtMixin):
     # that ended (proctoring, or no question could be written).
     deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     submit_reason: Mapped[str | None] = mapped_column(String(20))
+
+    # ── Coverage and extra time (migration 0176) ────────────────────────────
+    # The coverage ledger (`assessment_conversation.coverage`): every
+    # sub-parameter's mark, what is missing, follow-ups used, the resume study
+    # and any system problem. The three gates and the report read it.
+    coverage_json: Mapped[dict | None] = mapped_column(JSONB)
+    # Extra minutes the employer allowed before the start. The report says only
+    # "Extra time given".
+    extra_time_minutes: Mapped[int | None] = mapped_column(Integer)
 
     # ── Credit reconciliation (migration 0026) ───────────────────────────────
     # The daily reconciliation job charges an abandoned assessment once and only

@@ -1,92 +1,48 @@
-"""Event ingestion: the browser reports, the server decides (sections 4 and 9).
+"""Event ingestion: the browser reports, the server notes (build document
+section 5, owner 2026-12-28).
 
-THREE THINGS THE BROWSER IS NOT TRUSTED WITH
---------------------------------------------
-1. THE PATH. The browser sends an identifier; `catalog.spec_for` says which
-   consequence path it takes, and `classify` below moves an event DOWN a path
-   when its own duration does not clear the rule the identifier claims. A
-   focus loss under the ignore window is logged, not warned. A browser
-   cannot escalate by naming a graver identifier.
-2. THE COUNT. The warning number comes from `state.increment_warning`, an
-   atomic store increment (`kv.add`), and is mirrored onto the row afterwards. The browser
-   never sends a count and would not be believed if it did.
-3. THE VERDICT. An attempt never pauses or ends the assessment (owner,
-   2026-12-21, which removed P-33's recruiter hold). The first three are
-   warnings, the third the last; every later one is recorded with
-   `NOTE_NO_WARNING_LEFT`. The candidate always finishes, and the report and
-   the recording carry every attempt to the hiring team.
+A NOTE IS ONLY A NOTE. Nothing here warns the candidate, counts toward a
+limit, pauses the clock or ends the conversation, and nothing here is read by
+anything that grades. Every event is stored as a fact for the Conversation
+notes (`report.py`), which decides what is shown and in what words.
 
-ONE ACT COUNTS ONCE (P-33). Switching tab also leaves full screen, and the
-browser reports both. An attempt-worthy event within
-`attempt_merge_seconds` of the attempt just counted is recorded as the same
-act (`NOTE_SAME_ACT`) and takes nothing from the counter.
+TWO THINGS THE BROWSER IS NOT TRUSTED WITH
+------------------------------------------
+1. THE IDENTIFIER. A client may send only `catalog.CLIENT_EMITTABLE`; an event
+   under a server identifier is refused on its own (`EventBatchIn.refused`)
+   and the valid events beside it are stored.
+2. THE ACT. Switching tab also leaves full screen, and the browser reports
+   both. Leaving the screen again within `attempt_merge_seconds` of the last
+   time is recorded as the same act (`NOTE_SAME_ACT`), so "left the screen
+   three times" counts acts, not reports. A focus loss shorter than
+   `focus_loss_ignore_under_seconds` is recorded with `NOTE_UNDER_IGNORE_WINDOW`
+   and is not shown.
 
-ONE WARNING PER BATCH, AND WHY
-------------------------------
-A batch is a few seconds of one browser's life. A phone put down on the desk
-produces one detection every few frames until it is moved, and a candidate
-who has just been told to move it needs the chance to do so before the next
-warning lands. The first warning-worthy event in a batch takes the warning;
-the rest are recorded with `warning_issued = false` so the report can still
-say how many times the thing happened.
-
-A WARNING STOPS THE CLOCK WHILE IT IS ON THE SCREEN (PLAN-p3 3.7). A warning
-that is not the end of the session opens a `warning` pause, closed by the
-candidate's acknowledgement (`acknowledge_warning`) and capped at
-`assessment_warning_pause_max_seconds` whether or not the acknowledgement ever
-arrives. The time a candidate spends reading what they must fix is not taken
-from their answer.
-
-ONE BAD EVENT REFUSES ONLY ITSELF. A batch is read event by event
-(`EventBatchIn`): an identifier the client may not send, or an event that
-does not parse, is refused and named in `IngestOut.refused`, and the valid
-events beside it are applied.
-
-THE DEVICE PAUSE IS GONE (W-106): no camera, and a lost microphone only hides
-the mic button. The `NOTE_PAUSE_*` notes stay because the report reads them on
-events of sessions from before.
-
-WHAT A TERMINATION DOES, IN ORDER
----------------------------------
-Records the event, closes the proctoring session with its outcome and reason,
-closes any pause still open, marks the conversation terminated so
-`gate.require_active` refuses the next turn, orders the V-HINT Analysis
-(`order_analysis`; an assessment paper is closed first) to run AFTER the
-transaction commits (so the scorer can never read a session the request then
-rolled back), and returns a plain-language message for the candidate's screen.
-It never deletes an answer.
+WHAT ENDS A SESSION. Only the candidate finishing (`completed`) and the
+reconciler's abandonment sweep (`end_session`, `abandoned`). A session ended
+before 2026-12-28 by its monitoring (`terminated_integrity`) or by the hiring
+team after a third attempt (`terminated_warnings`) keeps that outcome; nothing
+writes either now.
 """
 from __future__ import annotations
 
 import logging
 import uuid
-from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Callable
+from typing import Any
 
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
 from app.models.assessment import AssessmentConversation
-from app.models.dual_mode import MODE_CONVERSATIONAL
 from app.models.proctoring import (
     ENDED_OUTCOMES,
-    OUTCOME_TECHNICAL_FAILURE,
-    OUTCOME_TERMINATED_INTEGRITY,
     ProctoringEvent,
     ProctoringSession,
 )
-from app.schemas.proctoring import (
-    EventBatchIn,
-    EventIn,
-    HeartbeatOut,
-    IngestOut,
-    TerminationOut,
-    WarningOut,
-)
+from app.schemas.proctoring import EventBatchIn, EventIn, HeartbeatOut, IngestOut
 from app.services.assessment_conversation import pauses
-from app.services.proctoring import catalog, phrasing, state
+from app.services.proctoring import catalog, state
 from app.services.proctoring.config import ProctoringConfig, get_config
 
 logger = logging.getLogger(__name__)
@@ -94,88 +50,39 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "CONVERSATION_TERMINATED",
     "NOTE_KEY",
-    "NOTE_WITHIN_COOLDOWN",
-    "NOTE_ALREADY_REPORTED",
-    "NOTE_UNDER_IGNORE_WINDOW",
-    "NOTE_DOWNGRADED_FROM",
-    "NOTE_NO_WARNING_LEFT",
-    "NOTE_BATCH_ALREADY_WARNED",
     "NOTE_SAME_ACT",
-    "NOTE_PAUSE_OPENED",
-    "NOTE_ALREADY_PAUSED",
-    "NOTE_PAUSE_LIMIT",
-    "NOTE_RESUMED",
-    "NOTE_NOT_PAUSED",
-    "NOTE_RECOVERED_TOO_LATE",
+    "NOTE_UNDER_IGNORE_WINDOW",
     "RateLimited",
     "SessionEnded",
-    "Classified",
-    "WarningDecision",
-    "classify",
-    "decide_warning",
-    "outcome_for_termination",
-    "order_analysis",
+    "note_for",
     "ingest",
     "apply_server_event",
     "heartbeat",
-    "terminate",
     "end_session",
-    "acknowledge_warning",
-    "termination_out",
 ]
 
-#: `assessment_conversations.status` once proctoring has ended it. The
-#: conversation is neither active (the gate refuses it) nor completed
-#: (`completed_at` stays NULL, so the credit reconciler settles it as
-#: incomplete, which is what it is).
+#: `assessment_conversations.status` once a session has ended without the
+#: candidate finishing (the abandonment sweep). The conversation is neither
+#: active (the gate refuses it) nor completed (`completed_at` stays NULL, so
+#: the credit reconciler settles it as incomplete, which is what it is).
 CONVERSATION_TERMINATED = "terminated"
 
-#: `metadata_json` key under which the server records WHY an event took a
-#: different path from the one its identifier names, or what it did about it.
+#: `metadata_json` key under which the server records what it made of an event.
 #: Internal; the report reads it to decide what counts as an occurrence.
 NOTE_KEY = "server_note"
-#: Written before P-33 by the per-type cooldowns and once-per-session rules;
-#: read by the report for rows stored then.
-NOTE_WITHIN_COOLDOWN = "within_cooldown"
-NOTE_ALREADY_REPORTED = "already_reported_this_session"
-NOTE_UNDER_IGNORE_WINDOW = "under_ignore_window"
-NOTE_DOWNGRADED_FROM = "downgraded_from"
-NOTE_NO_WARNING_LEFT = "no_warning_left"
-NOTE_BATCH_ALREADY_WARNED = "batch_already_warned"
-#: Inside the merge window of the attempt just counted: the same act.
+#: Leaving the screen again inside the merge window: the same act.
 NOTE_SAME_ACT = "same_act"
-#: A refused action that is not copying, cutting, pasting or dropping (a
-#: right-click, say): recorded, never an attempt.
-NOTE_NOT_AN_ATTEMPT = "not_an_attempt"
-#: The cooldown key of the merge window in the short-lived store.
-_ATTEMPT_WINDOW = "attempt"
-#: The device pause notes, on events of sessions before W-106: a loss opened
-#: a pause, arrived while one was open, or arrived with every pause used; a
-#: recovery resumed the assessment, found nothing paused, or came too late.
-NOTE_PAUSE_OPENED = "pause_opened"
-NOTE_ALREADY_PAUSED = "already_paused"
-NOTE_PAUSE_LIMIT = "pause_limit_reached"
-NOTE_RESUMED = "resumed"
-NOTE_NOT_PAUSED = "not_paused"
-NOTE_RECOVERED_TOO_LATE = "recovered_after_grace"
-
-#: Terminations that are a technical failure rather than candidate behaviour
-#: (section 7.3: "A candidate whose laptop camera died must never be presented
-#: as suspicious"). Both ends of the removed device pause always were: the report
-#: names the device and what happened to it, and the outcome does not guess
-#: why. `INTEGRITY_CHECK_FAILED` is ambiguous (a dead tab or a candidate
-#: poking at the page look the same from the server), so it is treated as
-#: technical ONLY when the session had issued no warning at all: nothing else
-#: in the session suggested the candidate was doing anything, and the honest
-#: reading of an unexplained failure on a clean session is that something
-#: broke.
-_ALWAYS_TECHNICAL = catalog.DEVICE_REASONS
-_TECHNICAL_WHEN_CLEAN = frozenset({"INTEGRITY_CHECK_FAILED"})
+#: A focus loss too short to note.
+NOTE_UNDER_IGNORE_WINDOW = "under_ignore_window"
+#: The merge window's key in the short-lived store.
+_AWAY_WINDOW = "away"
+#: The short-lived store's markers for the second-device rule.
+_PAGE = "page"
+_PAGE_BEFORE = "page_before"
+_SECOND_DEVICE_ONCE = "second_device"
 
 _MS_PER_SECOND = 1000
 _MAX_DURATION_MS = 2**31 - 1
-
-Enqueue = Callable[[str], None]
 
 
 class RateLimited(RuntimeError):
@@ -186,157 +93,49 @@ class SessionEnded(RuntimeError):
     """An event arrived for a session that is over."""
 
 
-@dataclass(frozen=True)
-class Classified:
-    """One event after the server has decided what it is."""
-
-    event_type: str
-    path: str
-    note: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class WarningDecision:
-    number: int
-    #: The last warning; later attempts are recorded without one.
-    final: bool
-
-
-def _ms(seconds: float) -> int:
-    return int(seconds * _MS_PER_SECOND)
-
-
 def _below(duration_ms: int | None, seconds: float) -> bool:
     """True when a MEASURED duration is under the rule. An unmeasured duration
     (None) is trusted as sent: the browser is the only party that timed it."""
-    return duration_ms is not None and duration_ms < _ms(seconds)
+    return duration_ms is not None and duration_ms < int(seconds * _MS_PER_SECOND)
 
 
-def classify(event: EventIn, config: ProctoringConfig) -> Classified:
-    """The server's reading of a client event (sections 4.1, 4.2, 9).
-
-    Every downgrade here is a duration that did not clear the rule the
-    identifier claims. Nothing is ever upgraded: a client cannot earn a
-    graver path by sending a longer number, only lose one by sending a shorter.
-    """
-    kind = event.event_type
-    duration = event.duration_ms
-    if kind == "WINDOW_FOCUS_LOST" and _below(duration, config.focus_loss_ignore_under_seconds):
-        return Classified(kind, catalog.PATH_C, {NOTE_KEY: NOTE_UNDER_IGNORE_WINDOW})
-    if kind == "INTEGRITY_CHECK_FAILED" and _below(duration, config.integrity_failure_termination_seconds):
-        return Classified("INTEGRITY_CHECK_WARNING", catalog.PATH_C, {NOTE_DOWNGRADED_FROM: kind})
-    if kind == "BLOCKED_ACTION_ATTEMPTED":
-        action = event.metadata.get("action")
-        if not isinstance(action, str) or action.strip().lower() not in catalog.ATTEMPT_BLOCKED_ACTIONS:
-            return Classified(kind, catalog.PATH_C, {NOTE_KEY: NOTE_NOT_AN_ATTEMPT})
-    return Classified(kind, catalog.spec_for(kind).path)
+async def note_for(ps: ProctoringSession, event: EventIn, config: ProctoringConfig) -> dict[str, Any]:
+    """What the server makes of one client event: the server note, if any."""
+    if event.event_type == "WINDOW_FOCUS_LOST" and _below(
+        event.duration_ms, config.focus_loss_ignore_under_seconds
+    ):
+        return {NOTE_KEY: NOTE_UNDER_IGNORE_WINDOW}
+    if event.event_type in catalog.AWAY:
+        if await state.in_cooldown(ps.id, _AWAY_WINDOW):
+            return {NOTE_KEY: NOTE_SAME_ACT}
+        await state.start_cooldown(ps.id, _AWAY_WINDOW, config.attempt_merge_seconds)
+    return {}
 
 
-def decide_warning(number: int, max_warnings: int) -> WarningDecision:
-    """What the `number`th attempt means: a warning, the last one at the
-    limit. Never a pause and never an end."""
-    return WarningDecision(number=number, final=number >= max_warnings)
-
-
-def outcome_for_termination(reason_code: str, warnings_used: int) -> str:
-    """Which ended outcome a Path A reason produces. See `_ALWAYS_TECHNICAL`."""
-    if reason_code in _ALWAYS_TECHNICAL:
-        return OUTCOME_TECHNICAL_FAILURE
-    if reason_code in _TECHNICAL_WHEN_CLEAN and warnings_used <= 0:
-        return OUTCOME_TECHNICAL_FAILURE
-    return OUTCOME_TERMINATED_INTEGRITY
-
-
-def order_analysis(
-    session: AsyncSession, conversation: AssessmentConversation | None, link_id: str
-) -> None:
-    """Order the V-HINT Analysis of an ended session, AFTER this transaction
-    commits. The one place that chooses how, and `terminate` its one caller.
-
-    Dispatching before the commit (what this replaced) let the scorer start
-    against a session the request could still roll back, and a request that
-    raised afterwards left a task running about a termination that never
-    happened. `dispatch_after_commit` resolves the task and serialises the
-    arguments now, inside the request, and invokes from SQLAlchemy's
-    `after_commit`; a lost invoke is repaired by `release_held_assessments`,
-    nightly. The proctoring report is generated by that task afterwards, so
-    the two never race.
-
-    An interview is closed first, by the sweep that closes every ended
-    interview; that orders its grading.
-    """
-    from app.workers.dispatch import dispatch_after_commit
-
-    if conversation is not None and conversation.mode == MODE_CONVERSATIONAL:
-        dispatch_after_commit(session, "pickready.reconcile_interviews")
-    else:
-        dispatch_after_commit(session, "pickready.run_functional_assessment", args=[link_id])
-
-
-def termination_out(ps: ProctoringSession) -> TerminationOut:
-    reason = ps.termination_reason or ""
-    return TerminationOut(
-        reason_code=reason,
-        message=phrasing.termination_message(reason, outcome=ps.outcome),
-    )
-
-
-# ── The per-batch context ────────────────────────────────────────────────────
-
-
-@dataclass
-class _Run:
-    session: AsyncSession
-    ps: ProctoringSession
-    config: ProctoringConfig
-    now: datetime
-    #: A caller's own order for the analysis; None is `order_analysis`.
-    enqueue: Enqueue | None
-    warnings_used: int
-    warned_this_batch: bool = False
-    accepted: int = 0
-    warning: WarningOut | None = None
-    termination: TerminationOut | None = None
-
-    @property
-    def ended(self) -> bool:
-        return self.termination is not None
-
-
-def _store(
-    run: _Run,
-    *,
+def _row(
+    ps: ProctoringSession,
     event_type: str,
-    path: str,
+    *,
     occurred_at: datetime,
-    duration_ms: int | None,
-    confidence: float | None,
-    question_id: uuid.UUID | None,
-    metadata: dict[str, Any],
-    warning_issued: bool = False,
-    warning_number: int | None = None,
-    event_id: uuid.UUID | None = None,
+    duration_ms: int | None = None,
+    confidence: float | None = None,
+    question_id: uuid.UUID | None = None,
+    metadata: dict[str, Any] | None = None,
 ) -> ProctoringEvent:
-    # The id is set HERE, not left to the column default: a SQLAlchemy default
-    # lands at INSERT, and a pause opened for this event names it before any
-    # flush has happened.
-    row = ProctoringEvent(
-        id=event_id or uuid.uuid4(),
-        tenant_id=run.ps.tenant_id,
-        proctoring_session_id=run.ps.id,
+    return ProctoringEvent(
+        id=uuid.uuid4(),
+        tenant_id=ps.tenant_id,
+        proctoring_session_id=ps.id,
         event_type=event_type,
         occurred_at=occurred_at,
         duration_ms=duration_ms,
-        path=path,
-        warning_issued=warning_issued,
-        warning_number=warning_number,
+        path=catalog.PATH_NOTED,
+        warning_issued=False,
+        warning_number=None,
         confidence=confidence,
         question_id=question_id,
-        metadata_json=metadata,
+        metadata_json=dict(metadata or {}),
     )
-    run.session.add(row)
-    run.accepted += 1
-    return row
 
 
 async def end_session(
@@ -349,10 +148,9 @@ async def end_session(
 ) -> None:
     """Close the proctoring session and the conversation under it.
 
-    Shared by every way a session can end early: a Path A event and the
-    reconciler's abandonment sweep. Any pause still open is closed at `now` (or
-    at its own cap, if that came first): an ended assessment has no clock left
-    to stop.
+    The reconciler's abandonment sweep is the one caller. Any pause still open
+    is closed at `now` (or at its own cap, if that came first): an ended
+    conversation has no clock left to stop.
     """
     ps.outcome = outcome
     ps.ended_at = now
@@ -375,231 +173,39 @@ async def end_session(
     await state.clear_session(ps.id)
 
 
-async def terminate(
-    session: AsyncSession,
-    ps: ProctoringSession,
-    reason_code: str,
-    now: datetime,
-    *,
-    occurred_at: datetime | None = None,
-    duration_ms: int | None = None,
-    confidence: float | None = None,
-    metadata: dict[str, Any] | None = None,
-    enqueue: Enqueue | None = None,
-) -> TerminationOut:
-    """Path A. Records the terminating event, ends the session, orders the
-    report after commit and returns the candidate's message."""
-    if reason_code not in catalog.TERMINATING:
-        raise ValueError(f"{reason_code!r} is not a Path A event")
-    session.add(
-        ProctoringEvent(
-            id=uuid.uuid4(),
-            tenant_id=ps.tenant_id,
-            proctoring_session_id=ps.id,
-            event_type=reason_code,
-            occurred_at=occurred_at or now,
-            duration_ms=duration_ms,
-            path=catalog.PATH_A,
-            warning_issued=False,
-            warning_number=None,
-            confidence=confidence,
-            question_id=None,
-            metadata_json=dict(metadata or {}),
-        )
-    )
-    outcome = outcome_for_termination(reason_code, ps.warnings_used)
-    await end_session(session, ps, outcome=outcome, reason_code=reason_code, now=now)
-    logger.info(
-        "proctoring.terminated session_id=%s reason=%s outcome=%s",
-        ps.id, reason_code, outcome,
-    )
-    conversation = await session.get(AssessmentConversation, ps.conversation_id)
-    if enqueue is not None:
-        enqueue(str(ps.job_candidate_link_id))
-    else:
-        order_analysis(session, conversation, str(ps.job_candidate_link_id))
-    return termination_out(ps)
-
-
-# ── The state machine ────────────────────────────────────────────────────────
-
-
-async def _open_warning_pause(run: _Run, event_id: uuid.UUID) -> None:
-    """Stop the clock while the warning is on the candidate's screen."""
-    await pauses.open_pause(
-        run.session,
-        run.ps.conversation_id,
-        pauses.PAUSE_WARNING,
-        at=run.now,
-        ref_id=event_id,
-        max_seconds=get_settings().assessment_warning_pause_max_seconds,
-    )
-
-
-async def _apply(
-    run: _Run,
-    classified: Classified,
-    *,
-    occurred_at: datetime,
-    duration_ms: int | None,
-    confidence: float | None,
-    question_id: uuid.UUID | None,
-    metadata: dict[str, Any],
-    event_id: uuid.UUID | None = None,
-) -> None:
-    """Apply one classified event to the session. The whole state machine.
-
-    `event_id` names the row a logged-only event is stored under, for a
-    caller that needs to find it again (the speech rule extends one event's
-    duration across a run of chunks)."""
-    kind, path = classified.event_type, classified.path
-    meta = {**metadata, **classified.note}
-
-    if path == catalog.PATH_A:
-        run.accepted += 1
-        run.termination = await terminate(
-            run.session, run.ps, kind, run.now,
-            occurred_at=occurred_at, duration_ms=duration_ms,
-            confidence=confidence, metadata=meta, enqueue=run.enqueue,
-        )
-        return
-
-    if path == catalog.PATH_C:
-        _store(
-            run, event_type=kind, path=path, occurred_at=occurred_at,
-            duration_ms=duration_ms, confidence=confidence,
-            question_id=question_id, metadata=meta, event_id=event_id,
-        )
-        return
-
-    # Path B, the shared counter of malpractice attempts.
-    if await state.in_cooldown(run.ps.id, _ATTEMPT_WINDOW):
-        _store(
-            run, event_type=kind, path=path, occurred_at=occurred_at,
-            duration_ms=duration_ms, confidence=confidence, question_id=question_id,
-            metadata={**meta, NOTE_KEY: NOTE_SAME_ACT},
-        )
-        return
-    if run.warned_this_batch:
-        _store(
-            run, event_type=kind, path=path, occurred_at=occurred_at,
-            duration_ms=duration_ms, confidence=confidence, question_id=question_id,
-            metadata={**meta, NOTE_KEY: NOTE_BATCH_ALREADY_WARNED},
-        )
-        return
-    if run.warnings_used >= run.config.max_warnings:
-        # Every warning has been given. Recorded so the report says it kept
-        # happening; the assessment carries on.
-        _store(
-            run, event_type=kind, path=path, occurred_at=occurred_at,
-            duration_ms=duration_ms, confidence=confidence, question_id=question_id,
-            metadata={**meta, NOTE_KEY: NOTE_NO_WARNING_LEFT},
-        )
-        return
-
-    number = await state.increment_warning(run.ps.id)
-    if number > run.config.max_warnings:
-        # Two batches raced past the limit. The row's CHECK forbids a count
-        # above the maximum, and there is no fourth warning to issue.
-        _store(
-            run, event_type=kind, path=path, occurred_at=occurred_at,
-            duration_ms=duration_ms, confidence=confidence, question_id=question_id,
-            metadata={**meta, NOTE_KEY: NOTE_NO_WARNING_LEFT},
-        )
-        return
-    run.warnings_used = number
-    run.ps.warnings_used = number
-    run.ps.updated_at = run.now
-    run.warned_this_batch = True
-    await state.start_cooldown(run.ps.id, _ATTEMPT_WINDOW, run.config.attempt_merge_seconds)
-    decision = decide_warning(number, run.config.max_warnings)
-    stored = _store(
-        run, event_type=kind, path=path, occurred_at=occurred_at,
-        duration_ms=duration_ms, confidence=confidence, question_id=question_id,
-        metadata=meta, warning_issued=True, warning_number=number,
-    )
-    logger.info(
-        "proctoring.attempt session_id=%s event=%s number=%d final=%s",
-        run.ps.id, kind, number, decision.final,
-    )
-    await _open_warning_pause(run, stored.id)
-    run.warning = WarningOut(
-        number=number,
-        max_warnings=run.config.max_warnings,
-        event_type=kind,
-        message=phrasing.warning_message(
-            kind, number=number, max_warnings=run.config.max_warnings
-        ),
-        final=decision.final,
-    )
-
-
-async def _start(
-    session: AsyncSession,
-    ps: ProctoringSession,
-    now: datetime,
-    enqueue: Enqueue | None,
-) -> _Run:
-    if ps.outcome in ENDED_OUTCOMES:
-        raise SessionEnded(ps.outcome)
-    config = get_config()
-    used = await state.seed_warnings(ps.id, ps.warnings_used)
-    return _Run(
-        session=session, ps=ps, config=config, now=now,
-        enqueue=enqueue, warnings_used=used,
-    )
-
-
-def _out(run: _Run, refused: list[str] | None = None) -> IngestOut:
-    return IngestOut(
-        accepted=run.accepted,
-        warnings_used=run.warnings_used,
-        max_warnings=run.config.max_warnings,
-        status=run.ps.outcome,
-        warning=run.warning,
-        termination=run.termination,
-        refused=refused or [],
-    )
-
-
 async def ingest(
     session: AsyncSession,
     ps: ProctoringSession,
     batch: EventBatchIn,
     *,
     now: datetime,
-    enqueue: Enqueue | None = None,
 ) -> IngestOut:
     """One client batch. Raises `SessionEnded`, `RateLimited` or
     `state.StateUnavailable`; the API maps those to 409, 429 and 503."""
-    run = await _start(session, ps, now, enqueue)
+    if ps.outcome in ENDED_OUTCOMES:
+        raise SessionEnded(ps.outcome)
     total = await state.count_in_minute(ps.id, now, len(batch.events))
     if total > catalog.CLIENT_RATE_LIMIT_PER_MINUTE:
         logger.warning(
             "proctoring.rate_limited session_id=%s minute_total=%d", ps.id, total
         )
         raise RateLimited(str(total))
+    config = get_config()
     for event in batch.valid:
-        if run.ended:
-            # Nothing after a termination is applied: the session is over and
-            # the counters are cleared. The events are dropped, not stored,
-            # because storing them would date them after the session ended.
-            break
-        await _apply(
-            run, classify(event, run.config),
-            occurred_at=event.occurred_at, duration_ms=event.duration_ms,
-            confidence=event.confidence, question_id=event.question_id,
-            metadata=dict(event.metadata),
+        note = await note_for(ps, event, config)
+        session.add(
+            _row(
+                ps, event.event_type, occurred_at=event.occurred_at,
+                duration_ms=event.duration_ms, confidence=event.confidence,
+                question_id=event.question_id, metadata={**event.metadata, **note},
+            )
         )
     await session.flush()
-    # Counts only: which events were stored against which were refused is how
-    # a phone the browser saw is told apart from one the server never kept.
     logger.info(
-        "proctoring.ingest session_id=%s received=%d stored=%d refused=%d warned=%s ended=%s",
-        ps.id, len(batch.events), run.accepted, len(batch.refused),
-        run.warning is not None, run.ended,
+        "proctoring.ingest session_id=%s received=%d stored=%d refused=%d",
+        ps.id, len(batch.events), len(batch.valid), len(batch.refused),
     )
-    return _out(run, batch.refused)
+    return IngestOut(accepted=len(batch.valid), status=ps.outcome, refused=batch.refused)
 
 
 async def apply_server_event(
@@ -611,42 +217,48 @@ async def apply_server_event(
     duration_ms: int | None = None,
     question_id: uuid.UUID | None = None,
     metadata: dict[str, Any] | None = None,
-    enqueue: Enqueue | None = None,
-    event_id: uuid.UUID | None = None,
-) -> IngestOut:
-    """A SERVER-derived event (second voice, speech during a question that
-    takes no spoken answer) through the same machinery a client event goes
-    through, so a derived attempt counts on the same counter and holds the
-    exam at the same limit."""
+) -> None:
+    """Note a SERVER-derived event (the interviewer's conduct records)."""
     if catalog.spec_for(event_type).client_emittable:
         raise ValueError(f"{event_type!r} is a client event; send it through ingest")
-    run = await _start(session, ps, now, enqueue)
-    if not run.ended:
-        await _apply(
-            run, Classified(event_type, catalog.spec_for(event_type).path),
-            occurred_at=now, duration_ms=duration_ms, confidence=None,
-            question_id=question_id, metadata=dict(metadata or {}), event_id=event_id,
-        )
-    await session.flush()
-    return _out(run)
-
-
-async def acknowledge_warning(
-    session: AsyncSession, ps: ProctoringSession, *, now: datetime
-) -> bool:
-    """The candidate dismissed the warning on their screen: the clock runs
-    again. True when a warning pause was open and this closed it; a repeat
-    acknowledgement, or one for a warning whose cap already passed, is a
-    no-op rather than an error, because the browser retries on a lost reply."""
     if ps.outcome in ENDED_OUTCOMES:
-        return False
-    open_pause = await pauses.current_pause(
-        session, ps.conversation_id, pauses.PAUSE_WARNING, at=now
+        raise SessionEnded(ps.outcome)
+    session.add(
+        _row(
+            ps, event_type, occurred_at=now, duration_ms=duration_ms,
+            question_id=question_id, metadata=metadata,
+        )
     )
-    if open_pause is None:
-        return False
-    await pauses.close_pause(session, ps.conversation_id, pauses.PAUSE_WARNING, at=now)
-    return True
+    await session.flush()
+
+
+async def _second_device(
+    session: AsyncSession, ps: ProctoringSession, page_id: str, now: datetime, gap_seconds: int
+) -> None:
+    """Note the conversation open in two places at once, once per session.
+
+    Each page sends its own random id with its heartbeat. A page that comes
+    back after another took over, while that other one is still heartbeating,
+    means two pages are running together. A page simply reopened (a reload in
+    a new tab, a closed laptop opened again) never comes back to an older id,
+    so it is not noted.
+    """
+    current = await state.recall(ps.id, _PAGE)
+    stamp = f"{page_id}|{int(now.timestamp())}"
+    if current is None:
+        await state.remember(ps.id, _PAGE, stamp)
+        return
+    current_id, _, heard = current.partition("|")
+    if current_id == page_id:
+        await state.remember(ps.id, _PAGE, stamp)
+        return
+    before = await state.recall(ps.id, _PAGE_BEFORE)
+    recent = heard.isdigit() and now.timestamp() - int(heard) <= gap_seconds
+    if before == page_id and recent and await state.claim_once(ps.id, _SECOND_DEVICE_ONCE):
+        session.add(_row(ps, "SECOND_DEVICE_DETECTED", occurred_at=now))
+        logger.info("proctoring.second_device session_id=%s", ps.id)
+    await state.remember(ps.id, _PAGE_BEFORE, current_id)
+    await state.remember(ps.id, _PAGE, stamp)
 
 
 async def heartbeat(
@@ -655,75 +267,47 @@ async def heartbeat(
     *,
     monitoring: dict[str, bool],
     now: datetime,
+    page_id: str | None = None,
 ) -> HeartbeatOut:
-    """Section 9. A gap over `heartbeat_gap_seconds` is a monitoring
-    interruption and appears in the report.
-
-    An ended session answers with its termination rather than a 409, because
-    the browser that missed the terminating response is exactly the one still
-    sending heartbeats.
-
-    A GAP IS RECORDED, NEVER A TERMINATION. PLAN-p3 3.0 item 7 proposed ending
-    a session whose heartbeats stopped for longer than the grace. Not done:
-    from here a candidate's dead network and this platform's own outage or a
-    deploy look identical, and ending every in-flight assessment because the
-    API was unreachable for three minutes is the unfair termination the plan's
-    own risk list forbids. The gap is stated in the report with its length.
-    """
+    """A gap over `heartbeat_gap_seconds` is stated in the notes, never the end
+    of the conversation: from here a candidate's dead network and this
+    platform's own outage look identical. Two pages heartbeating together is a
+    second device (`_second_device`)."""
     config = get_config()
     if ps.outcome in ENDED_OUTCOMES:
-        await session.flush()
         return HeartbeatOut(
-            status=ps.outcome,
-            warnings_used=ps.warnings_used,
-            server_time=now,
+            status=ps.outcome, server_time=now,
             interval_seconds=config.heartbeat_interval_seconds,
-            termination=termination_out(ps),
         )
     previous = ps.last_heartbeat_at or ps.started_at or ps.consented_at
     gap_ms = int((now - previous).total_seconds() * _MS_PER_SECOND)
-    if gap_ms > _ms(config.heartbeat_gap_seconds):
-        # `duration_ms` is a 32-bit column, about 24 days. A candidate back after
-        # longer than that met a 500 on every heartbeat.
-        gap_ms = min(gap_ms, _MAX_DURATION_MS)
+    if gap_ms > config.heartbeat_gap_seconds * _MS_PER_SECOND:
+        # `duration_ms` is a 32-bit column, about 24 days.
         session.add(
-            ProctoringEvent(
-                id=uuid.uuid4(),
-                tenant_id=ps.tenant_id,
-                proctoring_session_id=ps.id,
-                event_type="MONITORING_INTERRUPTED",
-                occurred_at=previous,
-                duration_ms=gap_ms,
-                path=catalog.PATH_C,
-                metadata_json={},
-            )
+            _row(ps, "MONITORING_INTERRUPTED", occurred_at=previous,
+                 duration_ms=min(gap_ms, _MAX_DURATION_MS))
         )
         logger.info("proctoring.heartbeat_gap session_id=%s gap_ms=%d", ps.id, gap_ms)
+    if page_id is not None:
+        await _second_device(session, ps, page_id, now, config.heartbeat_gap_seconds)
+    # A page back after time away: the gap is judged BEFORE this heartbeat
+    # counts as a sign of presence, and kept (section 5, "Lost internet").
+    from app.services.assessment_conversation import returns  # noqa: PLC0415 -- the engine reads proctoring
+
+    await returns.mark_if_away(session, ps.conversation_id, now=now)
     ps.last_heartbeat_at = now
     ps.updated_at = now
     down = sorted(name for name, alive in monitoring.items() if alive is False)
     if down and await state.claim_once(ps.id, "heartbeat_integrity_warning"):
-        # The browser's own self-check escalates to INTEGRITY_CHECK_FAILED on
-        # its own clock; this is the server's record that a heartbeat said a
-        # component was down, once, so a browser whose events never arrive
-        # still leaves a trace in the report.
+        # The server's record that a heartbeat said the page's checks were
+        # down, once, so a browser whose events never arrive still leaves a
+        # trace in the notes.
         session.add(
-            ProctoringEvent(
-                id=uuid.uuid4(),
-                tenant_id=ps.tenant_id,
-                proctoring_session_id=ps.id,
-                event_type="INTEGRITY_CHECK_WARNING",
-                occurred_at=now,
-                duration_ms=None,
-                path=catalog.PATH_C,
-                metadata_json={"components": down, "source": "heartbeat"},
-            )
+            _row(ps, "INTEGRITY_CHECK_WARNING", occurred_at=now,
+                 metadata={"components": down, "source": "heartbeat"})
         )
     await session.flush()
     return HeartbeatOut(
-        status=ps.outcome,
-        warnings_used=ps.warnings_used,
-        server_time=now,
+        status=ps.outcome, server_time=now,
         interval_seconds=config.heartbeat_interval_seconds,
-        termination=None,
     )

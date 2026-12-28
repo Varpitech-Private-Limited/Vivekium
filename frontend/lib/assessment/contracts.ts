@@ -20,7 +20,6 @@
  * instants and nothing the client measures is ever sent back as time.
  */
 
-import type { WarningOut } from "@/lib/proctoring/api";
 
 export type QuestionType =
   | "evidence_based"
@@ -134,16 +133,45 @@ export interface InterviewMessage {
   speaker: "ai" | "candidate";
   kind: InterviewMessageKind;
   text: string;
+  /** Invented code to read, never to write, on a code reading question.
+   *  Shown so that it cannot be copied. */
+  code?: string | null;
+}
+
+/** One progress line, as "Must-have needs: 3 of 5 covered". A label, never
+ *  a topic. */
+export interface CoverageProgress {
+  label: string;
+  covered: number;
+  total: number;
+}
+
+/** Seconds to think, to speak and to type for the turn on screen. */
+export interface TurnTiming {
+  think: number;
+  speak: number;
+  type: number;
 }
 
 export interface InterviewOut {
   conversation_id: string;
   status: InterviewStatus;
-  /** The main question being answered, 1..total. */
+  /** How many questions have been asked, this one included. There is no
+   *  fixed number of questions. */
   question_number: number;
-  total_questions: number;
-  /** "Question 3 of 25", worded by the server. */
+  /** "Must-have needs: 3 of 5 covered", worded by the server. */
   progress_label: string;
+  /** One line per part, with no topic named. */
+  coverage_progress: CoverageProgress[];
+  turn_timing: TurnTiming | null;
+  /** The question on screen waits for Ready; its words arrive empty until
+   *  then. Ready opens it and starts its time. */
+  awaiting_ready: boolean;
+  /** The connection was lost: the new one-time code emailed to the
+   *  candidate must be entered before the interview carries on. */
+  resume_code_required: boolean;
+  /** Seconds since Ready on this turn, as the server counts them. */
+  turn_elapsed_seconds: number;
   /** The identity of the turn on screen. Every submission names it, and a
    *  submission naming a turn that is no longer current is refused with a
    *  409 and writes nothing. */
@@ -285,13 +313,11 @@ export interface ProctoringBridge {
   /** consenting -> checking -> active -> ended */
   status: "consenting" | "checking" | "active" | "ended";
   sessionId: string | null;
-  warningsUsed: number;
-  maxWarnings: number;
   /** Plain-language reason, when the session has ended. */
   endedMessage: string | null;
   /**
-   * True while the proctoring layer holds the assessment still: a blocking
-   * warning on screen (there is no device pause since W-106). The player freezes its countdown and refuses input while
+   * True while the notes layer holds the assessment still: the screen asking
+   * the candidate back to fullscreen is up (no warning since 2026-12-28). The player freezes its countdown and refuses input while
    * it is true, and re-reads the server's clock the moment it turns false.
    *
    * Optional because the clock does not depend on it: the countdown reaching
@@ -307,10 +333,10 @@ export interface ProctoringBridge {
   /** The recorded timings for the answer being submitted, or null when
    *  nothing was captured. Clears the capture. */
   collectAnswerBehaviour(questionKey: string): AnswerBehaviour | null;
-  /** A warning that came with the answer to a paper's request, not with a
-   *  monitoring one. It opens the same window and is closed the same way. */
-  onWarning(warning: WarningOut): void;
   /** The conversation told us it ended (completed or terminated), so
    *  monitoring can stop and media can be released. */
   onConversationEnded(status: "completed" | "terminated"): void;
+  /** The voice capture heard another voice: noted as a fact, once per
+   *  answer, and never more than that (section 5, "Fair checks"). */
+  noteSecondVoice?(): void;
 }

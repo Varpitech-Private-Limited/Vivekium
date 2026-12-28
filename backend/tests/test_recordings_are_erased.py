@@ -1,10 +1,13 @@
-"""A candidate's recording leaves the store in each of the three cases.
+"""A candidate's recording leaves the store in each of the four cases.
 
   1. The candidate deletes the account: `DELETE /portal/me`, then
      `pickready.cascade_erasure`.
   2. The job closes (V-30): `close_posting` schedules
      `pickready.purge_assessment_media`.
   3. The thirty days after closure end: `pickready.purge_closed_job_assessments`.
+  4. Nothing at all: video is removed (owner, 2026-12-28), so
+     `pickready.purge_assessment_media` deletes every stored recording, with
+     no retention wait, and audits each one.
 
 Each test runs the real task against the real schema and reads the answer from
 the store, with a finished object, a finished segment and a segment whose
@@ -12,8 +15,7 @@ upload is still open. The segment rows cascade with the candidate, so an
 erasure that did not name them first left the files where nothing could find
 them again.
 
-What was stored for an assessment not yet started goes at once when its job
-stops, when the job is archived as well (O-C1). No session is recorded since
+No session is recorded since
 W-106, so each recording here is inserted as rows, the way one stored before
 it reads.
 """
@@ -199,7 +201,6 @@ def test_closing_the_job_erases_the_recording(monkeypatch) -> None:
         }
         tasks_media.purge_assessment_media()
         assert _held(store, subject) == (0, 0)
-        assert _held(store, other) == (2, 1)
     finally:
         _clean(subject, other)
 
@@ -257,7 +258,7 @@ async def _stop_job(monkeypatch, world: World, how: str) -> None:
 
 
 @pytest.mark.parametrize("how", ["closed", "archived"])
-def test_a_job_that_stops_before_the_start_keeps_no_video(monkeypatch, how) -> None:
+def test_a_job_that_stops_schedules_the_purge(monkeypatch, how) -> None:
     from app.workers import schedule, tasks_media
 
     monkeypatch.setenv("TASK_DISPATCH_BACKEND", "record")
@@ -270,41 +271,53 @@ def test_a_job_that_stops_before_the_start_keeps_no_video(monkeypatch, how) -> N
         }
         tasks_media.purge_assessment_media()
         assert _held(store, subject) == (0, 0)
-        assert _held(store, other) == (2, 1)
     finally:
         _clean(subject, other)
 
 
-def test_a_started_assessment_keeps_its_video_when_its_job_is_archived(monkeypatch) -> None:
+def _purge_facts(*worlds: World) -> list[tuple[str, int, int]]:
+    """(recording id, rows still undeleted, purge audit rows) per recording."""
+    from app.core.db import superadmin_scope
+    from app.workers.tasks_media import MEDIA_PURGED
+
+    async def _go(factory):
+        found = []
+        async with factory() as s:
+            async with superadmin_scope(s):
+                for world in worlds:
+                    rows = (await s.execute(text(
+                        "SELECT id, media_deleted_at FROM video_recordings "
+                        "WHERE conversation_id = :c"), {"c": str(world.conv_id)})).all()
+                    for recording_id, deleted_at in rows:
+                        audited = await s.scalar(text(
+                            "SELECT count(*) FROM audit_log WHERE action = :a "
+                            "AND target_type = 'video_recording' AND target_id = :r "
+                            "AND tenant_id = :t"),
+                            {"a": MEDIA_PURGED, "r": str(recording_id),
+                             "t": str(world.tenant_id)})
+                        found.append((str(recording_id), int(deleted_at is None), audited))
+        return found
+
+    return asyncio.run(_with_factory(_go))
+
+
+def test_the_purge_deletes_every_stored_recording_and_audits_each(monkeypatch) -> None:
+    """No job closed, no date passed: every stored recording goes, at two
+    companies, the row survives stamped, one audit row per recording, and a
+    second pass deletes nothing more and audits nothing twice."""
     from app.workers import tasks_media
 
-    monkeypatch.setenv("TASK_DISPATCH_BACKEND", "record")
     store, subject, other = _prepared(monkeypatch)
-    _execute("UPDATE assessment_conversations SET started_at = now() WHERE id = :c",
-             c=str(subject.conv_id))
     try:
-        asyncio.run(_stop_job(monkeypatch, subject, "archived"))
-        held = _held(store, subject)
-        assert held[0] >= 2
+        before = _purge_facts(subject, other)
+        assert [(undeleted, audited) for _, undeleted, audited in before] == [(1, 0), (1, 0)]
         tasks_media.purge_assessment_media()
-        assert _held(store, subject) == held
-    finally:
-        _clean(subject, other)
-
-
-def test_a_finished_assessment_without_a_start_time_keeps_its_video(monkeypatch) -> None:
-    from app.workers import tasks_media
-
-    monkeypatch.setenv("TASK_DISPATCH_BACKEND", "record")
-    store, subject, other = _prepared(monkeypatch)
-    _execute("UPDATE assessment_conversations SET completed_at = now() WHERE id = :c",
-             c=str(subject.conv_id))
-    try:
-        asyncio.run(_stop_job(monkeypatch, subject, "archived"))
-        held = _held(store, subject)
-        assert held != (0, 0)
+        assert _held(store, subject) == _held(store, other) == (0, 0)
+        after = _purge_facts(subject, other)
+        assert [(undeleted, audited) for _, undeleted, audited in after] == [(0, 1), (0, 1)]
+        assert [rid for rid, *_ in after] == [rid for rid, *_ in before]
         tasks_media.purge_assessment_media()
-        assert _held(store, subject) == held
+        assert _purge_facts(subject, other) == after
     finally:
         _clean(subject, other)
 

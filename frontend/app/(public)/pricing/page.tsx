@@ -6,7 +6,7 @@ import { publicPageMetadata } from "@/lib/site";
 export const metadata: Metadata = publicPageMetadata({
   path: "/pricing",
   title: "Vivekium Plans and Pricing",
-  description: "Plans from 20 to 550 reports. Every feature in every plan.",
+  description: "Plans from 20 to 550 credits. Every feature in every plan.",
 });
 
 export default function Page() {

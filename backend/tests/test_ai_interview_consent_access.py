@@ -16,10 +16,7 @@ from app.services import assessment_consent, report_access
 from tests import conversation_world as cw
 from tests.candidate_session import close_candidate_session, create_candidate_session
 
-LABEL = (
-    "I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to "
-    "the collection and AI analysis of my answers."
-)
+LABEL = "I agree, and the answers will be my own."
 ACCESS = "/api/v2/report-access"
 
 
@@ -35,20 +32,26 @@ async def candidate():
         await close_candidate_session(factory, person)
 
 
-def test_the_terms_say_no_video_and_name_the_support_address() -> None:
+def test_the_start_screen_is_the_build_documents_text_with_the_audio_consent() -> None:
+    """Final Build Document section 5, "Start screen" (owner, 2026-12-28): the
+    text word for word, the audio consent in it, nothing about video."""
     settings = get_settings()
     terms = assessment_consent.terms_for()
     assert terms.checkbox_label == LABEL
-    assert len(terms.statements) == 9
+    assert len(terms.statements) == 8
     assert assessment_consent.SHARING_TEXT in terms.statements
-    assert "contact@vivekium.com" in terms.text and "No video is taken." in terms.text
-    assert not any(word in terms.text.lower() for word in ("camera", "recording", "record the session"))
+    assert "Please keep 90 minutes free. Many conversations can end earlier." in terms.statements
+    assert (
+        "You may speak or type. If you speak, your voice is changed into text and then "
+        "deleted automatically." in terms.statements
+    )
+    assert not any(word in terms.text.lower() for word in ("video", "camera", "recording", "lower your result"))
     assert chr(8212) not in terms.text + LABEL
     assert (
         settings.assessment_consent_version,
         settings.assessment_terms_version,
         settings.assessment_privacy_policy_version,
-    ) == ("2026-12-26.1", "2026-12-26", "2026-12-25")
+    ) == ("2026-12-28.2", "2026-12-28.2", "2026-12-28")
     assert assessment_consent.SHARING_VERSION == 3
 
 
@@ -80,7 +83,7 @@ async def test_an_old_tick_is_asked_again_and_the_row_is_updated_in_place(candid
         assert body["consented"] is False
         assert body["consent"]["checkbox_label"] == LABEL
         assert body["consent"]["statements"] == list(assessment_consent.terms_for().statements)
-        assert body["consent"]["consent_version"] == "2026-12-26.1"
+        assert body["consent"]["consent_version"] == "2026-12-28.2"
         assert unticked.status_code == 422
         assert accepted.status_code == 200 and accepted.json()["consented"] is True
         rows = await cw.committed(
@@ -89,58 +92,25 @@ async def test_an_old_tick_is_asked_again_and_the_row_is_updated_in_place(candid
             "FROM assessment_consents WHERE job_candidate_link_id = :l",
             l=str(world.link),
         )
-        assert [tuple(row) for row in rows] == [("2026-12-26.1", "consented", 3)]
+        assert [tuple(row) for row in rows] == [("2026-12-28.2", "consented", 3)]
         await _require(factory, world)
     finally:
         await cw.cleanup(factory, world)
 
 
-async def test_a_video_consent_keeps_its_recordings_when_the_candidate_consents_again(
-    candidate,
-) -> None:
-    factory = cw.sessions()
-    world = await cw.seed(factory, candidate_id=candidate.candidate_id, consented=True)
-    try:
-        await cw.committed(
-            factory,
-            "UPDATE assessment_consents SET report_download = 'consented', "
-            "report_download_version = 2 WHERE conversation_id = :c RETURNING id",
-            c=str(world.conversation),
-        )
-        with cw.client(candidate) as http:
-            url = f"{cw.BASE}/conversations/links/{world.link}/consent"
-            assert http.post(url, json={"agreed": True}).status_code == 200
-        rows = await cw.committed(
-            factory,
-            "SELECT conversation_id, report_download_version FROM assessment_consents "
-            "WHERE job_candidate_link_id = :l ORDER BY consented_at",
-            l=str(world.link),
-        )
-        assert [(row[0], row[1]) for row in rows] == [(None, 2), (world.conversation, 3)]
-        async with factory() as s:
-            async with s.begin():
-                async with cw.superadmin_scope(s):
-                    shared = await report_access.load_sharing(s, world.link)
-        assert (shared.read, shared.watch, shared.keep_video) == (None, None, None)
-    finally:
-        await cw.cleanup(factory, world)
+def _facts(word: str, version: int) -> report_access.AccessFacts:
+    return report_access.AccessFacts(word, None, None, None, version=version)
 
 
-def _facts(word: str, version: int, video: bool = False) -> report_access.AccessFacts:
-    return report_access.AccessFacts(word, None, None, None, version=version, video_consented=video)
-
-
-def test_the_ai_interview_consent_opens_the_report_and_never_a_video() -> None:
+def test_the_ai_interview_consent_opens_the_report_and_its_refusal_closes_it() -> None:
     now = datetime.now(timezone.utc)
     shared = report_access.sharing(_facts("consented", 3), now)
-    no_video = (403, report_access.VIDEO_NOT_SHARED)
     assert (shared.read, shared.download) == (None, None)
-    assert (shared.watch, shared.keep_video) == (no_video, no_video)
-    video = report_access.sharing(_facts("consented", 2), now)
-    assert (video.watch, video.keep_video) == (None, None)
+    # There is no video any more (owner, 2026-12-28): the decision has no video verb.
+    assert set(vars(shared)) == {"read", "download"}
     for word in ("declined", "withdrawn"):
-        closed = report_access.sharing(_facts(word, 3, video=True), now)
-        assert closed.read is not None and closed.watch == no_video
+        closed = report_access.sharing(_facts(word, 3), now)
+        assert closed.read is not None and closed.download is not None
 
 
 async def test_support_records_a_withdrawal_and_the_candidate_has_no_route(candidate) -> None:
@@ -204,11 +174,13 @@ async def test_support_records_a_withdrawal_and_the_candidate_has_no_route(candi
 
 
 async def test_a_restarted_assessment_is_charged_once(candidate) -> None:
-    """Charging is on completion with a ledger key per conversation, so an
-    assessment restarted in the AI interview format and completed uses one
-    credit, however it got there. `restart.reset_if_older` is simulated by
-    clearing the start, which is what it does to the fields that matter."""
-    from app.services import credit_reconciliation
+    """Credits are used once per application when its V-HINT report is ready
+    (final build document, section 11), keyed on the application, so an
+    assessment restarted in the AI interview format uses its credits once,
+    however it got there. `restart.reset_if_older` is simulated by clearing
+    the start, which is what it does to the fields that matter."""
+    from app.models.job import Job
+    from app.services import credits
 
     factory = cw.sessions()
     world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True)
@@ -217,9 +189,9 @@ async def test_a_restarted_assessment_is_charged_once(candidate) -> None:
         async with factory() as s:
             async with s.begin():
                 async with cw.superadmin_scope(s):
-                    return await credit_reconciliation.charge_completed(
-                        s, conversation_id=world.conversation, tenant_id=world.tenant,
-                        job_candidate_link_id=world.link,
+                    job = await s.get(Job, world.job)
+                    return await credits.charge_report(
+                        s, tenant_id=world.tenant, link_id=world.link, job=job
                     )
 
     try:
@@ -230,7 +202,7 @@ async def test_a_restarted_assessment_is_charged_once(candidate) -> None:
         charged = await cw.committed(
             factory,
             "SELECT count(*) FROM credit_ledger WHERE job_candidate_link_id = :l "
-            "AND event_type = 'completed_assessment'",
+            "AND event_type = 'report_ready'",
             l=str(world.link),
         )
         assert charged[0][0] == 1
@@ -238,10 +210,11 @@ async def test_a_restarted_assessment_is_charged_once(candidate) -> None:
         await cw.cleanup(factory, world)
 
 
-async def test_a_withdrawal_closes_every_earlier_consent_and_a_new_tick_never_reopens_video(
+async def test_a_withdrawal_closes_the_consent_and_a_new_tick_never_reopens_video(
     candidate,
 ) -> None:
-    """v2 consent, then the AI interview's v3 consent, then support withdraws,
+    """v2 consent, then the start screen's consent replaces it in place (no
+    video consent is carried over since 2026-12-28), then support withdraws,
     then the candidate consents again: the video stays closed."""
     factory = cw.sessions()
     world = await cw.seed(factory, candidate_id=candidate.candidate_id, consented=True)
@@ -272,11 +245,9 @@ async def test_a_withdrawal_closes_every_earlier_consent_and_a_new_tick_never_re
                 "FROM assessment_consents WHERE job_candidate_link_id = :l ORDER BY consented_at",
                 l=str(world.link),
             )
-            assert [tuple(row) for row in words] == [("withdrawn", True), ("withdrawn", True)]
+            assert [tuple(row) for row in words] == [("withdrawn", True)]
             assert http.post(url, json={"agreed": True}).status_code == 200
         shared = await in_scope(lambda s: report_access.load_sharing(s, world.link))
-        no_video = (403, report_access.VIDEO_NOT_SHARED)
         assert (shared.read, shared.download) == (None, None)
-        assert (shared.watch, shared.keep_video) == (no_video, no_video)
     finally:
         await cw.cleanup(factory, world)

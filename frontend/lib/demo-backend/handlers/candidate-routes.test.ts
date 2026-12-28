@@ -33,10 +33,11 @@ describe("candidate demo routes", () => {
   it("answer every candidate path the product calls", () => {
     const area = /^\/(portal|conversations|bgv\/(me|form)|uploads|videos|auth\/(password|demo)|api\/v2\/(assessments\/(conversations|invitations|videos)|proctoring|report-access\/me))/;
     // "/portal/jobs:p" is `/portal/jobs${query}`: the query string, read by the
-    // endpoint scanner as part of the path.
+    // endpoint scanner as part of the path. The Conversation notes route is the
+    // hiring team's, answered in vhint.ts and covered by coverage.test.ts.
     const missing = (listEndpoints() as { path: string }[])
       .map(({ path }) => path)
-      .filter((path) => area.test(path) && path !== "/portal/jobs:p")
+      .filter((path) => area.test(path) && path !== "/portal/jobs:p" && path !== "/api/v2/proctoring/links/:p/report")
       .filter((path) => !patterns().some(({ regex }) => regex.test(path.replace(/:p/g, "x1"))));
     expect(missing).toEqual([]);
   }, 30_000);

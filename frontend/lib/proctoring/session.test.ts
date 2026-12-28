@@ -6,29 +6,28 @@
 // with their answers:
 //
 //   - one blocked paste is one event and one count, whichever layer saw it;
-//   - a refused shortcut is a KEYBOARD_SHORTCUT_BLOCKED note;
+//   - a refused shortcut is not noted (changed on 2026-12-28, with the
+//     warning acknowledgement, which was removed);
+//   - the heartbeat carries one page id for the page's life (a second device);
 //   - leaving fullscreen and coming back from another window reach the shell;
 //   - the self-check asks only about the page's own handlers.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-import { ApiError } from "@/lib/api";
 
 import type { EventIn, IngestOut, SessionOut } from "./api";
 import type { ProctoringClientConfig } from "./config";
 
 const hoisted = vi.hoisted(() => ({
   postEvents: vi.fn(),
-  acknowledgeWarning: vi.fn(),
   lockdown: {
     onBlocked: null as null | ((action: string, via?: string) => void),
-    onShortcutBlocked: null as null | ((repeats: number) => void),
+    options: null as null | Record<string, unknown>,
   },
   focus: {
     onFullscreenChange: null as null | ((fullscreen: boolean) => void),
     onReturned: null as null | (() => void),
   },
-  heartbeat: { monitoring: null as null | (() => unknown) },
+  heartbeat: { monitoring: null as null | (() => unknown), pageId: null as null | string },
 }));
 
 vi.mock("./api", async () => {
@@ -36,15 +35,14 @@ vi.mock("./api", async () => {
   return {
     ...actual,
     postEvents: hoisted.postEvents,
-    acknowledgeWarning: hoisted.acknowledgeWarning,
     postHeartbeat: vi.fn(),
   };
 });
 
 vi.mock("./lockdown", () => ({
-  installLockdown: (options: typeof hoisted.lockdown) => {
+  installLockdown: (options: { onBlocked: (action: string, via?: string) => void }) => {
     hoisted.lockdown.onBlocked = options.onBlocked;
-    hoisted.lockdown.onShortcutBlocked = options.onShortcutBlocked;
+    hoisted.lockdown.options = options;
     return { release: () => undefined, installed: () => true };
   },
 }));
@@ -65,8 +63,9 @@ vi.mock("./focus", () => ({
 vi.mock("./displays", () => ({ watchDisplays: () => ({ release: () => undefined }) }));
 
 vi.mock("./heartbeat", () => ({
-  startHeartbeat: (options: { monitoring: () => unknown }) => {
+  startHeartbeat: (options: { monitoring: () => unknown; pageId: string }) => {
     hoisted.heartbeat.monitoring = options.monitoring;
+    hoisted.heartbeat.pageId = options.pageId;
     return { stop: () => undefined, beat: vi.fn() };
   },
 }));
@@ -82,11 +81,9 @@ vi.mock("./integrity", () => ({
 import { SessionRuntime } from "./session";
 
 const CONFIG = {
-  max_warnings: 3,
   focus_loss_ignore_under_seconds: 2,
   display_check_interval_seconds: 60,
   heartbeat_interval_seconds: 10,
-  integrity_failure_termination_seconds: 60,
   mouse_sample_hz: 10,
   max_keystroke_samples: 20000,
   event_batch_max: 200,
@@ -96,8 +93,6 @@ const SESSION: SessionOut = {
   session_id: "session-1",
   conversation_id: "conversation-1",
   status: "active",
-  warnings_used: 0,
-  max_warnings: 3,
   consented_at: "2026-09-24T10:00:00Z",
   config: CONFIG,
 };
@@ -105,11 +100,8 @@ const SESSION: SessionOut = {
 function ingest(overrides: Partial<IngestOut> = {}): IngestOut {
   return {
     accepted: 1,
-    warnings_used: 0,
-    max_warnings: 3,
     status: "active",
-    warning: null,
-    termination: null,
+    refused: [],
     ...overrides,
   };
 }
@@ -124,8 +116,6 @@ function build() {
   const fullscreen: boolean[] = [];
   let left = 0;
   const runtime = new SessionRuntime(SESSION, {
-    onWarning: () => undefined,
-    onTermination: () => undefined,
     onSessionEnded: (message) => ended.push(message),
     onFullscreenChange: (value) => fullscreen.push(value),
     onLeft: () => {
@@ -154,12 +144,20 @@ describe("the session's own machinery", () => {
     runtime.stop();
   });
 
-  it("records a refused shortcut as KEYBOARD_SHORTCUT_BLOCKED", async () => {
+  it("asks the lockdown for no shortcut report: a refused shortcut is not noted", () => {
     const { runtime } = build();
-    hoisted.lockdown.onShortcutBlocked?.(3);
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(posted()).toEqual([expect.objectContaining({ event_type: "KEYBOARD_SHORTCUT_BLOCKED", metadata: { repeats: 3 } })]);
+    expect(Object.keys(hoisted.lockdown.options ?? {})).toEqual(["onBlocked"]);
     runtime.stop();
+  });
+
+  it("sends one random page id with every heartbeat, a new one per page", () => {
+    const first = build();
+    const pageId = hoisted.heartbeat.pageId;
+    expect(pageId).toMatch(/^[A-Za-z0-9-]{8,64}$/);
+    first.runtime.stop();
+    const second = build();
+    expect(hoisted.heartbeat.pageId).not.toBe(pageId);
+    second.runtime.stop();
   });
 
   it("tells the shell when fullscreen changes and when the candidate comes back", () => {
@@ -210,19 +208,3 @@ describe("blocked actions", () => {
   });
 });
 
-describe("a warning acknowledgement", () => {
-  it("is sent to the server", async () => {
-    const { runtime } = build();
-    hoisted.acknowledgeWarning.mockResolvedValue(undefined);
-    await runtime.acknowledgeWarning();
-    expect(hoisted.acknowledgeWarning).toHaveBeenCalledWith("session-1");
-    runtime.stop();
-  });
-
-  it("ends the session when the server says it is already over", async () => {
-    const { runtime, ended } = build();
-    hoisted.acknowledgeWarning.mockRejectedValue(new ApiError(409, null, "This assessment has ended."));
-    await runtime.acknowledgeWarning();
-    expect(ended).toEqual(["This assessment has ended."]);
-  });
-});

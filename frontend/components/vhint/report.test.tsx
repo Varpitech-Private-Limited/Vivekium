@@ -1,176 +1,143 @@
 // @vitest-environment jsdom
-// The V-HINT Analysis on screen: the owner's section order, a grade in words on
-// every section, part and skill, charts with a text alternative, and the
-// questions and answers last. The report is a sample one, built as the demo does.
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+// The V-HINT Analysis in the Version 14 layout, against the owner's sample:
+// the section order, a word and a proof level beside every grade, 3 to 5
+// questions inside each part, the level and code lines, private answers as
+// topics, and none of the words a client must never read.
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
 
-import { buildReport } from "@/lib/demo-sim/hiring-report";
-import { createSeed } from "@/lib/demo-sim/seed";
-import { MATCH_WORDS, paperItems, type TranscriptItem, type VHintReport } from "@/lib/vhint-report";
-import { RadarChart } from "./grade";
-import { VHintReportView } from "./report";
-
-const state = createSeed();
-const sample = (id: string): VHintReport => buildReport(state, state.applications.find((item) => item.id === id)!)!;
-const GRADES = [...MATCH_WORDS, "Not assessed"];
+import type { VHintReport } from "@/lib/vhint-report-v14";
+import { GRADE_WORDS } from "./grade";
+import { SAMPLE_REPORT } from "./report-fixture";
+import { ITEMS_TITLE, VHintReportView } from "./report";
 
 afterEach(cleanup);
 
+const GRADES = [...GRADE_WORDS, "Not enough information"];
+const BANNED = /\b(score|index|prediction|percentage match|proctoring|integrity|do not hire|do not proceed|proceed|camera|face|webcam)\b/i;
+
+const view = (over: Partial<VHintReport> = {}) => render(<VHintReportView report={{ ...SAMPLE_REPORT, ...over }} />);
+
 describe("VHintReportView", () => {
-  it("keeps the owner's order, with the questions and answers last", () => {
-    render(<VHintReportView report={sample("app-meena-data")} />);
+  it("keeps the Version 14 order, with the full conversation last", () => {
+    view();
     expect(screen.getAllByRole("heading", { level: 2 }).map((item) => item.textContent)).toEqual([
-      "About the candidate",
-      "The job",
-      "How to read the grades",
-      "Overall Analysis",
-      "Job-based Requirements",
-      "Functional Alignment",
-      "Business Match",
-      "Performance Outcomes",
-      "Joining Prediction",
-      "Stay Prediction",
-      "Proctoring and Session Integrity",
-      "Background Verification",
-      "Questions and Answers",
+      "Overall analysis",
+      "Job requirements",
+      "Functional alignment",
+      "Business match",
+      "Performance outcomes",
+      "Join and Stay",
+      "What they expect and what the job offers",
+      "If they join",
+      "What past employers confirmed",
+      "How the conversation took place",
+      "The full conversation",
     ]);
-    expect(screen.queryByRole("img", { name: /photo/i })).toBeNull();
+    expect(screen.getByRole("heading", { level: 1, name: "Priya N." })).toBeTruthy();
+    for (const title of ["Three strengths", "Confirm before you decide", "What each grade means for this job", "Each requirement", "Resume and answers", "Each area", "Each agreed result", "Performance after joining", "Likely to join", "Likely to stay for 3 years", "Clarity of answers"]) {
+      expect(screen.getAllByRole("heading", { name: title }).length, title).toBeGreaterThan(0);
+    }
     expect(document.querySelector("img")).toBeNull();
   });
 
-  it("grades every section, every part and every single skill in a word", () => {
-    const report = sample("app-jane-backend");
-    render(<VHintReportView report={report} />);
-    for (const parameter of report.parameters) {
-      const section = screen.getByRole("region", { name: parameter.label });
-      expect(within(section).getAllByText(parameter.grade).length).toBeGreaterThan(0);
-      for (const group of parameter.groups) {
-        const heading = within(section).getByRole("heading", { level: 3, name: group.label });
-        expect(GRADES).toContain(heading.nextElementSibling!.textContent);
-        for (const line of group.lines) {
-          const name = within(section).getAllByRole("heading", { level: 5, name: line.name })[0];
-          expect(name.nextElementSibling!.textContent).toBe(line.grade);
-        }
+  it("puts a grade word and its proof level beside every graded item", () => {
+    view();
+    for (const part of SAMPLE_REPORT.parts) {
+      const section = screen.getByRole("region", { name: part.label });
+      expect(within(section).getByRole("heading", { level: 3, name: ITEMS_TITLE[part.key] })).toBeTruthy();
+      const graded = [...part.items.map((item) => ({ name: item.name, grade: item.grade, proof: item.proof })), ...(part.after_joining ? [{ name: "Against your own measures", ...part.after_joining }] : [])];
+      for (const item of graded) {
+        const row = within(section).getAllByRole("heading", { level: 4, name: item.name })[0].parentElement!;
+        expect(row.textContent).toContain(item.grade);
+        if (item.proof) expect(row.textContent).toContain(item.proof);
+        expect(GRADES).toContain(item.grade);
       }
     }
-    const [job] = report.parameters;
-    expect(job.groups.map((group) => group.label)).toEqual(["Must-have", "Nice-to-have", "Capabilities"]);
   });
 
-  it("puts no number, percentage or index beside a grade", () => {
-    render(<VHintReportView report={sample("app-sanjay-head-eng")} />);
-    const words = [...document.querySelectorAll("section span")].map((item) => item.textContent ?? "").filter((text) => GRADES.some((grade) => text.includes(grade)));
-    expect(words.length).toBeGreaterThan(20);
-    for (const text of words) expect(text).not.toMatch(/\d/);
-    expect(document.body.textContent).not.toMatch(/\d\s*%|\bscore\b|\u2014/i);
+  it("tags an agreed result with whether it was reached", () => {
+    view();
+    const section = screen.getByRole("region", { name: "Performance outcomes" });
+    const row = within(section).getByRole("heading", { level: 4, name: "Growth from large accounts" }).parentElement!;
+    expect(row.textContent).toContain("Not clear");
   });
 
-  it("gives each radar its words as a text alternative, and lists them beside it", () => {
-    const report = sample("app-meena-data");
-    render(<VHintReportView report={report} />);
-    const radar = screen.getByRole("img", { name: /^Overall Analysis radar/ });
-    for (const axis of report.overall.radar) expect(radar.getAttribute("aria-label")).toContain(`${axis.label}: ${axis.grade}`);
-    expect(screen.getAllByRole("img", { name: /radar/ })).toHaveLength(5);
-    expect(within(screen.getByRole("list", { name: "Grade for each parameter" })).getAllByRole("listitem")).toHaveLength(4);
+  it("asks 3 to 5 questions inside each part, and in Join and Stay", () => {
+    view();
+    for (const name of [...SAMPLE_REPORT.parts.map((part) => part.label), "Join and Stay"]) {
+      const section = screen.getByRole("region", { name });
+      const box = within(section).getByRole("heading", { name: "Recommended questions for the interview team" }).parentElement!;
+      const count = within(box).getAllByRole("listitem").length;
+      expect(count, name).toBeGreaterThanOrEqual(3);
+      expect(count, name).toBeLessThanOrEqual(5);
+    }
   });
 
-  it("shows a long skill name whole on the chart", () => {
-    render(<RadarChart name="Skills" axes={["Financial planning and analysis for a growth company", "Integrity", "Clear writing"].map((label) => ({ label, grade: "Matching" }))} />);
-    const shown = [...document.querySelectorAll("svg text")].map((label) => [...label.querySelectorAll("tspan")].map((line) => line.textContent).join(" "));
-    expect(shown).toEqual(["Financial planning and analysis for a growth company", "Integrity", "Clear writing"]);
+  it("names the level and that code writing was not tested, when the server says so", () => {
+    view({
+      job: { ...SAMPLE_REPORT.job, assessed_at: "Assessed at Managerial level" },
+      summary: { ...SAMPLE_REPORT.summary, coverage_note: "Code reading and reasoning was checked. Code writing was not tested." },
+    });
+    expect(screen.getByText("Assessed at Managerial level")).toBeTruthy();
+    expect(screen.getByText("Code reading and reasoning was checked. Code writing was not tested.")).toBeTruthy();
+    cleanup();
+    view();
+    expect(screen.queryByText(/Code writing was not tested/)).toBeNull();
   });
 
-  it("moves the reader and the keyboard focus to a section", () => {
-    const report = sample("app-meena-data");
-    Element.prototype.scrollIntoView = vi.fn();
-    render(<VHintReportView report={report} />);
-    const nav = screen.getByRole("navigation", { name: "Report sections" });
-    fireEvent.click(within(nav).getByRole("link", { name: /Stay Prediction/ }));
-    expect(document.activeElement?.id).toBe("vhint-stay");
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "vhint-transcript" } });
-    expect(document.activeElement?.id).toBe("vhint-transcript");
-    // Every stop leads somewhere.
-    for (const link of within(nav).getAllByRole("link")) expect(document.querySelector(link.getAttribute("href")!)).not.toBeNull();
+  it("shows a private answer only as its topic", () => {
+    view();
+    expect(screen.getByText(/Private answer\. Topic for discussion: size of the region\./)).toBeTruthy();
   });
 
-  it("lists every question with the answer given and how it went, a case told once", () => {
-    const report = sample("app-nitin-backend");
-    render(<VHintReportView report={report} />);
-    const section = screen.getByRole("region", { name: "Questions and Answers" });
-    const items = paperItems(report.transcript);
-    expect(within(section).getAllByText("Candidate's answer")).toHaveLength(items.length);
-    for (const item of items) expect(within(section).getByRole("heading", { level: 4, name: `${item.number}. ${item.question}` })).toBeTruthy();
-    for (const word of ["Right", "Wrong", "Strongest choice", "Weak choice"]) expect(within(section).getAllByText(word).length).toBeGreaterThan(0);
-    const [{ situation }] = report.transcript.sections[1].items as TranscriptItem[];
-    expect(within(section).getAllByText(situation!)).toHaveLength(1);
+  it("labels the session facts Conversation notes, and uses no banned word, number grade or long dash", () => {
+    view();
+    expect(screen.getByText("Conversation notes")).toBeTruthy();
+    expect(screen.getByText("Identity: to be checked by the employer at the first meeting")).toBeTruthy();
+    const text = document.body.textContent ?? "";
+    expect(text).not.toMatch(BANNED);
+    expect(text).not.toContain("\u2014");
+    for (const chip of Array.from(document.querySelectorAll("span.rounded-full"))) {
+      expect(chip.textContent).not.toMatch(/^\s*\d+(\.\d+)?\s*%?\s*$/);
+    }
   });
 
-  it("shows a flagged session clearly, and one background row for each employer", () => {
-    const report = sample("app-nitin-backend");
-    render(<VHintReportView report={report} />);
-    const proctoring = screen.getByRole("region", { name: "Proctoring and Session Integrity" });
-    expect(within(proctoring).getByText("Flagged for review")).toBeTruthy();
-    expect(within(proctoring).getByText(report.proctoring.events[0].detail)).toBeTruthy();
-    const table = screen.getByRole("table");
-    expect(within(table).getAllByRole("rowheader")).toHaveLength(report.background.employers.length);
-    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
-      "Previous employer", "Response", "Employment period", "Job title", "Compensation", "Third-party checks by the previous employer", "Education", "Address", "Identity proof",
-    ]);
+  it("reads Not enough information as a grade and draws it as an empty axis", () => {
+    const [first, ...rest] = SAMPLE_REPORT.summary.parts;
+    view({ summary: { ...SAMPLE_REPORT.summary, parts: [{ ...first, grade: "Not enough information" }, ...rest] } });
+    const list = screen.getByRole("list", { name: "Grade for each part" });
+    expect(within(list).getByText("Not enough information")).toBeTruthy();
+    expect(screen.getByRole("img", { name: /Job-based requirements: Not enough information/ })).toBeTruthy();
   });
 
-  it("opens an older report in the same layout and says so", () => {
-    render(<VHintReportView report={sample("app-suraj-ops")} />);
-    expect(screen.getByText(/took an earlier form of the assessment/)).toBeTruthy();
+  it("gives a phone each table row as a card with every column named", () => {
+    view();
+    const cards = screen.getByRole("list", { name: "Background verification, one row for each previous employer" });
+    const [present] = within(cards).getAllByRole("listitem");
+    expect(within(present).getByText("Identity")).toBeTruthy();
+    expect(within(present).getByText("Present employer")).toBeTruthy();
   });
 
-  it("shows an AI interview question by question: one word, a short reason, the extra turn, and why the grade was lowered", () => {
-    const report = sample("app-meena-data");
-    const items = MATCH_WORDS.map((word, index) => ({
-      position: index + 1,
-      question: `Interview question ${index + 1}`,
-      answer: `Answer ${index + 1}`,
-      ...(index === 2 ? { extra_question: "Could you explain that in more detail?", extra_answer: "More detail here." } : {}),
-      grade_word: word,
-      reason: `Reason ${index + 1}`,
-    }));
-    const conduct = "The overall grade is one step lower because the candidate wrote abuse into an answer.";
-    render(
-      <VHintReportView
-        report={{
-          ...report,
-          report_version: "4.1",
-          transcript: { note: "Every main question in the order it was asked.", conduct_note: conduct, sections: [{ key: "interview", label: "Interview", items }] },
-        }}
-      />,
-    );
-    const transcript = screen.getByRole("region", { name: "Questions and Answers" });
-    const questions = within(transcript).getAllByRole("heading", { level: 4 });
-    expect(questions.map((item) => item.textContent)).toEqual(items.map((item) => `${item.position}. ${item.question}`));
-    expect(questions.map((item) => item.nextElementSibling!.textContent)).toEqual([...MATCH_WORDS]);
-    for (const item of items) expect(within(transcript).getByText(item.reason)).toBeTruthy();
-    expect(within(transcript).getAllByText("Further question")).toHaveLength(1);
-    expect(within(transcript).getByText("More detail here.")).toBeTruthy();
-    expect(within(transcript).getByRole("note").textContent).toBe(conduct);
-    // No paper parts: no correct answer, no result chip.
-    expect(within(transcript).queryByText(/Correct answer|No response recorded/)).toBeNull();
-    // The only numbers the product writes here are the positions.
-    const written = (transcript.textContent ?? "").replace(/Interview question \d+|Answer \d+|Reason \d+/g, "");
-    expect(written.replace(/\d+\. /g, "")).not.toMatch(/\d/);
+  it("puts the proof level beside a part, Join and Stay and clarity, the reply notes under period and title, and conduct as a fact", () => {
+    view({ conversation_notes: { ...SAMPLE_REPORT.conversation_notes, conduct: "One answer tried to direct the AI. It changed no grade." } });
+    const part = screen.getByRole("region", { name: "Job requirements" });
+    expect(within(part).getByRole("heading", { level: 2 }).parentElement!.parentElement!.textContent).toContain("Shown");
+    const join = screen.getByRole("heading", { level: 3, name: "Likely to join" }).parentElement!;
+    expect(join.textContent).toContain("Only stated");
+    const cards = screen.getByRole("list", { name: "Background verification, one row for each previous employer" });
+    expect(within(cards).getAllByText("Confirmed").length).toBeGreaterThan(3);
+    expect(screen.getByText("One answer tried to direct the AI. It changed no grade.")).toBeTruthy();
   });
 
-  it("stays readable when the detail was withheld", () => {
-    const report = sample("app-meena-data");
-    render(
-      <VHintReportView
-        report={{
-          ...report,
-          parameters: report.parameters.map((item) => ({ ...item, chart: [], groups: [], aligned: [], partial: [], gaps: [], probes: [] })),
-          transcript: { note: "The questions and answers are part of the detailed analysis.", sections: [] },
-        }}
-      />
-    );
-    expect(screen.getByText("The questions and answers are part of the detailed analysis.")).toBeTruthy();
-    expect(screen.getAllByRole("img", { name: /radar/ })).toHaveLength(1);
+  it("lists a main question and each of its follow-ups as numbered lines of their own", () => {
+    const items = [
+      { ref: "Q1", kind: "Must-have", mode: "Voice", question: "How did you choose dealers?", answer: "I met every shopkeeper.", private_topic: null },
+      { ref: "Q2", kind: "Follow-up", mode: "Voice", question: "What result did you see?", answer: "Nine dealers in a year.", private_topic: null },
+      { ref: "Q3", kind: "Follow-up", mode: "Voice", question: "What did you do yourself?", answer: "I appointed each one.", private_topic: null },
+    ];
+    view({ questions_answers: { ...SAMPLE_REPORT.questions_answers, items } });
+    const lines = within(screen.getByRole("region", { name: "The full conversation" })).getAllByRole("listitem");
+    expect(lines.map((line) => line.firstChild!.textContent)).toEqual(["Q1. Must-have · Voice", "Q2. Follow-up · Voice", "Q3. Follow-up · Voice"]);
   });
 });

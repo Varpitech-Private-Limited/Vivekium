@@ -159,8 +159,13 @@ def test_a_recruiter_runs_the_job_they_created_and_no_other(
     async def complete(session, job):  # noqa: ANN001
         return None
 
-    # Which setup steps a publication waits for is `test_job_publish_gate`'s.
+    async def no_freeze(session, job, **_kwargs):  # noqa: ANN001
+        return None
+
+    # Which setup steps a publication waits for is `test_job_publish_gate`'s,
+    # and the lock it takes is `test_job_lock_at_publish`'s.
     monkeypatch.setattr("app.api.jobs._publication_blocked", complete)
+    monkeypatch.setattr("app.api.jobs.assessment_contract.freeze_at_publish", no_freeze)
     created = _create(world, "recruiter", [])
     assert created.status_code == 201, created.text
     mine = created.json()["id"]
@@ -168,8 +173,9 @@ def test_a_recruiter_runs_the_job_they_created_and_no_other(
     steps = (
         ("PATCH", "", {"requirement_period": "Two months"}, 200),
         ("POST", "/publish", None, 200),
-        # Past the gate, and told that the posting is still running.
-        ("POST", "/renew", None, 409),
+        # There is no Extend; a hold is put on and taken off within the 30 days.
+        ("POST", "/put-on-hold", None, 200),
+        ("POST", "/remove-hold", None, 200),
         ("POST", "/close", {"reason": "position_filled"}, 200),
         ("POST", "/archive", None, 200),
         ("POST", "/restore", None, 200),

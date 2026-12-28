@@ -42,7 +42,6 @@ def test_null_consent_is_view_only() -> None:
         retain_assessment_consent=None, retain_video_consent=None
     )
     assert retention_consent.assessment_download_allowed(candidate) is False
-    assert retention_consent.video_download_allowed(candidate) is False
 
 
 def test_explicit_false_is_view_only() -> None:
@@ -50,7 +49,6 @@ def test_explicit_false_is_view_only() -> None:
         retain_assessment_consent=False, retain_video_consent=False
     )
     assert retention_consent.assessment_download_allowed(candidate) is False
-    assert retention_consent.video_download_allowed(candidate) is False
 
 
 def test_explicit_true_enables_download() -> None:
@@ -58,23 +56,12 @@ def test_explicit_true_enables_download() -> None:
         retain_assessment_consent=True, retain_video_consent=True
     )
     assert retention_consent.assessment_download_allowed(candidate) is True
-    assert retention_consent.video_download_allowed(candidate) is True
-
-
-def test_the_two_consents_are_independent() -> None:
-    """Consenting to one retention must not leak into the other."""
-    candidate = SimpleNamespace(
-        retain_assessment_consent=True, retain_video_consent=False
-    )
-    assert retention_consent.assessment_download_allowed(candidate) is True
-    assert retention_consent.video_download_allowed(candidate) is False
 
 
 def test_a_missing_candidate_is_view_only() -> None:
     """A report can outlive its candidate row; a record that cannot answer
     "did they consent?" must answer no."""
     assert retention_consent.assessment_download_allowed(None) is False
-    assert retention_consent.video_download_allowed(None) is False
 
 
 def test_truthy_non_boolean_values_do_not_count_as_consent() -> None:
@@ -83,7 +70,6 @@ def test_truthy_non_boolean_values_do_not_count_as_consent() -> None:
         retain_assessment_consent="yes", retain_video_consent=1
     )
     assert retention_consent.assessment_download_allowed(candidate) is False
-    assert retention_consent.video_download_allowed(candidate) is False
 
 
 # ── Integration: the portal API and the PDF route ────────────────────────────
@@ -198,8 +184,9 @@ def _staff_user(fx: _Fixture):
 
 
 async def test_portal_api_sets_consents_and_stamps_when() -> None:
-    """PUT records the choice and WHEN it was made; a one-field save leaves
-    the other choice, and its timestamp, exactly as they were."""
+    """PUT records the choice and WHEN it was made; an empty save leaves
+    the choice, and its timestamp, exactly as they were. The stored-video
+    choice is gone with video playback (owner, 2026-12-28)."""
     from app.api import portal as portal_mod
     from app.core.db import superadmin_scope
     from app.models import Candidate
@@ -217,7 +204,8 @@ async def test_portal_api_sets_consents_and_stamps_when() -> None:
                         user=user, session=s
                     )
         assert before.retain_assessment is None
-        assert before.retain_video is None
+        assert "retain_video" not in portal_mod.RetentionConsentsOut.model_fields
+        assert "retain_video" not in portal_mod.RetentionConsentsIn.model_fields
         assert before.retain_assessment_updated_at is None
 
         async with factory() as s:
@@ -229,20 +217,17 @@ async def test_portal_api_sets_consents_and_stamps_when() -> None:
                     )
         assert out.retain_assessment is True
         assert out.retain_assessment_updated_at is not None
-        # The unsent field is untouched: still never-asked, still unstamped.
-        assert out.retain_video is None
-        assert out.retain_video_updated_at is None
+        stamped = out.retain_assessment_updated_at
 
         async with factory() as s:
             async with s.begin():
                 async with superadmin_scope(s):
                     out = await portal_mod.set_retention_consents(
-                        portal_mod.RetentionConsentsIn(retain_video=False),
+                        portal_mod.RetentionConsentsIn(),
                         user=user, session=s,
                     )
-        assert out.retain_video is False
-        assert out.retain_video_updated_at is not None
         assert out.retain_assessment is True
+        assert out.retain_assessment_updated_at == stamped
 
         # The stored row agrees with what the API reported.
         async with factory() as s:
@@ -250,9 +235,7 @@ async def test_portal_api_sets_consents_and_stamps_when() -> None:
                 async with superadmin_scope(s):
                     candidate = await s.get(Candidate, fx.cand_id)
                     assert candidate.retain_assessment_consent is True
-                    assert candidate.retain_assessment_consented_at is not None
-                    assert candidate.retain_video_consent is False
-                    assert candidate.retain_video_consented_at is not None
+                    assert candidate.retain_assessment_consented_at == stamped
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()

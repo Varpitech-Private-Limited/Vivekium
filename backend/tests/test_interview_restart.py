@@ -19,6 +19,12 @@ from tests.candidate_session import close_candidate_session, create_candidate_se
 
 
 @pytest.fixture(autouse=True)
+def _coverage_agent(monkeypatch):
+    """The conversation agent, scripted (`interview_world.script_agent`)."""
+    return iw.script_agent(monkeypatch)
+
+
+@pytest.fixture(autouse=True)
 def _substantive(monkeypatch):
     async def _classify(**kwargs):
         return answer_classification.Classification(
@@ -165,21 +171,39 @@ async def test_a_new_invitation_being_prepared_is_not_older(candidate) -> None:
     try:
         await cw.set_conversation(cw.sessions(), world, composition_json=None)
         assert await _reset(world) is False
-        assert await _count(world, "SELECT id FROM candidate_questions WHERE job_candidate_link_id = :l") == 15
+        assert await _count(world, "SELECT id FROM candidate_questions WHERE job_candidate_link_id = :l") == len(
+            world.questions)
     finally:
         await cw.cleanup(cw.sessions(), world)
 
 
-async def test_a_restarted_assessment_is_charged_once_when_the_interview_completes(candidate) -> None:
+async def test_a_plan_of_the_fixed_count_engine_is_older(candidate) -> None:
+    """A not finished plan written before the coverage engine (no `engine`) is
+    reset, so the conversation is prepared again by coverage."""
+    world = await iw.seed(cw.sessions(), candidate_id=candidate.candidate_id)
+    try:
+        await cw.set_conversation(
+            cw.sessions(), world, composition_json=json.dumps({"format": "ai_interview_v1", "total": 25, "slots": []}),
+        )
+        assert await _reset(world) is True
+    finally:
+        await cw.cleanup(cw.sessions(), world)
+
+
+async def test_a_restarted_assessment_is_charged_once_when_its_report_is_ready(candidate) -> None:
+    """Build document section 11: no credit at completion, failure or
+    abandonment; one, once, when the V-HINT report is ready."""
     world = await _older(candidate, mode="paper", started=True)
     try:
         assert await _reset(world) is True
         # What `generation.prepare` writes next, then the candidate sits it.
+        ledger = iw.ledger_for(world)
+        pool = await iw.add_questions(cw.sessions(), world, iw.chunks(iw.conversation_ids(ledger), 5))
         await cw.set_conversation(
-            cw.sessions(), world, composition_json=json.dumps(iw.composition(15, "CXO"))
+            cw.sessions(), world, composition_json=json.dumps(iw.composition("CXO", pool)),
+            coverage_json=json.dumps(ledger),
         )
         await _bind_cycle(world)
-        await iw.add_questions(cw.sessions(), world, range(1, 16), 15)
         await _proctoring(world, candidate)
         with iw.client(candidate) as http:
             tab = iw.Tab(http, world)
@@ -191,14 +215,27 @@ async def test_a_restarted_assessment_is_charged_once_when_the_interview_complet
             ))
             view = iw.ok(tab.start())
             while view["status"] == "active":
-                view = iw.ok(tab.respond(iw.LONG))
+                view = iw.ok(tab.respond(iw.FULL))
             iw.ok(tab.start())
         assert view["status"] == "completed"
-        charges = await cw.committed(
-            cw.sessions(), "SELECT id FROM credit_ledger WHERE idempotency_key LIKE :k",
-            k=f"assessment:{world.conversation}:%",
-        )
-        assert len(charges) == 1
+        charges = "SELECT event_type FROM credit_ledger WHERE job_candidate_link_id = :l"
+        assert await cw.committed(cw.sessions(), charges, l=str(world.link)) == []
+
+        from app.models.job import Job
+        from app.services import credits
+
+        async def ready(session):
+            job = await session.get(Job, world.job)
+            return await credits.charge_report(session, tenant_id=world.tenant, link_id=world.link, job=job)
+
+        for _ in range(2):  # the report's transaction, and a rewrite: one charge
+            async with cw.sessions()() as session:
+                async with session.begin():
+                    async with superadmin_scope(session):
+                        await ready(session)
+        assert [row[0] for row in await cw.committed(cw.sessions(), charges, l=str(world.link))] == [
+            "report_ready"
+        ]
     finally:
         await cw.cleanup(cw.sessions(), world)
 

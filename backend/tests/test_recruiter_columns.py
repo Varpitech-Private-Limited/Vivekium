@@ -1,10 +1,10 @@
-"""The seven-column derivations: words or an honest None, never a guess.
+"""The derived recruiter words: words or an honest None, never a guess.
 
-Vivekium feature 3 (owner-ruled 2026-09-18). Every function here is pure, so
-the whole truth table runs with no database and no clock. The assertions to
-protect hardest are the None cases: a missing job range, an unparseable CTC
-and an unstated education must all yield NO word, because the alternative is
-a fabricated comparison sitting beside a hiring decision.
+CTC Match and the notice bucket (read by Yukti's answer words) and the
+Candidates list's Compensation column (build document 2026-12-27, section 10).
+Every function here is pure, so the whole truth table runs with no database and
+no clock. The None cases matter most: a job with no budget yields NO word,
+because the alternative is a fabricated comparison beside a hiring decision.
 """
 from __future__ import annotations
 
@@ -105,108 +105,35 @@ def test_free_text_day_counts_bucket_inclusively():
     assert rc.notice_period_bucket("depends") is None
 
 
-# ── education_match ──────────────────────────────────────────────────────────
+# ── compensation_word (section 10) ───────────────────────────────────────────
 
 
-def _profile(*rows: str) -> dict:
-    return {"education": {row: {"course": "x"} for row in rows}}
+@pytest.mark.parametrize(
+    "expected, word",
+    [
+        ("25,00,000", rc.COMPENSATION_MATCHING),      # at the top of the budget
+        ("10 LPA", rc.COMPENSATION_MATCHING),         # below the budget
+        ("26 LPA", rc.COMPENSATION_MARGINAL),
+        ("30,00,000", rc.COMPENSATION_MARGINAL),      # at the limit
+        ("31 LPA", rc.COMPENSATION_NOT_MATCHING),
+        (None, rc.COMPENSATION_NOT_STATED),
+        ("negotiable", rc.COMPENSATION_NOT_STATED),
+    ],
+)
+def test_compensation_against_budget_and_limit(expected, word):
+    assert rc.compensation_word(expected, 2_500_000, 3_000_000) == word
 
 
-def test_education_match_partial_and_no_match():
-    graduate = _profile("class_x", "class_xii", "graduation")
-    assert rc.education_match(graduate, "Bachelor's degree in engineering") == rc.EDUCATION_MATCH
-    # One rung short: diploma against a bachelor's bar.
-    diploma = _profile("class_xii", "diploma")
-    assert rc.education_match(diploma, "B.Tech or equivalent degree") == rc.EDUCATION_PARTIAL
-    # Two rungs short: school against a bachelor's bar.
-    school = _profile("class_x", "class_xii")
-    assert rc.education_match(school, "Bachelor's degree required") == rc.EDUCATION_NO_MATCH
+def test_above_the_budget_with_no_limit_is_not_matching():
+    assert rc.compensation_word("26 LPA", 2_500_000, None) == rc.COMPENSATION_NOT_MATCHING
 
 
-def test_education_exceeding_the_bar_is_a_match():
-    pg = _profile("graduation", "post_graduation")
-    assert rc.education_match(pg, "Bachelor's degree") == rc.EDUCATION_MATCH
+def test_no_budget_means_no_word():
+    assert rc.compensation_word("26 LPA", None, 3_000_000) is None
 
 
-def test_the_higher_stated_requirement_wins():
-    """'Master's preferred, Bachelor's required' reads as the master's bar."""
-    graduate = _profile("graduation")
-    assert (
-        rc.education_match(graduate, "MBA preferred; bachelor's degree required")
-        == rc.EDUCATION_PARTIAL
-    )
-
-
-def test_education_is_none_when_either_side_is_silent():
-    assert rc.education_match(None, "Bachelor's degree") is None
-    assert rc.education_match({}, "Bachelor's degree") is None
-    assert rc.education_match(_profile("certifications"), "Bachelor's degree") is None
-    assert rc.education_match(_profile("graduation"), None) is None
-    assert rc.education_match(_profile("graduation"), "  ") is None
-    # A requirement sentence with no recognisable level asserts no bar.
-    assert rc.education_match(_profile("graduation"), "strong fundamentals") is None
-
-
-def test_word_boundaries_hold():
-    """'iti' must not fire inside 'ambition'; the disqualifier lesson."""
-    assert rc.required_education_level("We value ambition and drive") is None
-    assert rc.required_education_level("ITI certificate holders welcome") == 1
-
-
-# ── bgv_status_word ──────────────────────────────────────────────────────────
-
-
-def test_bgv_words_cover_every_derivable_status():
-    from app.models.bgv_verification import CANDIDATE_BGV_STATUSES
-
-    for status in CANDIDATE_BGV_STATUSES:
-        word = rc.bgv_status_word(status)
-        assert word, status
-        assert not any(char.isdigit() for char in word)
-    assert rc.bgv_status_word("verified") == "Done"
-    assert rc.bgv_status_word("pending") == "Pending"
-    assert rc.bgv_status_word("not_started") == "Not Started"
-    # The two states the brief's vocabulary does not name, rendered honestly.
-    assert rc.bgv_status_word("not_required") == "Not Required"
-    assert rc.bgv_status_word("not_verified") == "Not Confirmed"
-    assert rc.bgv_status_word(None) == "Not Started"
-
-
-# ── the row payload carries the columns ──────────────────────────────────────
-
-
-def test_the_row_payload_serves_the_recruiter_column_fields():
-    """`_row_payload` on a bare fixture row: every recruiter column present,
-    every derived word None (nothing stated), and NO number anywhere. The
-    Executive Profile Match Score (`match_percent`) that sat beside these
-    words is gone (Vivekium release, D3 with no exception)."""
-    from app.services import job_candidates
-    from app.services.yukti.projection import JobSkillsView
-
-    row = {
-        "link_id": "l", "candidate_id": "c", "profile_id": None,
-        "source": None, "status": "applied",
-        "status_updated_at": None, "application_source": None,
-        "source_type": None, "archived_at": None,
-        "validation": None, "tenant_id": "t", "full_name": "A", "email": "a@x",
-        "profile_form": None, "resume_url": None, "resume_filename": None,
-        "resume_mime_type": None, "report_id": None, "report_ready_at": None,
-        "profile_age": "new_profile", "is_new_candidate": False,
-        "review_charged": False, "yukti_status": "scored", "rank_score": 87.4,
-        "match_score": 87.4,
-    }
-    view = JobSkillsView(names={}, digest="d")
-    payload = job_candidates._row_payload(row, view, weight_pct=70)
-    assert "match_percent" not in payload
-    assert payload["ai_match_label"] == "Matching"
-    assert payload["ctc_match_label"] is None
-    assert payload["notice_period_label"] is None
-    assert payload["education_match_label"] is None
-    # No employment declaration: verification is not required, honestly.
-    assert payload["bgv_status"] == "not_required"
-    assert payload["bgv_status_label"] == "Not Required"
-    numbers = [
-        key for key, value in payload.items()
-        if isinstance(value, (int, float)) and not isinstance(value, bool)
-    ]
-    assert numbers == [], numbers
+def test_the_compensation_words_are_the_owners():
+    assert {
+        rc.COMPENSATION_MATCHING, rc.COMPENSATION_MARGINAL,
+        rc.COMPENSATION_NOT_MATCHING, rc.COMPENSATION_NOT_STATED,
+    } == {"Matching", "Marginally matching", "Not matching", "Not stated"}

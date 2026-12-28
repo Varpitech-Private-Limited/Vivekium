@@ -29,7 +29,8 @@ def test_the_pattern_reads_both_pages() -> None:
 def test_the_versions_name_the_pages_effective_dates() -> None:
     terms, privacy = _effective_dates()
     fields = Settings.model_fields
-    assert fields["assessment_terms_version"].default == terms
+    # A second text on the same effective date carries a suffix (2026-12-28.2).
+    assert str(fields["assessment_terms_version"].default).split(".")[0] == terms
     assert fields["assessment_privacy_policy_version"].default == privacy
     # The consent sentence version is dated no earlier than the pages it names.
     assert str(fields["assessment_consent_version"].default).split(".")[0] >= max(terms, privacy)

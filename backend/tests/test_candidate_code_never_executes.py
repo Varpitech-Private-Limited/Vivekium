@@ -1,7 +1,7 @@
 """Candidate code never executes in any Vivekium process. A static check.
 
-Candidate code is checked for syntax and reviewed by AI, and is never run
-(S-20, W-89). This module asks whether ANY process this repository ships can
+No one is asked to write code (Final Build Document section 5), and code is
+never run (S-20). This module asks whether ANY process this repository ships can
 start a program or evaluate a string.
 
 The process is the backend image (the API and worker functions all run
@@ -18,9 +18,7 @@ WHAT IS PINNED
    execution path is a reviewed line with a justification attached rather
    than something that arrives with a dependency bump.
 2. The document reader starts one fixed
-   command, itself, and a file reaches it only as data on its input. The
-   syntax check starts one fixed command, its parser, and an answer reaches it
-   the same way; the parser itself can start or evaluate nothing.
+   command, itself, and a file reaches it only as data on its input.
 3. The sweeps themselves are checked against planted violations, so a
    detector that quietly stopped matching fails rather than passing.
 
@@ -39,9 +37,6 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 ROOTS = (REPO / "backend" / "app",)
 
 DOCUMENT_READER = "backend/app/services/projects/reading.py"
-SYNTAX_CHECK = "backend/app/services/assessment_paper/syntax.py"
-SYNTAX_CHILD = "backend/app/services/assessment_paper/syntax_child.py"
-SYNTAX_COMMAND = "[sys.executable, '-m', 'app.services.assessment_paper.syntax_child', language]"
 
 #: The only modules in any shipped process that may start a program.
 EXECUTION_ALLOWLIST: dict[str, str] = {
@@ -49,11 +44,6 @@ EXECUTION_ALLOWLIST: dict[str, str] = {
         "our own file reader, as a child process that can be killed: a fixed "
         "interpreter and module, no shell, no candidate text in the arguments. "
         "The file arrives on its input and is parsed, never run (asserted below)."
-    ),
-    SYNTAX_CHECK: (
-        "our own parser, as a child process that can be killed: a fixed "
-        "interpreter and module, and a language from a closed list. The answer "
-        "arrives on its input and is parsed, never run (asserted below)."
     ),
 }
 
@@ -170,19 +160,6 @@ def test_the_document_reader_starts_only_itself(monkeypatch) -> None:
     [(args, kwargs)] = started
     assert args == ([sys.executable, "-m", "app.services.projects.reading"],)
     assert not kwargs.get("shell") and name not in kwargs["env"].values()
-
-
-def test_the_syntax_check_starts_only_its_parser() -> None:
-    from app.services.assessment_paper import syntax
-
-    tree = ast.parse((REPO / SYNTAX_CHECK).read_text(encoding="utf-8"))
-    options = frozenset({"input", "capture_output", "timeout", "env", "cwd", "check"})
-    assert child_command_violations(tree, SYNTAX_COMMAND, options) == []
-    # `language` is an argument of the command, so it comes from the closed list.
-    with pytest.raises(ValueError, match="no parser"):
-        syntax.check("python; touch owned", "x = 1")
-    # The parser is swept with every other module, and holds no capability.
-    assert capabilities(ast.parse((REPO / SYNTAX_CHILD).read_text(encoding="utf-8"))) == set()
 
 
 def test_the_sweeps_catch_what_they_are_for() -> None:

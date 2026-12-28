@@ -1,7 +1,8 @@
 """The plan terms a customer buys under (C-11), proved against the database.
 
 Fixed reports per plan; unused reports last three months from purchase, except
-the Trial's, which last 30 days; a customer may renew or upgrade at any time;
+the Trial's, which last one calendar month (final build document, section 11);
+a customer may renew or upgrade at any time;
 Trial is sold once per company, ever.
 Every purchase here is the free checkout (`PAYMENTS_ENABLED` off), so nothing
 can reach the payment gateway.
@@ -199,23 +200,24 @@ async def test_two_trials_at_once_settle_only_one() -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_trial_lasts_thirty_days_and_expiry_is_a_new_ledger_entry() -> None:
+async def test_the_trial_lasts_one_calendar_month_and_expiry_is_a_new_ledger_entry() -> None:
     engine, factory = await _factory_or_skip()
     try:
         async with factory() as session:
             tenant = await _company(session)
             trial = await credit_packs.grant_free_purchase(session, tenant, None, "trial")
             await credit_packs.grant_free_purchase(session, tenant, None, "starter")
-            assert (trial.credit_validity_days, trial.credit_validity_months) == (30, None)
-            assert credit_packs.validity_phrase(trial) == "30 days"
+            assert (trial.credit_validity_days, trial.credit_validity_months) == (None, 1)
+            assert credit_packs.validity_phrase(trial) == "1 month"
             trial_lot, starter_lot = await credit_lots.live_lots(session, tenant.id)
-            assert trial_lot.expires_at - trial_lot.issued_at == timedelta(days=30)
+            assert trial_lot.expires_at == credit_lots.expiry_for(trial_lot.issued_at, 1)
             assert starter_lot.expires_at == credit_lots.expiry_for(starter_lot.issued_at)
 
-            await _age_lots(session, tenant, timedelta(days=29))
-            assert await _reports(session, tenant) == 20 + 48  # day 29 still counts
+            term = trial_lot.expires_at - trial_lot.issued_at
+            await _age_lots(session, tenant, term - timedelta(days=1))
+            assert await _reports(session, tenant) == 20 + 48  # the last day still counts
             await _age_lots(session, tenant, timedelta(days=1, minutes=1))
-            assert await _reports(session, tenant) == 48  # day 30 is past the term
+            assert await _reports(session, tenant) == 48  # past the month
 
             rows = (
                 await session.execute(
@@ -279,7 +281,7 @@ async def test_the_trial_is_quoted_unavailable_once_bought() -> None:
             tenant = await _company(session)
             before = (await credit_packs.quote(session, tenant))[0]
             assert (before.id, before.available) == ("trial", True)
-            assert (before.validity_days, before.validity_months) == (30, None)
+            assert before.validity_months == 1
             await credit_packs.grant_free_purchase(session, tenant, None, "trial")
             quotes = await credit_packs.quote(session, tenant)
             assert [(q.id, q.available) for q in quotes] == [
