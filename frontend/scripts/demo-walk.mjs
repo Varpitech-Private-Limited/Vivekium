@@ -134,7 +134,7 @@ const EXPECTED = [
   ["POST", /^\/api\/v2\/assessments\/jobs\/[^/]+\/skills(\/bulk)?$/, [409], "adding a skill that is already in another list; the walk types the same words everywhere", "is already an entry under"],
   ["POST", /\/skills\/save$/, [409], "saving the skills of a job that has no must-have skill"],
   ["POST", /^\/(auth\/password-(change|reset)|company-onboarding\/code)\//, [400, 429], "a security code that is wrong, or asked for twice within a minute"],
-  ["POST", /^\/jobs\/generate-jd$/, [402], "a company whose plan is used up; the page shows this sentence", "Your reports are used up, so new jobs cannot be created."],
+  ["POST", /^\/jobs\/generate-jd$/, [402], "a company whose credits are used up; the page shows this sentence", "Your credits are used up, so new jobs cannot be created."],
   ["POST", /^\/auth\/firebase\/session$/, [403], "joining by signing in, with an address that has no account yet"],
 ];
 
