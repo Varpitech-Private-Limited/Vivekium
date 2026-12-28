@@ -169,7 +169,8 @@ PROGRESS_NOT_STARTED = "Assessment not started"
 PROGRESS_IN_PROGRESS = "In progress"
 PROGRESS_STOPPED = "Assessment stopped"
 PROGRESS_WRITING = "Report being written"
-PROGRESS_WAITING_CREDITS = "Buy a plan to receive the report"
+#: The owner's words (build document section 11), the report state's own.
+PROGRESS_WAITING_CREDITS = vhint_reading.CREDITS_WAITING_MESSAGE
 PROGRESS_FAILED = "Report failed"
 PROGRESS_COMPLETED = "Assessment completed"
 
@@ -213,10 +214,11 @@ def progress(
     if invited_at is None:
         return STATE_NOT_INVITED, PROGRESS_NOT_INVITED
     if finished or graded:
-        if given_up:
-            return STATE_FAILED, PROGRESS_FAILED
+        # A report waiting for credits has not failed (build document section 11).
         if no_credits:
             return STATE_WAITING_CREDITS, PROGRESS_WAITING_CREDITS
+        if given_up:
+            return STATE_FAILED, PROGRESS_FAILED
         return STATE_WRITING, PROGRESS_WRITING
     if started_at is not None:
         return (STATE_STOPPED, PROGRESS_STOPPED) if stopped else (STATE_IN_PROGRESS, PROGRESS_IN_PROGRESS)
@@ -395,7 +397,7 @@ async def ranked_candidates(
     the list is in the order people applied: an order by grade is the grade.
     """
     from app.models.candidate import SOURCE_TYPES
-    from app.services import credits, hiring_pipeline, rating
+    from app.services import hiring_pipeline, rating
 
     resolved_page, resolved_size = normalize_page(page, page_size)
     offset = (resolved_page - 1) * resolved_size
@@ -527,7 +529,6 @@ async def ranked_candidates(
     view = await projection.job_skills_view(session, job_id)
     link_ids = [row["link_id"] for row in rows]
     standing = await vhint_reading.standing(session, link_ids)
-    tenant_id = rows[0]["tenant_id"] if rows else None
     # The earlier job's reports: readable only where the earlier application's
     # consent allows, comparable only when the job states the same details.
     earlier_readable: set[Any] = set()
@@ -542,15 +543,12 @@ async def ranked_candidates(
 
         job = await session.get(Job, job_id)
         same_details = bool(job and await job_lifecycle.same_details_as_earlier(session, job))
-    # A finished assessment waits for its report while there are no credits.
-    no_credits = tenant_id is not None and not (
-        await credits.is_billing_exempt(session, tenant_id)
-        or await credits.has_positive_balance(session, tenant_id)
-    )
     return RankedPage(
         rows=[
             _row_payload(
-                {**row, **standing.of(row["link_id"])}, view, job_id, no_credits=no_credits,
+                {**row, **standing.of(row["link_id"])}, view, job_id,
+                # The report's own wait (`report_credit_waits`), as `standing` reads it.
+                no_credits=row["link_id"] in standing.waiting_for_credits,
                 earlier=row["link_id"] in earlier_readable, same_details=same_details,
             )
             | ({} if grades_visible else _GRADES_WITHHELD)

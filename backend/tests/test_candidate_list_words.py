@@ -38,7 +38,10 @@ def _progress(**overrides):
          ("stopped", "Assessment stopped")),
         ({"invited_at": INVITED, "finished": True}, ("writing", "Report being written")),
         ({"invited_at": INVITED, "finished": True, "no_credits": True},
-         ("waiting_credits", "Buy a plan to receive the report")),
+         ("waiting_credits", "Assessment completed. Buy a plan to receive the report.")),
+        # A report waiting for credits never reads as failed (section 11).
+        ({"invited_at": INVITED, "graded": True, "given_up": True, "no_credits": True},
+         ("waiting_credits", "Assessment completed. Buy a plan to receive the report.")),
         ({"invited_at": INVITED, "graded": True, "given_up": True}, ("failed", "Report failed")),
         ({"invited_at": INVITED, "report_opens": True}, ("completed", "Assessment completed")),
         ({"invited_at": INVITED, "report_opens": True, "analysed": True}, ("finished", None)),

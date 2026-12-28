@@ -599,3 +599,19 @@ def test_a_version_five_report_gives_the_join_column(client, tenant_a) -> None:
                               '"join_stay": {"join": {"grade": "Very High"}}}'},
     ))
     assert _row(_page(client, tenant_a), link)["join_grade"] == "Very High"
+
+
+def test_a_report_waiting_for_credits_says_so_and_never_failed(client, tenant_a) -> None:
+    """Build document section 11: the candidate is never stopped; only the report
+    waits, and the list says so in the owner's words, never "Report failed"."""
+    link = add_link(tenant_a, name="Waiting", invited_days_ago=12, completed=True)
+    run(execute(
+        "INSERT INTO report_credit_waits (id, tenant_id, job_candidate_link_id, job_id, job_level, "
+        " credits_needed) SELECT gen_random_uuid(), tenant_id, id, job_id, 'Junior', 1 "
+        "FROM job_candidate_links WHERE id = :l",
+        {"l": str(link)},
+    ))
+    row = _row(_page(client, tenant_a), link)
+    assert (row["progress_state"], row["progress"], row["has_report"]) == (
+        "waiting_credits", "Assessment completed. Buy a plan to receive the report.", False
+    )
