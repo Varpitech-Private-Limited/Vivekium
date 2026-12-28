@@ -407,8 +407,7 @@ def _session_report(camera: str) -> ProctoringReportOut:
     return ProctoringReportOut(
         candidate="Asha", assessment="Role", date_line="1 December 2026", outcome="Completed.",
         summary="One moment was noted.",
-        findings={"screen_browser": clear, "camera": [camera], "audio": clear,
-                  "answer_patterns": clear},
+        findings={"screen_browser": clear, "camera": [camera], "answer_patterns": clear},
         activity_log=[{"time": "10:14", "what_happened": "Second person seen",
                        "how_long": "A few seconds", "what_the_system_did": "Showed a warning."}],
         closing="Watch the moment before you decide.", monitoring_was_incomplete=False,

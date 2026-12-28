@@ -2,21 +2,20 @@
 
 ONLY FACTS ARE NOTED (owner, 2026-12-28, build document section 5, "Fair
 checks, without a camera"): times and seconds away from the screen, paste
-attempts, a second device, a whole answer appearing at once and a second
-voice. A note never changes a grade and never ends the conversation, so there
+attempts, a second device and a whole answer appearing at once. A note never changes a grade and never ends the conversation, so there
 is no consequence path any more: no warning, no counter, no termination. Fast
 typing is fine and is not noted.
 
 NO CAMERA. Nothing here is seen by a camera; the camera, face, identity and
-device-pause identifiers of sessions before are not in this catalog. A row an
+device-pause identifiers of sessions before are not in this catalog, and
+neither is the second-voice identifier (dropped, register W-129). A row an
 older session stored under one of them is skipped by the report
 (`report._fold`), never shown and never an error.
 
 WHO SENDS WHAT
 --------------
 The browser sends what only the browser can see: leaving the screen, a paste
-it refused, a second screen, its own checks stopping, another voice its
-speech capture heard. The server derives what only the server can know: a
+it refused, a second screen, its own checks stopping. The server derives what only the server can know: a
 second device (two pages heartbeating for one session at once), a whole answer
 appearing at once (from the answer field's timings), a heartbeat gap, and the
 interviewer's two conduct records. `client_emittable` says which; an event a
@@ -40,7 +39,6 @@ __all__ = [
     "PASTE_ACTIONS",
     "CONDUCT_EVENTS",
     "GROUP_SCREEN",
-    "GROUP_AUDIO",
     "GROUP_ANSWERS",
     "GROUP_SYSTEM",
     "GROUP_NOT_SHOWN",
@@ -54,7 +52,6 @@ PATH_NOTED = "C"
 
 #: The notes groups. Each event belongs to exactly one.
 GROUP_SCREEN = "screen_browser"
-GROUP_AUDIO = "audio"
 GROUP_ANSWERS = "answer_patterns"
 #: Gaps in what could be checked: stated so the notes never read as complete
 #: for a stretch nothing was checked.
@@ -84,8 +81,6 @@ _ENTRIES: tuple[EventSpec, ...] = (
     # two places at once (`ingestion.heartbeat`).
     EventSpec("MULTIPLE_DISPLAYS_DETECTED", GROUP_SCREEN, client_emittable=True),
     EventSpec("SECOND_DEVICE_DETECTED", GROUP_SCREEN, client_emittable=False),
-    # Another voice, heard by the browser's speech capture.
-    EventSpec("SECOND_VOICE_HEARD", GROUP_AUDIO, client_emittable=True),
     # A whole answer appeared at once (`behaviour.evaluate`).
     EventSpec("WHOLE_ANSWER_AT_ONCE", GROUP_ANSWERS, client_emittable=False),
     # Gaps: the page's own checks stopped and recovered, or the heartbeat

@@ -114,7 +114,6 @@ def notes(
     left = [ms for kind, ms, _ in events if kind in _LEFT]
     pasted = [1 for kind, _, meta in events
               if kind == "BLOCKED_ACTION_ATTEMPTED" and str(meta.get("action")) == "paste"]
-    voices = [1 for kind, _, _ in events if kind == "SECOND_VOICE_DETECTED"]
     screens = [1 for kind, _, _ in events if kind == "MULTIPLE_DISPLAYS_DETECTED"]
     whole = [1 for kind, _, _ in events if kind in _WHOLE]
     seconds = sum(ms or 0 for ms in left) // 1000
@@ -127,7 +126,6 @@ def notes(
         ("Paste attempts", _times(len(pasted)) if pasted else "None"),
         ("Second screen", _times(len(screens)) if screens else "None noticed"),
         ("A whole answer appeared at once", _times(len(whole)) if whole else "None noticed"),
-        ("Second voice", _times(len(voices)) if voices else "None noticed"),
         *((("Conduct", conduct),) if conduct else ()),
         ("Identity", "Employer to check"),
     ]

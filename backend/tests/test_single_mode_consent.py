@@ -43,7 +43,7 @@ def test_the_consent_is_one_agreement_to_the_terms_and_privacy_policy() -> None:
     terms of the AI interview, one statement on each line."""
     settings = get_settings()
     text = settings.assessment_consent_text
-    assert settings.assessment_consent_version == "2026-12-28.2"
+    assert settings.assessment_consent_version == "2026-12-28.3"
     assert CHECKBOX_LABEL == "I agree, and the answers will be my own."
     assert SHARING_TEXT in text.splitlines()
     assert chr(8212) not in text + CHECKBOX_LABEL
@@ -74,7 +74,7 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
         body = shown.json()
         assert body["consented"] is False
         assert body["consent"]["text"] == get_settings().assessment_consent_text
-        assert body["consent"]["consent_version"] == "2026-12-28.2"
+        assert body["consent"]["consent_version"] == "2026-12-28.3"
         assert body["consent"]["statements"] == list(terms_for().statements)
         assert body["consent"]["checkbox_label"] == CHECKBOX_LABEL
         assert "mode" not in body and "modes" not in body
@@ -99,7 +99,7 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
         )
         assert [
             (row.assessment_mode, row.consent_version, row.report_download) for row in consents
-        ] == [("conversational", "2026-12-28.2", "consented")]
+        ] == [("conversational", "2026-12-28.3", "consented")]
         # No per-item Stage B list: the one catalogue row is the start
         # screen's audio consent (owner, 2026-12-28), with its version.
         stage_b = await cw.committed(

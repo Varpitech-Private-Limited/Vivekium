@@ -7,8 +7,7 @@ Every field is a sentence, a list of sentences or a table of sentences, from
 `phrasing.py`; the only digits are the clock times in the date line and the
 activity log, which this module renders itself. Only the facts the owner
 asked for are shown (owner, 2026-12-28): time away from the screen, paste
-attempts, a second device, another voice, a whole answer appearing at once,
-and any stretch that could not be checked. The notes never change a grade.
+attempts, a second device, a whole answer appearing at once, and any stretch that could not be checked. The notes never change a grade.
 
 WHAT COUNTS AS AN OCCURRENCE
 ----------------------------
@@ -19,9 +18,9 @@ seconds still count (`ingestion.NOTE_SAME_ACT`).
 
 ROWS OF SESSIONS BEFORE 2026-12-28 ARE READ SAFELY. A stored identifier this
 catalog no longer has (the camera, face, identity, device-pause, fast-typing
-and pointer identifiers, among others) is SKIPPED: never shown, never an
-error. Two are mapped onto the fact they always were: `SECOND_VOICE_DETECTED`
-onto `SECOND_VOICE_HEARD`, and `QUICK_ANSWER_AFTER_GAP` and `LOW_TYPED_RATIO`
+and pointer identifiers, and the second-voice identifiers dropped by register
+W-129, among others) is SKIPPED: never shown, never an error. Two are mapped
+onto the fact they always were: `QUICK_ANSWER_AFTER_GAP` and `LOW_TYPED_RATIO`
 onto `WHOLE_ANSWER_AT_ONCE`.
 
 GAPS ARE STATED. A heartbeat gap or the page's checks stopping is a sentence
@@ -79,11 +78,10 @@ __all__ = [
 #: report and a schedule cannot drift into two different days.
 REPORT_TIMEZONE = config.PLATFORM_TIMEZONE
 
-#: Identifiers that read as one fact fold into one sentence; the last three
+#: Identifiers that read as one fact fold into one sentence; the last two
 #: are identifiers of sessions before 2026-12-28.
 _FAMILY: dict[str, str] = {
     "FULLSCREEN_EXITED": "WINDOW_FOCUS_LOST",
-    "SECOND_VOICE_DETECTED": "SECOND_VOICE_HEARD",
     "QUICK_ANSWER_AFTER_GAP": "WHOLE_ANSWER_AT_ONCE",
     "LOW_TYPED_RATIO": "WHOLE_ANSWER_AT_ONCE",
 }
@@ -225,7 +223,6 @@ def compose(
     findings = _fold(shown)
     groups: dict[str, list[str]] = {
         catalog.GROUP_SCREEN: [],
-        catalog.GROUP_AUDIO: [],
         catalog.GROUP_ANSWERS: [],
     }
     gaps = _gap_sentences(shown)
@@ -259,7 +256,6 @@ def compose(
         "summary": " ".join(summary),
         "findings": {
             "screen_browser": groups[catalog.GROUP_SCREEN],
-            "audio": groups[catalog.GROUP_AUDIO],
             "answer_patterns": groups[catalog.GROUP_ANSWERS],
         },
         "activity_log": activity,

@@ -82,6 +82,8 @@ LEGACY_SKIPPED = (
     "INTEGRITY_CHECK_FAILED", "DEVICE_PAUSE_LIMIT_EXCEEDED", "DEVICE_RECOVERED",
     "SESSION_QUALITY_DEGRADED", "TYPING_TIMINGS_MISSING", "KEYBOARD_SHORTCUT_BLOCKED",
     "SPEECH_DURING_NON_AUDIO_QUESTION", "RECRUITER_STOPPED", "SOMETHING_NEVER_KNOWN",
+    # The second-voice check, dropped by register W-129.
+    "SECOND_VOICE_HEARD", "SECOND_VOICE_DETECTED",
 )
 
 
@@ -97,7 +99,6 @@ def _busy_events() -> list:
         _event("BLOCKED_ACTION_ATTEMPTED", minute=10, metadata={"action": "paste"}),
         _event("BLOCKED_ACTION_ATTEMPTED", minute=11, metadata={"action": "drop"}),
         _event("BLOCKED_ACTION_ATTEMPTED", minute=12, metadata={"action": "copy"}),
-        _event("SECOND_VOICE_HEARD", minute=14),
         _event("SECOND_DEVICE_DETECTED", minute=15),
         _event("MULTIPLE_DISPLAYS_DETECTED", minute=16),
         _event("WHOLE_ANSWER_AT_ONCE", minute=20, metadata={"rules": ["text_without_typing"]}),
@@ -167,25 +168,34 @@ def test_the_facts_are_shown_in_plain_words() -> None:
         "The conversation was open on a second device or in a second browser window at the same time.",
         "A second screen was connected to the computer.",
     ]
-    assert findings["audio"] == ["Another voice was heard once."]
     assert findings["answer_patterns"] == ["A whole answer appeared at once."]
-    assert "camera" not in findings
+    assert set(findings) == {"screen_browser", "answer_patterns"}
 
 
 def test_rows_of_sessions_before_are_skipped_or_mapped_never_an_error() -> None:
-    """A camera, face or fast-typing row is never shown. Two old identifiers
-    are the same fact under an older name."""
+    """A camera, face, fast-typing or second-voice row is never shown. Two old
+    identifiers are the same fact under an older name."""
     only_legacy = [_event(kind, path="A") for kind in LEGACY_SKIPPED]
     content = _compose(_Session(), only_legacy)
     assert content["activity_log"] == []
     assert content["summary"] == phrasing.NO_EVENTS_AT_ALL
     mapped = _compose(_Session(), [
-        _event("SECOND_VOICE_DETECTED", path="C"),
         _event("QUICK_ANSWER_AFTER_GAP", path="B"),
         _event("LOW_TYPED_RATIO", minute=5),
     ])
-    assert mapped["findings"]["audio"] == ["Another voice was heard once."]
     assert mapped["findings"]["answer_patterns"] == ["A whole answer appeared at once, twice."]
+
+
+def test_a_stored_second_voice_row_is_skipped_never_shown_never_an_error() -> None:
+    """Register W-129 dropped the check; rows stored before still read."""
+    content = _compose(_Session(), [
+        _event("SECOND_VOICE_HEARD", path="C"), _event("SECOND_VOICE_DETECTED", path="C"),
+    ])
+    assert content["activity_log"] == []
+    assert content["summary"] == phrasing.NO_EVENTS_AT_ALL
+    assert content["findings"] == {
+        "screen_browser": [phrasing.NO_ISSUES], "answer_patterns": [phrasing.NO_ISSUES],
+    }
 
 
 def test_a_conduct_record_and_a_refused_copy_are_not_shown() -> None:

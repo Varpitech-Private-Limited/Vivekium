@@ -158,7 +158,6 @@ export interface ConversationNotesOut {
   summary: string;
   findings: {
     screen_browser: string[];
-    audio: string[];
     answer_patterns: string[];
   };
   activity_log: { time: string; what_happened: string; how_long: string; what_the_system_did: string }[];

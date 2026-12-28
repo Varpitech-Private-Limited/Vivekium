@@ -108,20 +108,20 @@ describe("event queue", () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const post = vi.fn<Post>(async (events) => {
-      if (events.length > 1 || events[0].event_type === "SECOND_VOICE_HEARD") {
+      if (events.length > 1 || events[0].event_type === "MULTIPLE_DISPLAYS_DETECTED") {
         throw new ApiError(422, null, "unprocessable");
       }
       return ingest();
     });
     const { queue } = build(post);
     queue.enqueue({ event_type: "WINDOW_FOCUS_LOST", duration_ms: 5000 });
-    queue.enqueue({ event_type: "SECOND_VOICE_HEARD" });
+    queue.enqueue({ event_type: "MULTIPLE_DISPLAYS_DETECTED" });
     queue.enqueue({ event_type: "BLOCKED_ACTION_ATTEMPTED", metadata: { action: "paste" } });
     await vi.advanceTimersByTimeAsync(5000);
     expect(post.mock.calls.map(([events]) => events.map((event) => event.event_type))).toEqual([
-      ["WINDOW_FOCUS_LOST", "SECOND_VOICE_HEARD", "BLOCKED_ACTION_ATTEMPTED"],
+      ["WINDOW_FOCUS_LOST", "MULTIPLE_DISPLAYS_DETECTED", "BLOCKED_ACTION_ATTEMPTED"],
       ["WINDOW_FOCUS_LOST"],
-      ["SECOND_VOICE_HEARD"],
+      ["MULTIPLE_DISPLAYS_DETECTED"],
       ["BLOCKED_ACTION_ATTEMPTED"],
     ]);
     expect(queue.rejected).toBe(1);
@@ -169,7 +169,7 @@ describe("event queue", () => {
     const post = vi.fn<Post>(async () => ingest());
     const { queue } = build(post);
     queue.enqueue({ event_type: "INTEGRITY_CHECK_WARNING", duration_ms: 92_000 });
-    queue.enqueue({ event_type: "SECOND_VOICE_HEARD" });
+    queue.enqueue({ event_type: "MULTIPLE_DISPLAYS_DETECTED" });
     await vi.advanceTimersByTimeAsync(0);
     expect(post).toHaveBeenCalledTimes(0);
     vi.useRealTimers();

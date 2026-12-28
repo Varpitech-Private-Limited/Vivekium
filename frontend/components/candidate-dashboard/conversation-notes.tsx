@@ -25,7 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 interface NotesReport {
   outcome: string;
   summary: string;
-  findings: { screen_browser: string[]; audio: string[]; answer_patterns: string[] };
+  findings: { screen_browser: string[]; answer_patterns: string[] };
   activity_log: Array<{ time: string; what_happened: string }>;
   closing: string;
 }
@@ -87,7 +87,6 @@ export function ConversationNotesDialog({
             <p className="text-sm font-semibold">{notes.outcome}</p>
             <p className="text-sm">{notes.summary}</p>
             <List title="Screen and browser" items={notes.findings.screen_browser} />
-            <List title="Audio" items={notes.findings.audio} />
             <List title="Answers" items={notes.findings.answer_patterns} />
             <List
               title="During the session"

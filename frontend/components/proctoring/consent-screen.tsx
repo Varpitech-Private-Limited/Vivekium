@@ -3,7 +3,7 @@
 // What is noted, after the terms and before the system check.
 //
 // THE SENTENCES ARE THE SERVER'S (owner, 2026-12-28: we note if you leave the
-// screen, paste text, or if another voice is heard; answer on one device). `GET /proctoring/config` serves
+// screen or paste text; answer on one device). `GET /proctoring/config` serves
 // `candidate_rules`, composed from the same configuration that applies them,
 // and this screen renders them verbatim, in order. What is collected and who
 // sees it is the terms the candidate accepted one screen earlier.

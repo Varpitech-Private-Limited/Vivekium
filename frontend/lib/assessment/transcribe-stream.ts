@@ -185,8 +185,6 @@ export function audioEventFrame(pcm: Uint8Array): Uint8Array {
 export interface TranscriptResult {
   text: string;
   partial: boolean;
-  /** The speaker labels Transcribe gave the words (`show-speaker-label`). */
-  speakers?: string[];
 }
 
 export type ServerMessage =
@@ -197,7 +195,7 @@ interface TranscriptEventJson {
   Transcript?: {
     Results?: Array<{
       IsPartial?: boolean;
-      Alternatives?: Array<{ Transcript?: string; Items?: Array<{ Speaker?: string }> }>;
+      Alternatives?: Array<{ Transcript?: string }>;
     }>;
   };
 }
@@ -217,13 +215,10 @@ export function parseServerMessage(bytes: Uint8Array): ServerMessage {
   }
   if (headers[":event-type"] !== "TranscriptEvent") return { type: "transcript", results: [] };
   const event = JSON.parse(body) as TranscriptEventJson;
-  const results = (event.Transcript?.Results ?? []).map((result) => {
-    const speakers = [
-      ...new Set((result.Alternatives?.[0]?.Items ?? []).flatMap((item) => (item.Speaker ? [item.Speaker] : []))),
-    ];
-    const read: TranscriptResult = { text: result.Alternatives?.[0]?.Transcript ?? "", partial: Boolean(result.IsPartial) };
-    return speakers.length > 0 ? { ...read, speakers } : read;
-  });
+  const results = (event.Transcript?.Results ?? []).map((result) => ({
+    text: result.Alternatives?.[0]?.Transcript ?? "",
+    partial: Boolean(result.IsPartial),
+  }));
   return { type: "transcript", results };
 }
 

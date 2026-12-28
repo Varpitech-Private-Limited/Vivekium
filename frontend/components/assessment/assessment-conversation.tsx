@@ -594,7 +594,6 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                       onText={onSpoken}
                       onActiveChange={setMicActive}
                       onNotice={setMicNotice}
-                      onSecondVoice={() => bridgeRef.current.noteSecondVoice?.()}
                     />
                   ) : null}
                   <Button

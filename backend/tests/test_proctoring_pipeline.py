@@ -211,17 +211,15 @@ async def test_every_event_is_stored_as_a_note_and_warns_nobody() -> None:
                 s, ps, _batch(
                     ("WINDOW_FOCUS_LOST", 9_000),
                     ("BLOCKED_ACTION_ATTEMPTED", None, {"action": "paste"}),
-                    ("SECOND_VOICE_HEARD", None),
                     ("MULTIPLE_DISPLAYS_DETECTED", None),
                 ),
                 now=datetime.now(timezone.utc),
             )
-            assert (out.accepted, out.status, out.refused) == (4, OUTCOME_ACTIVE, [])
+            assert (out.accepted, out.status, out.refused) == (3, OUTCOME_ACTIVE, [])
             assert set(type(out).model_fields) == {"accepted", "status", "refused"}
             rows = await _events(s, fx)
             assert {r.event_type for r in rows} == {
-                "WINDOW_FOCUS_LOST", "BLOCKED_ACTION_ATTEMPTED", "SECOND_VOICE_HEARD",
-                "MULTIPLE_DISPLAYS_DETECTED",
+                "WINDOW_FOCUS_LOST", "BLOCKED_ACTION_ATTEMPTED", "MULTIPLE_DISPLAYS_DETECTED",
             }
             assert {(r.path, r.warning_issued, r.warning_number) for r in rows} == {
                 (catalog.PATH_NOTED, False, None)
@@ -274,7 +272,7 @@ async def test_no_number_of_notes_ends_the_conversation() -> None:
                     s, ps, _batch(
                         ("WINDOW_FOCUS_LOST", 60_000), ("FULLSCREEN_EXITED", 60_000),
                         ("BLOCKED_ACTION_ATTEMPTED", None, {"action": "paste"}),
-                        ("SECOND_VOICE_HEARD", None), ("INTEGRITY_CHECK_WARNING", 120_000),
+                        ("INTEGRITY_CHECK_WARNING", 120_000),
                     ),
                     now=datetime.now(timezone.utc),
                 )
@@ -283,7 +281,7 @@ async def test_no_number_of_notes_ends_the_conversation() -> None:
             assert ps.outcome == OUTCOME_ACTIVE and ps.ended_at is None
             conversation = await s.get(AssessmentConversation, fx.conv_id)
             assert await gate.require_active(s, conversation) is ps
-            assert len(await _events(s, fx)) == 62
+            assert len(await _events(s, fx)) == 50
 
         await _in_session(factory, fx, work)
     finally:
@@ -499,14 +497,16 @@ async def test_the_notes_reach_the_vhint_payload_through_the_loader() -> None:
         async def work(s, ps):
             assert await proctoring_report.load_report_out(s, fx.link_id) is None
             await ingestion.ingest(
-                s, ps, _batch(("SECOND_VOICE_HEARD", None)), now=datetime.now(timezone.utc)
+                s, ps, _batch(("MULTIPLE_DISPLAYS_DETECTED", None)), now=datetime.now(timezone.utc)
             )
             await ingestion.end_session(
                 s, ps, outcome=OUTCOME_ABANDONED, reason_code=None, now=datetime.now(timezone.utc)
             )
             await proctoring_report.generate(s, ps)
             out = await proctoring_report.load_report_out(s, fx.link_id)
-            assert out is not None and out.findings.audio == ["Another voice was heard once."]
+            assert out is not None and out.findings.screen_browser == [
+                "A second screen was connected to the computer."
+            ]
             assert "not completed" in out.outcome
             from app.services.siddhi import numbers
 

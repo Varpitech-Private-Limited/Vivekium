@@ -4,9 +4,8 @@
 // that file, so a sentence changed on one side alone fails.
 //
 // A NOTE IS ONLY A NOTE (owner, 2026-12-28): time away from the screen, paste
-// attempts, a second device, another voice and a whole answer appearing at
-// once. A note never warns the candidate, never ends the conversation and
-// never changes a grade. Fast typing is fine and is not noted. No camera.
+// attempts, a second device and a whole answer appearing at once. A note never
+// warns the candidate, never ends the conversation and never changes a grade. Fast typing is fine and is not noted. No camera.
 import type { AnswerBehaviour } from "@/lib/assessment/contracts";
 import type { ConversationNotesOut } from "@/lib/proctoring/api";
 import type { ClientEventType } from "@/lib/proctoring/catalog";
@@ -26,7 +25,7 @@ export interface MonitoringEvent {
   note?: "repeat";
 }
 
-type Group = "screen" | "audio" | "answers" | "system" | "not_shown";
+type Group = "screen" | "answers" | "system" | "not_shown";
 type Kind = { group: Group; finding?: string; activity?: string };
 
 export const EVENTS: Record<EventType, Kind> = {
@@ -39,7 +38,6 @@ export const EVENTS: Record<EventType, Kind> = {
     activity: "Open on a second device or window",
   },
   MULTIPLE_DISPLAYS_DETECTED: { group: "screen", finding: "A second screen was connected to the computer.", activity: "A second screen was connected" },
-  SECOND_VOICE_HEARD: { group: "audio", finding: "Another voice was heard {times}.", activity: "Another voice was heard" },
   WHOLE_ANSWER_AT_ONCE: { group: "answers", finding: "A whole answer appeared at once{repeated}.", activity: "A whole answer appeared at once" },
   MONITORING_INTERRUPTED: { group: "system", finding: "The page stopped reporting for {seconds}, so that stretch was not checked.", activity: "The page stopped reporting" },
   INTEGRITY_CHECK_WARNING: {
@@ -146,14 +144,13 @@ export function conversationNotes(recorded: MonitoringEvent[]): Notes {
   const said = [...found].map(([type, { times, ms }]) => ({ group: EVENTS[type].group, text: fill(EVENTS[type].finding!, times, ms) }));
   gaps.push(...said.filter((row) => row.group === "system").map((row) => row.text));
   const of = (group: Group) => said.filter((row) => row.group === group).map((row) => row.text);
-  const findings = { screen_browser: of("screen"), audio: of("audio"), answer_patterns: of("answers") };
-  const facts = [...findings.screen_browser, ...findings.audio, ...findings.answer_patterns];
+  const findings = { screen_browser: of("screen"), answer_patterns: of("answers") };
+  const facts = [...findings.screen_browser, ...findings.answer_patterns];
   const summary = [...facts.slice(0, 2), ...gaps.slice(0, 2)];
   return {
     summary: summary.length ? summary.join(" ") : "Nothing was noted during this conversation.",
     findings: {
       screen_browser: findings.screen_browser.length ? findings.screen_browser : [NO_ISSUES],
-      audio: findings.audio.length ? findings.audio : [NO_ISSUES],
       answer_patterns: findings.answer_patterns.length ? findings.answer_patterns : [NO_ISSUES],
     },
     activity_log: events.map((event) => ({
@@ -172,7 +169,6 @@ export function proctoringSection(recorded: MonitoringEvent[]): VHintReport["pro
   const notes = conversationNotes(recorded);
   const checks: [string, string[]][] = [
     ["Screen and browser", notes.findings.screen_browser],
-    ["Sound", notes.findings.audio],
     ["Answer patterns", notes.findings.answer_patterns],
   ];
   const flagged = checks.some(([, lines]) => lines.some((line) => line !== NO_ISSUES));

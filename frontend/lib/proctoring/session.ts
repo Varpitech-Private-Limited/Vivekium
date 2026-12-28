@@ -12,8 +12,7 @@
  * tabs and leaving the window are noted (focus.ts) and handed to the shell
  * (`onFullscreenChange`, `onLeft`), which asks for fullscreen back. Nothing
  * here warns the candidate or ends the conversation. A refused shortcut is
- * blocked and not noted. Another voice is noted through `emit` by the voice
- * capture (`SECOND_VOICE_HEARD`).
+ * blocked and not noted.
  *
  * ONE BLOCKED ATTEMPT, ONE EVENT, ONE COUNT. Copy, cut, paste and drop can be
  * caught in two places: the lockdown's listeners on the document, and an

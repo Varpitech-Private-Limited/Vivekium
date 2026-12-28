@@ -328,7 +328,7 @@ export const NITIN: Dossier = {
     summary:
       "The session was completed. One moment was marked for a person to look at. It does not show that anything was wrong, and it has no effect on any grade in this report.",
     events: [
-      { minute: 47, label: "Second voice heard", detail: "A second voice was heard in the room for a few seconds. The words could not be made out." },
+      { minute: 47, label: "Tried to paste text", detail: "A paste into an answer was tried once and blocked. Nothing was pasted." },
     ],
   },
 };

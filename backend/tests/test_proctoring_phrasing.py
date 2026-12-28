@@ -127,12 +127,6 @@ def test_paste_attempts_are_counted() -> None:
     )
 
 
-def test_another_voice_is_counted() -> None:
-    assert phrasing.finding_sentence("SECOND_VOICE_HEARD", times=3, duration_ms=None) == (
-        "Another voice was heard three times."
-    )
-
-
 def test_a_whole_answer_appearing_at_once_is_said_plainly() -> None:
     assert phrasing.finding_sentence("WHOLE_ANSWER_AT_ONCE", times=1, duration_ms=None) == (
         "A whole answer appeared at once."
@@ -207,11 +201,11 @@ def test_the_closing_line_states_identity_and_no_effect_on_a_grade() -> None:
 
 
 def test_the_candidate_is_told_only_what_is_noted() -> None:
-    """Owner, 2026-12-28: we note if you leave the screen, paste text, or if
-    another voice is heard; answer on one device. Nothing about warnings, a
-    camera or the interview ending."""
+    """Owner, 2026-12-28: we note if you leave the screen or paste text;
+    answer on one device (the second-voice check is dropped, register W-129).
+    Nothing about warnings, a camera or the interview ending."""
     assert phrasing.candidate_rules() == [
-        "We note if you leave the screen, paste text, or if another voice is heard.",
+        "We note if you leave the screen or paste text.",
         "Please answer on one device.",
     ]
 

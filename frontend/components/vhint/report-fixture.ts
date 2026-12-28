@@ -785,10 +785,6 @@ export const SAMPLE_REPORT: VHintReport = {
         "value": "None"
       },
       {
-        "label": "Second voice",
-        "value": "None noticed"
-      },
-      {
         "label": "Differs from the resume",
         "value": "Team size"
       },
@@ -797,7 +793,7 @@ export const SAMPLE_REPORT: VHintReport = {
         "value": "Employer to check"
       }
     ],
-    "remark": "The conversation was completed in one sitting of 58 minutes, without a break. She answered 15 questions by voice and 8 by typing. She left the screen once, for eight seconds, and did not try to paste any text. No second voice was noticed. One fact differs from her resume: the resume mentions a team of 16, and she spoke of 14. We do not know the reason, and it may be a simple one, so it is best to ask her directly. None of these points changed any grade in this report. Identity is to be checked by the employer at the first meeting.",
+    "remark": "The conversation was completed in one sitting of 58 minutes, without a break. She answered 15 questions by voice and 8 by typing. She left the screen once, for eight seconds, and did not try to paste any text. One fact differs from her resume: the resume mentions a team of 16, and she spoke of 14. We do not know the reason, and it may be a simple one, so it is best to ask her directly. None of these points changed any grade in this report. Identity is to be checked by the employer at the first meeting.",
     "identity": "Identity: to be checked by the employer at the first meeting"
   },
   "clarity": {

@@ -1,8 +1,8 @@
 # Conversation notes
 
-**Status:** current in code from 2026-12-28 (owner, build document section 5, "Fair checks, without a camera", and section 1 items 6 and 10); not yet released. The file keeps its name because the register links to it. What it replaced: [../history/removal-proctoring-warnings-2026-12-28.md](../history/removal-proctoring-warnings-2026-12-28.md). Earlier: released W-106 on 2026-12-25 ([evidence](../verification/AI_INTERVIEW_RELEASE_2026-12-25.md)): no camera, no recording, no device pause.
+**Status:** current in code from 2026-12-28 (owner, build document section 5, "Fair checks, without a camera", and section 1 items 6 and 10); not yet released. The file keeps its name because the register links to it. What it replaced: [../history/removal-proctoring-warnings-2026-12-28.md](../history/removal-proctoring-warnings-2026-12-28.md); the second-voice check (W-129): [../history/removal-second-voice-2026-12-28.md](../history/removal-second-voice-2026-12-28.md). Earlier: released W-106 on 2026-12-25 ([evidence](../verification/AI_INTERVIEW_RELEASE_2026-12-25.md)): no camera, no recording, no device pause.
 
-Current behaviour in one paragraph: the notes record facts only, on desktop Chrome or Edge: how many times and for how many seconds the candidate left the screen, paste attempts, a second device, another voice, and a whole answer appearing at once. A note never warns the candidate, never ends the conversation and never changes a grade. Fast typing is fine and is not noted. There is no camera and no recording; the microphone is used only for voice answers, which are streamed to text and never stored.
+Current behaviour in one paragraph: the notes record facts only, on desktop Chrome or Edge: how many times and for how many seconds the candidate left the screen, paste attempts, a second device, and a whole answer appearing at once. A note never warns the candidate, never ends the conversation and never changes a grade. Fast typing is fine and is not noted. There is no camera and no recording; the microphone is used only for voice answers, which are streamed to text and never stored.
 
 ## The principles, and where each one is enforced
 
@@ -12,7 +12,7 @@ Current behaviour in one paragraph: the notes record facts only, on desktop Chro
 | P2 | No person acts during a live session | No live route and no staff write on a running session. |
 | P3 | A note never moves a grade or a ranking | Nothing under `services/proctoring/` is imported by any scorer, by Miti, by Siddhi, by the dashboard or by any ranking query (`backend/tests/test_proctoring_scoring_isolation.py`). The conduct penalty for a confirmed abuse or prompt injection is computed in grading from the conversation's own labels (`assessment_messages.answer_label`), not from the notes ([V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 5). |
 | P4 | A consented session is required | `services/proctoring/gate.require_active` runs before the interview starts and before every answer. It refuses only a session that is over: completed, abandoned, a technical failure, or one ended by its monitoring before 2026-12-28. Nothing ends a session for a note. |
-| P5 | The candidate is told what is noted | The consent screen ("What we note during the conversation") renders the server's `candidate_rules` (`GET /proctoring/config`): "We note if you leave the screen, paste text, or if another voice is heard." and "Please answer on one device." No camera request anywhere; the system check asks for the microphone only (`frontend/lib/proctoring/system-check.ts`). |
+| P5 | The candidate is told what is noted | The consent screen ("What we note during the conversation") renders the server's `candidate_rules` (`GET /proctoring/config`): "We note if you leave the screen or paste text." and "Please answer on one device." No camera request anywhere; the system check asks for the microphone only (`frontend/lib/proctoring/system-check.ts`). |
 | P6 | No internal terms and no verdict in what a client reads | `services/proctoring/phrasing.py` is a lookup table; `FORBIDDEN_WORDS` holds build document section 8's words (score, index, prediction, percentage match, proctoring, integrity, select, reject, hire, proceed) and the verdict words (cheated, suspicious, failed, warning, violation). `tests/test_proctoring_phrasing.py`, `tests/test_proctoring_report.py` and `tests/test_conversation_notes_sweep.py` sweep every sentence. |
 | P7 | Never state or imply cheating | A note says what happened, never what it means. |
 
@@ -43,7 +43,6 @@ backend
 | Paste attempts | `BLOCKED_ACTION_ATTEMPTED` with action `paste` or `drop` | browser | "Tried to paste text into an answer twice." Every refused action is stored; a refused copy, cut, right click or print is not shown. |
 | A second device | `MULTIPLE_DISPLAYS_DETECTED` | browser | "A second screen was connected to the computer." |
 | | `SECOND_DEVICE_DETECTED` | server | "The conversation was open on a second device or in a second browser window at the same time." Noted once per session when a page heartbeats again after another page took over within `proctoring_heartbeat_gap_seconds` (30); a page simply reopened is not noted. |
-| Another voice | `SECOND_VOICE_HEARD` | browser (the voice capture) | "Another voice was heard three times." |
 | A whole answer at once | `WHOLE_ANSWER_AT_ONCE` | server, typed answers only | "A whole answer appeared at once." At most one per answer, when the answer is longer than `proctoring_low_ratio_min_length` (150) and the typed keys cover less than `proctoring_low_ratio_threshold` (0.85) of it, or after no key for `proctoring_quick_answer_gap_seconds` (90) at least `proctoring_quick_answer_min_chars` (100) arrive within `proctoring_quick_answer_max_seconds` (20). Typing speed and steadiness are never judged. |
 | A gap | `MONITORING_INTERRUPTED`, `INTEGRITY_CHECK_WARNING` | server, browser | "The page stopped reporting for one minute, so that stretch was not checked." Sets `monitoring_was_incomplete`. |
 | Not shown | `ABUSIVE_INPUT`, `PROMPT_INJECTION_ATTEMPT` | server (the turn engine) | Recorded for the conversation's own record; the grade note of the V-HINT Analysis states the conduct penalty. |
@@ -80,9 +79,9 @@ by the employer at the first meeting." followed by "These notes are facts
 only. They never change a grade and never end the conversation." A stored
 event under an identifier the catalog no longer has (the camera, face,
 identity, device-pause, fast-typing, steady-typing, pointer and AI-text
-identifiers of sessions before) is skipped, never an error;
-`SECOND_VOICE_DETECTED`, `QUICK_ANSWER_AFTER_GAP` and `LOW_TYPED_RATIO` map
-onto the fact they always were. Notes already stored are never rewritten. Where it sits in the
+identifiers of sessions before, and the second-voice identifiers dropped by
+W-129) is skipped, never an error; `QUICK_ANSWER_AFTER_GAP` and
+`LOW_TYPED_RATIO` map onto the fact they always were. Notes already stored are never rewritten. Where it sits in the
 report: [V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 3.
 `GET /proctoring/links/{id}/report` calls
 `job_assessment_retention.require_readable` after the tenant check and before
@@ -129,10 +128,10 @@ A new interview records nothing (W-106), and video is removed entirely (owner, 2
 
 ## What is honest about the limits
 
-Detection runs on the candidate's machine, so every note the browser sends (leaving the screen, a refused paste, the page's own check, another voice, the heartbeat) is **browser-reported, not server-proven** (FE-07). A candidate who controls their own browser can keep the heartbeat flowing and never send an event; the server would then see a quiet session. The heartbeat, the self-check and server-side counting raise the effort for a determined technical candidate; they do not stop one. What the server does know on its own: the clock (it is server-authoritative and the interview ends at the deadline), heartbeat gaps, answer timing and draft cadence, and the conversation itself. No server-side detection exists beyond that, and none is claimed.
+Detection runs on the candidate's machine, so every note the browser sends (leaving the screen, a refused paste, the page's own check, the heartbeat) is **browser-reported, not server-proven** (FE-07). A candidate who controls their own browser can keep the heartbeat flowing and never send an event; the server would then see a quiet session. The heartbeat, the self-check and server-side counting raise the effort for a determined technical candidate; they do not stop one. What the server does know on its own: the clock (it is server-authoritative and the interview ends at the deadline), heartbeat gaps, answer timing and draft cadence, and the conversation itself. No server-side detection exists beyond that, and none is claimed.
 
 Wording follows from this. A session with no notes reads "Nothing was noted during this conversation.", never "clean": the absence of a note is not evidence of good conduct. A gap is stated as a gap. A hiring decision must not rest on the absence of notes.
 
 ## Explicitly not built
 
-A camera, a recording, any analysis of picture or sound beyond the voice capture's own "another voice" signal, AI-overlay detection, screen-mirroring detection, remote-desktop detection, ID-document verification, a human review queue. **Differences from the resume** (build document section 5) are not noted here: no source compares the conversation with the resume yet, and the notes have no placeholder for it (decided, pending).
+A camera, a recording, any analysis of picture or sound (the second-voice check is dropped, W-129), AI-overlay detection, screen-mirroring detection, remote-desktop detection, ID-document verification, a human review queue. **Differences from the resume** (build document section 5) are not noted here: no source compares the conversation with the resume yet, and the notes have no placeholder for it (decided, pending).

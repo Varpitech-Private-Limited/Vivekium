@@ -791,7 +791,7 @@ class Settings(BaseSettings):
     # wording is CONFIGURABLE, never hardcoded in a handler (spec 3.2), and the
     # versions below are stamped onto every consent row so a dispute is
     # settled by which wording was accepted, with no em dash.
-    assessment_consent_version: str = "2026-12-28.2"
+    assessment_consent_version: str = "2026-12-28.3"
     assessment_privacy_policy_version: str = "2026-12-28"
     assessment_terms_version: str = "2026-12-28.2"
     #: The start screen (Final Build Document section 5, "Start screen"), word
@@ -816,7 +816,7 @@ class Settings(BaseSettings):
         "For some Join and Stay questions, the employer will see only the topic, not your exact "
         "words.\n"
         "Please answer in your own words, on one device, and stay on this screen. We note if you "
-        "leave the screen, paste text, or if another voice is heard."
+        "leave the screen or paste text."
     )
 
     # ── Project Evidence Intelligence limits ────────────────────────────────
