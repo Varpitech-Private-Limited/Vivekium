@@ -33,12 +33,12 @@ document 2026-12-27, sections 1 item 2, 11 and 15).
    becomes ready.
 
 Revision ID: 0173_credits_by_level
-Revises: 0172_outcome_records
+Revises: 0181_candidate_list
 """
 from alembic import op
 
 revision = "0173_credits_by_level"
-down_revision = "0172_outcome_records"
+down_revision = "0181_candidate_list"
 branch_labels = None
 depends_on = None
 
