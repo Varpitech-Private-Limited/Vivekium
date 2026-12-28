@@ -81,25 +81,9 @@ In a separate commit for the company's lawyer, who has not reviewed it (O-L1); r
 | Terms 10 | Adds after the unfinished-assessment sentence that this includes one ended by a camera or microphone stop |
 | Both | Effective date is the day the change goes live |
 
-## 8. The assessment terms of W-106 (the AI interview)
+## 8. The start screen (2026-12-28)
 
-**Status:** built, release pending. **Legal review:** needed. The owner's specification of 2026-12-24 (section 9) gives this as draft text and asks for it to be flagged for legal review; no review is recorded (O-L1). The candidate reads it in a scroll box on the consent screen, then ticks one checkbox, which unlocks at the end of the box:
-
-"I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to the collection and AI analysis of my answers."
-
-The draft terms, each item needing the lawyer's review:
-
-1. Vivekium AI will interview you in text. You may type or use the microphone.
-2. Your speech is converted to text as you speak. Your voice is not stored. No video is taken.
-3. We collect your answers, Join and Stay details, timings and browser activity such as leaving fullscreen, switching tabs and attempts to copy or paste.
-4. AI analyses your answers to prepare a V-HINT Analysis used to assess and rank you for this job. It can contain errors and supports a human decision.
-5. The hiring team for this job may view and download your report and transcript.
-6. Abuse or attempts to manipulate the AI are recorded and lower your result.
-7. Do not copy, paste, leave fullscreen or open other tabs.
-8. Once given, consent cannot be withdrawn from this screen or your account. To withdraw it, contact Vivekium support at the address in the Privacy Policy (`contact@vivekium.com`). Withdrawal does not undo processing already done.
-9. Data is kept and deleted as the Privacy Policy describes.
-
-**The public pages must agree** (`frontend/lib/legal/documents.ts`, built in the same change): Terms 6 and 10 no longer speak of a session recording, a camera or microphone stop, or spoken answers kept as recordings, and the existing contact-based withdrawal line stays. Each changed sentence also needs the lawyer's review.
+**Status:** built, release pending. **Legal review:** needed (O-L1; the build document of 27 December 2026, section 14, says a lawyer approves the start screen before real candidates use it). The start screen of the Final Build Document (section 5) replaces the W-106 assessment terms. Its text is `assessment_consent_text` in `backend/app/core/config.py`, word for word, with consent version `2026-12-28.2`; the one checkbox reads "I agree, and the answers will be my own." Its second block carries the audio consent ("If you speak, your voice is changed into text and then deleted automatically."), which is also recorded in the consent catalogue as `assessment_audio` with its version and time each time a candidate ticks the box. The screen says only what is noted (leaving the screen, pasting text, another voice); it makes no claim that conduct changes a result, because nothing does (owner, 2026-12-28). The Terms of Service and Privacy Policy are named under the checkbox. The W-106 text it replaces: [../history/assessment-terms-w106.md](../history/assessment-terms-w106.md).
 
 ## 10. Audio only, 2026-12-28 (owner order)
 
@@ -109,7 +93,7 @@ The draft terms, each item needing the lawyer's review:
 |---|---|
 | Terms 6 | Adds the audio consent: speech is changed into text and then deleted automatically; answers are used only for this job and only by this employer; no video is recorded. The paragraph on videos from earlier assessments is removed |
 | Privacy 1 and 7 | The voice is deleted once it is text; no video is recorded. One sentence keeps the deletion of any earlier recording when its job closes |
-| Versions | Effective date of both pages, terms and privacy `2026-12-28`, consent `2026-12-28.1`, so an assessment not yet started asks for agreement again |
+| Versions | Effective date of both pages, terms and privacy `2026-12-28`, consent `2026-12-28.2` (the start screen, section 8), so an assessment not yet started asks for agreement again |
 
 ## 9. What none of these changes touch
 

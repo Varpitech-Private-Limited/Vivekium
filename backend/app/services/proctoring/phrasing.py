@@ -1,27 +1,29 @@
-"""The sentence library (proctoring-spec-doc.md sections 7.3, 7.4 and 8.3).
+"""The Conversation notes sentence library (build document section 5, owner
+2026-12-28; docs/spec/PROCTORING.md).
 
-TWO AUDIENCES, ONE FILE, BECAUSE THE RULES ARE THE SAME
--------------------------------------------------------
-The candidate reads a warning; the recruiter reads a report. Both are plain
-language, both name what happened and what the system did, and neither ever
-carries an internal identifier, a count in digits, a duration in
-milliseconds, a model name or a word that implies the candidate cheated. The
-specification lists the forbidden vocabulary (section 7.1) and
-`tests/test_proctoring_phrasing.py` sweeps every sentence this module can
-produce against it, so a sentence added here without the word "flag" is a
-sentence a test has read.
+FACTS, IN PLAIN WORDS
+---------------------
+The notes say what happened and nothing about what it means: how many times
+the candidate left the screen and for how many seconds, how many times they
+tried to paste, whether a second device or a second voice was noticed,
+whether a whole answer appeared at once. No sentence judges the candidate,
+none says a rule was broken, none was a warning to them, and none changes a
+grade. `FORBIDDEN_WORDS` lists the words no sentence here may carry, and
+`tests/test_proctoring_phrasing.py` and `tests/test_conversation_notes_sweep.py`
+read every sentence this module can produce against it.
+
+COUNTS AND SECONDS ARE WORDS. "three times", "forty-seven seconds". The owner
+asked for the times and the seconds; they are spelled out so the notes stay
+inside the V-HINT payload's no-number rule. The only digits in the notes are
+the clock times in the date line and the activity log, which `report.py`
+renders itself.
 
 "Implement as a lookup, not string concatenation scattered through code."
-Every template lives in a table keyed by catalog event type; the functions
-below fill the table entries and spell the numbers. A caller that wants a
-sentence asks for it by event type and never assembles one.
-
-COUNTS AND DURATIONS ARE WORDS. "twice", "about half a minute". The only digits
-allowed anywhere in a report are clock times in the date line and the activity
-log, which `report.py` renders itself. Nothing in this file emits a digit, and
-the test asserts that over the whole table at every count and duration.
+Every template lives in a table keyed by catalog event type.
 """
 from __future__ import annotations
+
+from typing import Any
 
 from app.models.proctoring import (
     OUTCOME_ABANDONED,
@@ -31,126 +33,105 @@ from app.models.proctoring import (
     OUTCOME_TERMINATED_WARNINGS,
 )
 from app.services.proctoring import catalog
-from app.services.proctoring.config import ProctoringConfig
 
 __all__ = [
+    "number_word",
     "count_word",
-    "ordinal_word",
-    "duration_phrase",
+    "seconds_phrase",
     "finding_sentence",
     "activity_description",
-    "system_action",
     "outcome_sentence",
-    "warning_message",
-    "termination_message",
-    "pause_summary",
     "candidate_rules",
-    "blocked_kind",
-    "blocked_item_sentence",
-    "BLOCKED_KINDS",
+    "is_paste",
+    "NOTED",
+    "TITLE",
     "NO_ISSUES",
     "CLEAR_LINES",
     "NO_EVENTS_AT_ALL",
-    "no_concern",
     "CLOSING",
-    "INFORMATIONAL_NOTE",
-    "BLOCKED_ACTIONS_NOTE",
-    "MONITORING_REDUCED_RATE",
-    "CAMERA_ANALYSIS_FAILING",
-    "MONITORING_COMPONENT_STOPPED",
+    "REPORT_STATE_MESSAGES",
     "FORBIDDEN_WORDS",
 ]
 
-#: Section 7.1's forbidden vocabulary, plus the words that imply a verdict.
-#: Read by the phrasing test, and by nothing else: this list is what the
-#: sentences below are checked against, not something the code consults.
+#: The heading every client shows for these notes.
+TITLE = "Conversation notes"
+
+#: Words no sentence here may carry: the build document's section 8 list, the
+#: owner's 2026-12-28 words, verdict words, and the removed camera. Read by the
+#: tests, never by the code.
 FORBIDDEN_WORDS: tuple[str, ...] = (
-    "strike",
-    "tier",
-    "violation",
-    "flag",
-    "anomaly",
-    "anomalous",
-    "signal",
-    "confidence",
-    "threshold",
-    "severity",
+    "score",
+    "index",
+    "prediction",
+    "percentage match",
+    "proctoring",
+    "integrity",
+    "select",
+    "reject",
+    "hire",
+    "proceed",
     "cheat",
     "cheated",
     "cheating",
-    "fraud",
     "suspicious",
+    "failed",
+    "violation",
+    "warning",
+    "warned",
+    "strike",
+    "flag",
+    "fraud",
     "dishonest",
     "misconduct",
-    "event_type",
-    "path a",
-    "path b",
-    "path c",
+    "camera",
+    "face",
+    "fast typing",
     "%",
     "percent",
-    "ms",
     "millisecond",
 )
 
-NO_ISSUES = "Nothing was recorded."
-#: What a group without a finding holds; the second is in reports stored before 2026-12-23.
-CLEAR_LINES = frozenset({NO_ISSUES, "No issues detected."})
-NO_EVENTS_AT_ALL = "No concern was recorded during this assessment."
+NO_ISSUES = "Nothing was noted."
+#: What a group without a note holds; the others are in reports stored before.
+CLEAR_LINES = frozenset({NO_ISSUES, "Nothing was recorded.", "No issues detected."})
+NO_EVENTS_AT_ALL = "Nothing was noted during this conversation."
+#: The activity log's "what was done" cell: a note is only ever noted.
+NOTED = "Noted"
 CLOSING = (
-    "This report reflects only what the system detected during the "
-    "assessment. It does not affect this candidate's score or ranking; how "
-    "much weight to give it is entirely your decision."
-)
-INFORMATIONAL_NOTE = (
-    "Final section of the V-HINT Analysis. Informational only: it does not "
-    "affect this candidate's score or ranking."
-)
-#: Stated only when attempts occurred (section 7.2). Section 4.4 is explicit
-#: that browser-level blocking stops an ordinary candidate and not a determined
-#: one, so the sentence says what is blocked and never that blocking is
-#: unbreakable.
-BLOCKED_ACTIONS_NOTE = (
-    "Copy-paste, right-click, and developer tools are blocked during the "
-    "assessment. The candidate attempted these {times}."
-)
-MONITORING_REDUCED_RATE = (
-    "The candidate's device could not keep up with the usual monitoring rate, "
-    "so camera monitoring ran at a reduced rate for part of the assessment."
-)
-CAMERA_ANALYSIS_FAILING = (
-    "Camera analysis was failing on the candidate's device for part of the "
-    "assessment, so a phone or another person on camera may not have been "
-    "detected during that time."
-)
-MONITORING_COMPONENT_STOPPED = (
-    "Part of the monitoring stopped responding for a time and recovered, so "
-    "some activity may not have been checked during that period."
+    "Identity: to be checked by the employer at the first meeting. These notes "
+    "are facts only. They never change a grade and never end the conversation."
 )
 
 _ONES = (
     "zero", "one", "two", "three", "four", "five", "six", "seven", "eight",
     "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
-    "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+    "sixteen", "seventeen", "eighteen", "nineteen",
 )
-_ORDINALS = (
-    "zeroth", "first", "second", "third", "fourth", "fifth", "sixth",
-    "seventh", "eighth", "ninth", "tenth",
-)
+_TENS = ("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
 _MS_PER_SECOND = 1000
 _SECONDS_PER_MINUTE = 60
-_MINUTES_PER_HOUR = 60
+_HUNDRED = 100
+_THOUSAND = 1000
 
 
 def number_word(n: int) -> str:
-    """A small integer in words; beyond the table it is 'more than twenty'."""
+    """A whole number in words, up to the thousands: "forty-seven"."""
     n = max(0, int(n))
     if n < len(_ONES):
         return _ONES[n]
-    return f"more than {_ONES[-1]}"
+    if n < _HUNDRED:
+        tens, ones = divmod(n, 10)
+        return _TENS[tens] + (f"-{_ONES[ones]}" if ones else "")
+    if n < _THOUSAND:
+        hundreds, rest = divmod(n, _HUNDRED)
+        return f"{_ONES[hundreds]} hundred" + (f" and {number_word(rest)}" if rest else "")
+    thousands, rest = divmod(n, _THOUSAND)
+    joiner = " and " if 0 < rest < _HUNDRED else " "
+    return f"{number_word(thousands)} thousand" + (f"{joiner}{number_word(rest)}" if rest else "")
 
 
 def count_word(n: int) -> str:
-    """'once', 'twice', 'three times', ... 'more than twenty times'."""
+    """'once', 'twice', 'three times'."""
     n = max(0, int(n))
     if n == 0:
         return "never"
@@ -161,683 +142,140 @@ def count_word(n: int) -> str:
     return f"{number_word(n)} times"
 
 
-def ordinal_word(n: int) -> str:
-    n = max(0, int(n))
-    if n < len(_ORDINALS):
-        return _ORDINALS[n]
-    return f"number {number_word(n)}"
+def _unit(n: int, singular: str) -> str:
+    return f"{number_word(n)} {singular}" + ("" if n == 1 else "s")
 
 
-def duration_phrase(total_ms: int | None) -> str:
-    """An approximate, human duration. Never a figure in milliseconds."""
-    if total_ms is None or total_ms <= 0:
-        return "a moment"
-    seconds = total_ms / _MS_PER_SECOND
-    if seconds < 5:
-        return "a few seconds"
-    if seconds < 15:
-        return "about ten seconds"
-    if seconds < 25:
-        return "about twenty seconds"
-    if seconds < 45:
-        return "about half a minute"
-    if seconds < 90:
-        return "about a minute"
-    minutes = seconds / _SECONDS_PER_MINUTE
-    if minutes < 20:
-        return f"about {number_word(round(minutes))} minutes"
-    if minutes < 45:
-        return "about half an hour"
-    if minutes < 90:
-        return "about an hour"
-    hours = minutes / _MINUTES_PER_HOUR
-    return f"about {number_word(round(hours))} hours"
+def seconds_phrase(total_ms: int | None) -> str:
+    """A duration as the owner asked for it, in seconds: "forty-seven
+    seconds", "two minutes and five seconds"."""
+    seconds = round((total_ms or 0) / _MS_PER_SECOND)
+    if seconds < 1:
+        return "less than a second"
+    minutes, rest = divmod(seconds, _SECONDS_PER_MINUTE)
+    if not minutes:
+        return _unit(rest, "second")
+    if not rest:
+        return _unit(minutes, "minute")
+    return f"{_unit(minutes, 'minute')} and {_unit(rest, 'second')}"
 
 
-# ── Recruiter phrasing (section 7.4) ─────────────────────────────────────────
-#
-# `{times}` is the count in words and `{duration}` the total duration phrase.
-# A template with neither describes a fact whose count carries no meaning
-# (more than one screen is connected or it is not).
+def is_paste(metadata: dict[str, Any] | None) -> bool:
+    """True when a refused action was a paste attempt (paste or drop)."""
+    action = (metadata or {}).get("action")
+    return isinstance(action, str) and action.strip().lower() in catalog.PASTE_ACTIONS
 
-#: A gap in the monitoring, never an accusation: a lost connection or time
-#: running out leaves the same gap as a browser that was changed.
-TYPING_NOT_RECORDED = (
-    "For at least one coding answer, few or none of the keystrokes were "
-    "recorded, so how it was entered could not be checked. This can happen when "
-    "the page is reloaded, when a phone keyboard or an input method is used or "
-    "when the time runs out, as well as with text brought in from elsewhere."
-)
+
+# ── The notes (`{times}` is the count, `{seconds}` the total time) ───────────
 
 _FINDINGS: dict[str, str] = {
-    "TYPING_TIMINGS_MISSING": TYPING_NOT_RECORDED,
-    "FULLSCREEN_EXITED": "Left the assessment screen {times}, for {duration}.",
-    "WINDOW_FOCUS_LOST": "Left the assessment screen {times}, for {duration}.",
-    "DEVICE_DETECTED_PHONE": "A phone was visible on camera {times}, for {duration}.",
-    "DEVICE_DETECTED_LAPTOP": "A laptop was visible on camera {times}, for {duration}.",
-    "DEVICE_DETECTED_SCREEN": (
-        "A second screen or television was visible on camera {times}, for "
-        "{duration}."
+    "WINDOW_FOCUS_LOST": "Left the conversation screen {times}, for {seconds}{in_total}.",
+    "BLOCKED_ACTION_ATTEMPTED": "Tried to paste text into an answer {times}.",
+    "MULTIPLE_DISPLAYS_DETECTED": "A second screen was connected to the computer.",
+    "SECOND_DEVICE_DETECTED": (
+        "The conversation was open on a second device or in a second browser "
+        "window at the same time."
     ),
-    "SECOND_PERSON_DETECTED": "Another person appeared on camera {times}, for {duration}.",
-    "SECOND_VOICE_DETECTED": "Another voice was heard {times} during the assessment.",
-    "FACE_ABSENT_BRIEF": "The candidate was out of camera view {times}, for {duration}.",
-    "FACE_ABSENT_MODERATE": "The candidate was out of camera view {times}, for {duration}.",
-    "FACE_ABSENT_EXTENDED": (
-        "The candidate was out of camera view for {duration}, and the "
-        "assessment was ended."
-    ),
-    "MULTIPLE_DISPLAYS_DETECTED": (
-        "More than one screen was connected to the candidate's computer."
-    ),
-    "IDENTITY_MISMATCH": (
-        "The system could not confirm that the same person remained present "
-        "throughout, and the assessment was ended."
-    ),
-    "IDENTITY_CHECK_MISMATCH": (
-        "A routine identity check did not match the candidate's appearance at "
-        "the start {times}. A single check can differ because of lighting or "
-        "the angle of the camera."
-    ),
-    "CAMERA_OBSTRUCTED": (
-        "The camera was covered for {duration}, and the assessment was "
-        "ended."
-    ),
-    # The four losses paused the assessment before W-106. The sentence says
-    # what stopped and how often; whether each pause was recovered is the
-    # pause sentence's job (`pause_summary`), so a loss is never described as
-    # having ended the assessment when it did not.
-    "CAMERA_PERMISSION_LOST": (
-        "Camera access was switched off {times} during the assessment."
-    ),
-    "MIC_PERMISSION_LOST": (
-        "Microphone access was switched off {times} during the assessment."
-    ),
-    "CAMERA_STREAM_FAILED": (
-        "The camera stopped working {times} during the assessment."
-    ),
-    "MIC_STREAM_FAILED": (
-        "The microphone stopped working {times} during the assessment."
-    ),
-    "CAMERA_STREAM_INTERRUPTED": (
-        "The camera stream was interrupted {times}, for {duration}, and "
-        "recovered."
-    ),
-    "MIC_STREAM_INTERRUPTED": (
-        "The microphone stream was interrupted {times}, for {duration}, "
-        "and recovered."
-    ),
-    "DEVICE_RECOVERED": (
-        "The camera and microphone were restored {times} after the assessment "
-        "had paused."
-    ),
-    "DEVICE_PAUSE_LIMIT_EXCEEDED": (
-        "The camera or microphone stopped again after every pause allowed had "
-        "been used, so the assessment was ended."
-    ),
-    "DEVICE_RECOVERY_TIMED_OUT": (
-        "The camera or microphone was not restored within the time allowed, so "
-        "the assessment was ended."
-    ),
-    "SPEECH_DURING_NON_AUDIO_QUESTION": (
-        "The candidate spoke {times} while answering questions that do not "
-        "take a spoken answer, for {duration} in total. Speaking is "
-        "noted and never ends an assessment; it can be the candidate thinking "
-        "aloud or reading a question to themselves."
-    ),
-    "SUSTAINED_HIGH_SOUND_LEVEL": (
-        "The microphone picked up a sustained high sound level {times}, for "
-        "{duration} in total. This is a rough reading of the microphone "
-        "and cannot tell shouting from a loud room, a fan, music or the "
-        "microphone's own volume settings, so it is noted for context only. "
-        "It never earns a warning and never ends an assessment."
-    ),
-    "INTEGRITY_CHECK_FAILED": (
-        "The monitoring components stopped responding and did not recover, so "
-        "the assessment could not continue."
+    "SECOND_VOICE_HEARD": "Another voice was heard {times}.",
+    "WHOLE_ANSWER_AT_ONCE": "A whole answer appeared at once{repeated}.",
+    "MONITORING_INTERRUPTED": (
+        "The page stopped reporting for {seconds}, so that stretch was not checked."
     ),
     "INTEGRITY_CHECK_WARNING": (
-        "The monitoring components stopped responding {times}, for "
-        "{duration}, and recovered."
-    ),
-    "MONITORING_INTERRUPTED": (
-        "Monitoring was interrupted for {duration} during the assessment."
-    ),
-    "SESSION_QUALITY_DEGRADED": MONITORING_REDUCED_RATE,
-    "LOW_LIGHT": (
-        "Lighting was poor for part of the assessment, which reduces what the "
-        "camera can see. This is context about the room, not about the candidate."
-    ),
-    "BLOCKED_ACTION_ATTEMPTED": BLOCKED_ACTIONS_NOTE,
-    "KEYBOARD_SHORTCUT_BLOCKED": (
-        "A keyboard shortcut the page blocks was pressed {times}."
-    ),
-    "ABUSIVE_INPUT": (
-        "{answers} abusive. The interviewer warned the candidate and moved to "
-        "the next question."
-    ),
-    "PROMPT_INJECTION_ATTEMPT": (
-        "{answers} an attempt to change the interviewer's instructions or to "
-        "get the scoring guide. The interviewer warned the candidate and moved "
-        "to the next question."
-    ),
-    "FAST_TEXT_ENTRY": (
-        "{answers} entered faster than a person can usually type, or far faster "
-        "than the candidate's own typing elsewhere in the assessment. This can "
-        "also happen with an assistive input method, or when a candidate has "
-        "planned their answer in advance."
-    ),
-    "QUICK_ANSWER_AFTER_GAP": (
-        "{answers} typed in a very short time after a long stretch with no "
-        "typing. This can also happen when a candidate thinks an answer "
-        "through before writing it."
-    ),
-    "RECRUITER_CONTINUED": (
-        "After the third attempt the hiring team chose to let the assessment "
-        "continue."
-    ),
-    "RECRUITER_STOPPED": (
-        "After the third attempt the hiring team chose to stop the assessment."
-    ),
-    "HOLD_ENDED_AT_CLOSURE": (
-        "After the third attempt the assessment waited for a decision and ended "
-        "when the job closed."
-    ),
-    "UNIFORM_TEXT_ENTRY": (
-        "{answers} entered in a single uninterrupted stretch with almost no "
-        "corrections, which is unusual. This can also happen when a candidate "
-        "has planned their answer in advance."
-    ),
-    "LOW_TYPED_RATIO": (
-        "{subject} contained more text than the recorded keystrokes would "
-        "produce. This can happen with dictation software or an "
-        "assistive input method as well as with text brought in from elsewhere."
-    ),
-    "MOUSE_BEHAVIOR_DEVIATION": (
-        "{subject} showed pointer movement very different from the "
-        "candidate's own pattern earlier in the assessment."
-    ),
-    "AI_TEXT_SIGNAL": (
-        "Part of {answers_lower} showed some characteristics of AI-generated "
-        "text. This particular check is not reliable enough to draw "
-        "conclusions from on its own."
+        "Part of the page's checks stopped responding for a while and "
+        "recovered, so some of the conversation was not checked."
     ),
 }
-
-
-def _answers_phrase(n: int) -> str:
-    return "One answer was" if n <= 1 else f"{number_word(n).capitalize()} answers were"
-
-
-def _answers_subject(n: int) -> str:
-    """For a finding whose verb is its own ("contained", not "was contained")."""
-    return "One answer" if n <= 1 else f"{number_word(n).capitalize()} answers"
-
-
-def _answers_lower(n: int) -> str:
-    return "one written answer" if n <= 1 else f"{number_word(n)} written answers"
 
 
 def finding_sentence(event_type: str, *, times: int, duration_ms: int | None) -> str:
-    """The recruiter-facing sentence for `times` occurrences of one event type
-    totalling `duration_ms`. Raises on an event type with no phrasing rather
-    than printing the identifier, because the identifier is the one thing
-    section 7.1 says a recruiter must never see."""
-    if event_type not in catalog.CATALOG:
-        raise KeyError(f"{event_type!r} is not a proctoring event type")
-    template = _FINDINGS[event_type]
-    return template.format(
+    """The sentence for `times` occurrences of one noted fact totalling
+    `duration_ms`. Raises on an identifier with no sentence rather than
+    printing the identifier, which must never reach a client."""
+    if event_type not in _FINDINGS:
+        raise KeyError(f"{event_type!r} is not a noted fact")
+    return _FINDINGS[event_type].format(
         times=count_word(times),
-        duration=duration_phrase(duration_ms),
-        answers=_answers_phrase(times),
-        answers_lower=_answers_lower(times),
-        subject=_answers_subject(times),
+        seconds=seconds_phrase(duration_ms),
+        in_total=" in total" if times > 1 else "",
+        repeated=f", {count_word(times)}" if times > 1 else "",
     )
 
 
-# ── Activity log (section 7.2) ───────────────────────────────────────────────
-
 _ACTIVITY: dict[str, str] = {
-    "FULLSCREEN_EXITED": "Left fullscreen",
-    "WINDOW_FOCUS_LOST": "Left the assessment window",
-    "DEVICE_DETECTED_PHONE": "A phone was visible on camera",
-    "DEVICE_DETECTED_LAPTOP": "A laptop was visible on camera",
-    "DEVICE_DETECTED_SCREEN": "A second screen or television was visible on camera",
-    "SECOND_PERSON_DETECTED": "Another person appeared on camera",
-    "SECOND_VOICE_DETECTED": "Another voice was heard",
-    "FACE_ABSENT_BRIEF": "Briefly out of camera view",
-    "FACE_ABSENT_MODERATE": "Out of camera view",
-    "FACE_ABSENT_EXTENDED": "Out of camera view for an extended period",
-    "MULTIPLE_DISPLAYS_DETECTED": "More than one screen connected",
-    "IDENTITY_MISMATCH": "The same person could not be confirmed present",
-    "IDENTITY_CHECK_MISMATCH": "An identity check did not match",
-    "CAMERA_OBSTRUCTED": "The camera was covered",
-    "CAMERA_PERMISSION_LOST": "Camera access was switched off",
-    "MIC_PERMISSION_LOST": "Microphone access was switched off",
-    "CAMERA_STREAM_FAILED": "The camera stopped working",
-    "MIC_STREAM_FAILED": "The microphone stopped working",
-    "CAMERA_STREAM_INTERRUPTED": "The camera stream was interrupted and recovered",
-    "MIC_STREAM_INTERRUPTED": "The microphone stream was interrupted and recovered",
-    "DEVICE_RECOVERED": "The camera and microphone were restored",
-    "DEVICE_PAUSE_LIMIT_EXCEEDED": "A device stopped again after every pause allowed was used",
-    "DEVICE_RECOVERY_TIMED_OUT": "A device was not restored within the time allowed",
-    "SPEECH_DURING_NON_AUDIO_QUESTION": (
-        "Spoke during a question that does not take a spoken answer"
-    ),
-    "SUSTAINED_HIGH_SOUND_LEVEL": "The microphone picked up a sustained high sound level",
-    "INTEGRITY_CHECK_FAILED": "Monitoring stopped responding and did not recover",
-    "INTEGRITY_CHECK_WARNING": "Monitoring stopped responding and recovered",
-    "MONITORING_INTERRUPTED": "Monitoring was interrupted",
-    "TYPING_TIMINGS_MISSING": "A coding answer arrived without a record of its typing",
-    "SESSION_QUALITY_DEGRADED": "Monitoring ran at a reduced rate",
-    "LOW_LIGHT": "Lighting was poor",
-    "BLOCKED_ACTION_ATTEMPTED": "A blocked action was attempted",
-    "KEYBOARD_SHORTCUT_BLOCKED": "A blocked keyboard shortcut was pressed",
-    "ABUSIVE_INPUT": "An answer was abusive",
-    "PROMPT_INJECTION_ATTEMPT": "An answer tried to change the interviewer's instructions",
-    "FAST_TEXT_ENTRY": "An answer was entered much faster than typing usually is",
-    "QUICK_ANSWER_AFTER_GAP": "An answer was typed very quickly after a long stretch with no typing",
-    "RECRUITER_CONTINUED": "The hiring team chose to continue the assessment",
-    "RECRUITER_STOPPED": "The hiring team chose to stop the assessment",
-    "HOLD_ENDED_AT_CLOSURE": "The job closed while the assessment waited for a decision",
-    "UNIFORM_TEXT_ENTRY": "An answer was typed in one uninterrupted stretch",
-    "LOW_TYPED_RATIO": "An answer contained more text than was typed",
-    "MOUSE_BEHAVIOR_DEVIATION": "Pointer movement differed from the candidate's usual pattern",
-    "AI_TEXT_SIGNAL": "An answer showed some characteristics of AI-generated text",
+    "WINDOW_FOCUS_LOST": "Left the conversation window",
+    "FULLSCREEN_EXITED": "Left full screen",
+    "BLOCKED_ACTION_ATTEMPTED": "Tried to paste text",
+    "MULTIPLE_DISPLAYS_DETECTED": "A second screen was connected",
+    "SECOND_DEVICE_DETECTED": "Open on a second device or window",
+    "SECOND_VOICE_HEARD": "Another voice was heard",
+    "WHOLE_ANSWER_AT_ONCE": "A whole answer appeared at once",
+    "MONITORING_INTERRUPTED": "The page stopped reporting",
+    "INTEGRITY_CHECK_WARNING": "The page's checks stopped and recovered",
 }
 
-#: The browser's camera analysis failed on frame after frame (`camera.ts`). A
-#: phone or a second person could have gone unnoticed for that stretch, so the
-#: report says so rather than reading as an all-clear.
-CAMERA_ANALYSIS_FAILING_NOTE = "camera_analysis_failing"
-CAMERA_ANALYSIS_FAILING_ACTIVITY = "Camera analysis was failing"
 
-
-def activity_description(event_type: str, metadata: dict | None = None) -> str:
-    if event_type not in catalog.CATALOG:
-        raise KeyError(f"{event_type!r} is not a proctoring event type")
-    note = (metadata or {}).get("note")
-    if event_type == "SESSION_QUALITY_DEGRADED" and note == CAMERA_ANALYSIS_FAILING_NOTE:
-        return CAMERA_ANALYSIS_FAILING_ACTIVITY
-    if event_type == "BLOCKED_ACTION_ATTEMPTED":
-        return _BLOCKED_ACTIVITY[blocked_kind(metadata)]
+def activity_description(event_type: str) -> str:
+    if event_type not in _ACTIVITY:
+        raise KeyError(f"{event_type!r} is not a noted fact")
     return _ACTIVITY[event_type]
 
 
-# ── Blocked actions, itemised (master prompt, Phase 3: every paste attempt is
-# blocked, logged as a proctoring event, and shown in the report) ─────────────
-#
-# The browser names the action it refused (`frontend/lib/proctoring/lockdown`
-# `BlockedAction`). The report counts the actions the specification names on
-# their own lines and folds every other refusal into one, so a recruiter reads
-# "tried to paste three times" rather than a total that hides it. An action the
-# browser did not name, or named with a word this table does not know, is
-# counted under "another blocked action": still counted, never dropped.
-
-BLOCKED_PASTE = "paste"
-BLOCKED_COPY = "copy_or_cut"
-BLOCKED_DROP = "drop"
-BLOCKED_OTHER = "other"
-#: The order the itemised sentences appear in the report.
-BLOCKED_KINDS: tuple[str, ...] = (BLOCKED_PASTE, BLOCKED_COPY, BLOCKED_DROP, BLOCKED_OTHER)
-
-_BLOCKED_KIND_FOR_ACTION: dict[str, str] = {
-    "paste": BLOCKED_PASTE,
-    "copy": BLOCKED_COPY,
-    "cut": BLOCKED_COPY,
-    "drop": BLOCKED_DROP,
-}
-
-_BLOCKED_ITEMS: dict[str, str] = {
-    BLOCKED_PASTE: "Tried to paste into an answer {times}.",
-    BLOCKED_COPY: "Tried to copy or cut text {times}.",
-    BLOCKED_DROP: "Tried to drag and drop text or a file into the page {times}.",
-    BLOCKED_OTHER: (
-        "Tried another blocked action, such as right-click, printing or "
-        "developer tools, {times}."
-    ),
-}
-
-_BLOCKED_ACTIVITY: dict[str, str] = {
-    BLOCKED_PASTE: "Tried to paste into an answer",
-    BLOCKED_COPY: "Tried to copy or cut text",
-    BLOCKED_DROP: "Tried to drag and drop into the page",
-    BLOCKED_OTHER: "A blocked action was attempted",
-}
+# ── How the conversation ended ───────────────────────────────────────────────
 
 
-def blocked_kind(metadata: dict | None) -> str:
-    """Which itemised line a blocked-action event is counted on."""
-    action = (metadata or {}).get("action")
-    if not isinstance(action, str):
-        return BLOCKED_OTHER
-    return _BLOCKED_KIND_FOR_ACTION.get(action.strip().lower(), BLOCKED_OTHER)
-
-
-def blocked_item_sentence(kind: str, *, times: int) -> str:
-    if kind not in _BLOCKED_ITEMS:
-        raise KeyError(f"{kind!r} is not a blocked-action kind")
-    return _BLOCKED_ITEMS[kind].format(times=count_word(times))
-
-
-def system_action(
-    *,
-    path: str,
-    warning_issued: bool,
-    warning_number: int | None,
-    terminated: bool,
-    paused: bool = False,
-    resumed: bool = False,
-) -> str:
-    """The "What the system did" cell."""
-    if terminated:
-        return "Ended the assessment"
-    if warning_issued and warning_number is not None:
-        return f"Issued the {ordinal_word(warning_number)} warning"
-    if paused:
-        return "Paused the assessment"
-    if resumed:
-        return "Resumed the assessment"
-    if path == catalog.PATH_B:
-        return "Noted it, no further warning"
-    return "Noted it"
-
-
-# ── The device pause, for the recruiter ──────────────────────────────────────
-
-
-def pause_summary(*, pauses: int, resumed: int, ended: bool) -> str | None:
-    """One sentence about the pauses a session had, or None when it had none.
-
-    Monitoring is incomplete while an assessment is paused, so this sentence is
-    stated rather than left to be inferred from the device findings.
-    """
-    if pauses <= 0:
-        return None
-    base = (
-        f"The assessment was paused {count_word(pauses)} while the camera or "
-        "microphone was restored"
-    )
-    if ended:
-        return base + ", and it did not continue after the last pause."
-    if resumed >= pauses:
-        if pauses == 1:
-            return base + ", and it resumed."
-        return base + ", and it resumed each time."
-    return base + "."
-
-
-# ── Outcome (section 7.3) ────────────────────────────────────────────────────
-
-_CAMERA_REASONS = frozenset(
-    {"CAMERA_OBSTRUCTED", "FACE_ABSENT_EXTENDED", "CAMERA_PERMISSION_LOST", "MIC_PERMISSION_LOST"}
-)
-
-
-def no_concern(notes: int) -> str:
-    """The summary's lead when nothing raised a concern. What was noted is
-    counted, so the sentence never denies the log beside it."""
-    if notes <= 0:
-        return NO_EVENTS_AT_ALL
-    if notes == 1:
-        return "No concern was found. One note was recorded."
-    return f"No concern was found. {number_word(notes).capitalize()} notes were recorded."
-
-
-def outcome_sentence(
-    outcome: str, *, warnings: int, termination_reason: str | None, recorded: int = 0
-) -> str:
-    """`recorded` is the number of rows in the activity log."""
+def outcome_sentence(outcome: str) -> str:
+    """Never a verdict. The two outcomes a note once produced
+    (`terminated_integrity`, `terminated_warnings`) are no longer written; a
+    session that ended that way before reads as having ended early."""
     if outcome == OUTCOME_COMPLETED:
-        if warnings <= 0:
-            if recorded > 0:
-                return "Assessment completed."
-            return "Assessment completed. The candidate's browser reported no issues."
-        return (
-            "Assessment completed. The candidate was warned "
-            f"{count_word(warnings)} during the session."
-        )
-    if outcome == OUTCOME_TERMINATED_WARNINGS:
-        if termination_reason == catalog.HOLD_ENDED_AT_CLOSURE:
-            return (
-                "Assessment ended early. After the third attempt it waited for a "
-                "decision, and it ended when the job closed."
-            )
-        return (
-            "Assessment ended early. After the third attempt the hiring team "
-            "chose to stop it."
-        )
-    if outcome == OUTCOME_TERMINATED_INTEGRITY:
-        if termination_reason == "IDENTITY_MISMATCH":
-            return (
-                "Assessment ended early. The system could not confirm that the "
-                "same person remained present throughout."
-            )
-        if termination_reason in _CAMERA_REASONS:
-            return (
-                "Assessment ended early. The camera was covered or unavailable "
-                "for an extended period."
-            )
-        return (
-            "Assessment ended early. Monitoring could not continue, and the "
-            "assessment was stopped."
-        )
-    if outcome == OUTCOME_TECHNICAL_FAILURE:
-        if termination_reason in catalog.DEVICE_REASONS:
-            # Not "a technical problem, not candidate behaviour": a camera
-            # that died and a camera switched off end the same way, and this
-            # sentence must not vouch for which it was. The findings name the
-            # device and what happened to it.
-            return (
-                "Assessment ended early because the camera or microphone "
-                "stopped and was not restored within the rules the candidate "
-                "was shown before starting."
-            )
-        return (
-            "Assessment could not be completed due to a technical problem, not "
-            "candidate behaviour."
-        )
+        return "Conversation completed."
     if outcome == OUTCOME_ABANDONED:
         return (
-            "Assessment was not completed. The candidate stopped answering and "
-            "did not return."
+            "The conversation was not completed. The candidate stopped "
+            "answering and did not return."
         )
-    return "Assessment is still in progress."
+    if outcome == OUTCOME_TECHNICAL_FAILURE:
+        return "The conversation could not be completed because of a technical problem."
+    if outcome in (OUTCOME_TERMINATED_INTEGRITY, OUTCOME_TERMINATED_WARNINGS):
+        return "The conversation ended early."
+    return "The conversation is still in progress."
 
 
-# ── Candidate-facing warnings (section 8.3) ──────────────────────────────────
-#
-# (what happened, what to do). Specific and actionable, never accusatory.
-
-_WARNINGS: dict[str, tuple[str, str]] = {
-    "FULLSCREEN_EXITED": (
-        "The interview left fullscreen. Other tabs or windows are not allowed",
-        "return to fullscreen to continue",
-    ),
-    "WINDOW_FOCUS_LOST": (
-        "Other tabs or windows are not allowed",
-        "return to this window and to fullscreen to continue",
-    ),
-    "BLOCKED_ACTION_ATTEMPTED": (
-        "Copying and pasting are blocked in this assessment",
-        "type your answers yourself",
-    ),
-    "FAST_TEXT_ENTRY": (
-        "Your last answer was entered much faster than typing usually is",
-        "type your answers yourself as you think them through",
-    ),
-    "QUICK_ANSWER_AFTER_GAP": (
-        "Your last answer was entered very quickly after a long pause",
-        "type your answers yourself as you think them through",
-    ),
-}
-
-def warning_message(event_type: str, *, number: int, max_warnings: int) -> str:
-    """The whole warning, composed server-side so the client never words it.
-
-    Every attempt up to the limit is a warning, the last one included. The
-    assessment is never paused or stopped for them (owner, 2026-12-21): the
-    candidate finishes, and every attempt is recorded for the hiring team.
-    """
-    if event_type not in _WARNINGS:
-        raise KeyError(f"{event_type!r} is not a warning event")
-    if number > max_warnings:
-        raise ValueError("an attempt past the last warning is recorded, not warned")
-    what, do = _WARNINGS[event_type]
-    if number == max_warnings:
-        return (
-            f"{what}. Please {do}. This is your last warning. You can finish the "
-            "assessment, and every further attempt is recorded for the hiring team."
-        )
-    return (
-        f"{what}. Please {do}. This is your {ordinal_word(number)} of "
-        f"{number_word(max_warnings)} warnings. Every attempt is recorded for "
-        "the hiring team."
-    )
+# ── For the candidate, before the conversation ───────────────────────────────
 
 
-# ── Candidate-facing termination (section 4.1) ───────────────────────────────
-
-_TERMINATIONS: dict[str, str] = {
-    "IDENTITY_MISMATCH": (
-        "Your assessment has ended because the system could not confirm that "
-        "the same person stayed in front of the camera."
-    ),
-    "CAMERA_OBSTRUCTED": (
-        "Your assessment has ended because the camera was covered for too long."
-    ),
-    "FACE_ABSENT_EXTENDED": (
-        "Your assessment has ended because you were out of camera view for too "
-        "long."
-    ),
-    "CAMERA_PERMISSION_LOST": (
-        "Your assessment has ended because camera access was switched off."
-    ),
-    "MIC_PERMISSION_LOST": (
-        "Your assessment has ended because microphone access was switched off."
-    ),
-    "CAMERA_STREAM_FAILED": (
-        "Your assessment has ended because the camera stopped working and could "
-        "not be restarted."
-    ),
-    "INTEGRITY_CHECK_FAILED": (
-        "Your assessment has ended because monitoring stopped working and could "
-        "not be restored."
-    ),
-    "DEVICE_PAUSE_LIMIT_EXCEEDED": (
-        "Your assessment has ended because your camera or microphone stopped "
-        "again after every pause allowed had been used."
-    ),
-    "DEVICE_RECOVERY_TIMED_OUT": (
-        "Your assessment has ended because your camera or microphone was not "
-        "working again within the time allowed."
-    ),
-}
-_TERMINATION_STOPPED: dict[str, str] = {
-    catalog.RECRUITER_STOPPED: (
-        "Your assessment has ended because the hiring team decided to stop it "
-        "after the third time a rule was broken."
-    ),
-    catalog.HOLD_ENDED_AT_CLOSURE: (
-        "Your assessment has ended because the role closed before the hiring "
-        "team decided whether it continues."
-    ),
-}
-_TERMINATION_TAIL = (
-    " Your answers up to this point have been saved, and the hiring team has "
-    "been told why the assessment ended."
-)
-
-
-def termination_message(reason_code: str, *, outcome: str) -> str:
-    if outcome == OUTCOME_TERMINATED_WARNINGS:
-        if reason_code not in _TERMINATION_STOPPED:
-            raise KeyError(f"{reason_code!r} is not a stop reason")
-        return _TERMINATION_STOPPED[reason_code] + _TERMINATION_TAIL
-    if reason_code not in _TERMINATIONS:
-        raise KeyError(f"{reason_code!r} is not a termination reason")
-    return _TERMINATIONS[reason_code] + _TERMINATION_TAIL
-
-
-# ── Candidate-facing: the rules before the interview (W-106) ─────────────────
-
-
-def candidate_rules(config: ProctoringConfig) -> list[str]:
-    """The rules, read to the candidate before they start.
-
-    Composed from the SAME configuration the server enforces, so the screen
-    can never describe a rule the pipeline is not applying. Served by
-    `GET /proctoring/config`; the consent screen renders it and words nothing
-    itself. It never claims that a shortcut the operating system handles
-    (switching windows, the Windows key, Ctrl+Alt+Del) is blocked, because a
-    web page cannot block those.
-    """
-    warnings = number_word(config.max_warnings)
+def candidate_rules() -> list[str]:
+    """What the candidate is told is noted, and nothing more (owner,
+    2026-12-28). Served by `GET /proctoring/config`; the consent screen
+    renders it and words nothing itself."""
     return [
-        (
-            "Vivekium AI interviews you in text. You may type or use the "
-            "microphone: your speech is sent to Vivekium's speech recognition "
-            "providers (Sarvam AI in India, and Amazon Web Services as a "
-            "backup) to be turned into text as you speak, and Vivekium does "
-            "not store your voice. No camera is used and the session is not "
-            "recorded."
-        ),
-        (
-            "Use Chrome or Microsoft Edge on a desktop or laptop computer, and "
-            "stay in fullscreen until you finish. Other tabs or windows are "
-            "not allowed."
-        ),
-        (
-            "Copying, cutting, pasting, dragging text, right-click and the "
-            "keyboard shortcuts the page can catch are blocked."
-        ),
-        (
-            "Leaving fullscreen, switching tab or leaving the window, trying to "
-            "copy or paste, typing far faster than you did earlier, and "
-            "entering an answer very quickly after a long pause are each "
-            f"recorded for the hiring team. You are warned for the first "
-            f"{warnings}. None of them ever ends the interview."
-        ),
-        (
-            "Abuse or attempts to manipulate the AI are recorded and lower "
-            "your result."
-        ),
-        (
-            "Questions come one at a time. An answer you send is final, and "
-            "you cannot go back. One clock covers the whole interview, "
-            "measured by our server; time spent waiting for the next question "
-            "to be prepared does not count."
-        ),
+        "We note if you leave the screen, paste text, or if another voice is heard.",
+        "Please answer on one device.",
     ]
 
 
-# ── The state of the Proctoring Report in the V-HINT Analysis ───────────────────
+# ── The state of the notes in the V-HINT Analysis ────────────────────────────
 
-#: Keyed by `report.STATE_*`. A finished, complete report has no entry: the
-#: report speaks for itself. Every other state says what is true, and none says
-#: "no issues", because absence of a report is not absence of events.
+#: Keyed by `report.STATE_*`. Finished notes have no entry: they speak for
+#: themselves. Every other state says what is true, and none says "nothing
+#: happened", because absent notes are not an absence of facts.
 REPORT_STATE_MESSAGES: dict[str, str] = {
     "no_session": (
-        "No proctoring session was recorded for this assessment, so there is no "
-        "Proctoring Report. Nothing can be said either way about how it was taken."
+        "No notes were recorded for this conversation, so nothing can be said "
+        "either way about how it was taken."
     ),
     "in_progress": (
-        "The monitored session has not ended yet. The Proctoring Report is "
-        "written once it does."
+        "The conversation has not ended yet. The notes are written once it does."
     ),
-    "generating": (
-        "The Proctoring Report is being prepared and will appear here shortly."
-    ),
+    "generating": "The conversation notes are being prepared and will appear here shortly.",
     "failed": (
-        "The Proctoring Report could not be produced yet. It is retried "
-        "automatically, and nothing should be read into its absence."
+        "The conversation notes could not be produced yet. They are retried "
+        "automatically, and nothing should be read into their absence."
     ),
     "partially_unavailable": (
-        "Monitoring was incomplete for part of this assessment, so the "
-        "Proctoring Report below describes less than the whole session."
+        "Part of this conversation could not be checked, so the notes below "
+        "describe less than the whole of it."
     ),
-    "no_events": (
-        "Monitoring ran for the whole assessment and the candidate's browser "
-        "reported nothing."
-    ),
+    "no_events": "The whole conversation was checked and nothing was noted.",
 }

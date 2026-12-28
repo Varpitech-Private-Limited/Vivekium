@@ -123,6 +123,21 @@ describe("event stream framing", () => {
       type: "transcript",
       results: [{ text: "we moved the queue", partial: true }],
     });
+    // Speaker labels (show-speaker-label) say how many voices were heard.
+    const twoVoices = {
+      Transcript: {
+        Results: [
+          {
+            IsPartial: false,
+            Alternatives: [{ Transcript: "yes tell them", Items: [{ Speaker: "0" }, { Speaker: "1" }, { Speaker: "0" }] }],
+          },
+        ],
+      },
+    };
+    expect(parseServerMessage(serverEvent(twoVoices))).toEqual({
+      type: "transcript",
+      results: [{ text: "yes tell them", partial: false, speakers: ["0", "1"] }],
+    });
     expect(parseServerMessage(serverException("LimitExceededException"))).toEqual({
       type: "exception",
       code: "LimitExceededException",

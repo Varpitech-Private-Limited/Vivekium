@@ -6,7 +6,7 @@ import { getState } from "@/lib/demo-sim/store";
 import { agreeToAssessment, findCompany, findJob } from "@/lib/demo-sim/actions";
 import { setupOf } from "@/lib/demo-sim/hiring";
 import type { Application, Assessment, DemoState } from "@/lib/demo-sim/types";
-import { MAX_WARNINGS, warningsUsed, type MonitoringEvent } from "../proctoring";
+import type { MonitoringEvent } from "../proctoring";
 import { refuse, route } from "../router";
 import { sessionUser, signedIn } from "../session";
 import { change, myApplication, now } from "./candidate-common";
@@ -26,8 +26,8 @@ export interface Runtime {
   events?: MonitoringEvent[];
   /** When the page was last heard from. */
   heardAt?: string;
-  /** The last warning given. The clock waits until the candidate closes it. */
-  warning?: { at: string; open: boolean };
+  /** When the candidate last left the screen, for the merge window. */
+  awayAt?: string;
   /** The candidate's consent to download was taken back, through Vivekium support. */
   downloadWithdrawn: boolean;
 }
@@ -90,34 +90,35 @@ function invited(state: DemoState, application: Application) {
 
 // ── The one agreement (spec 3.2) ────────────────────────────────────────────
 
-/** The assessment terms in full, shown in a box the candidate scrolls to the end (owner spec section 9). */
+/** The start screen (Final Build Document section 5), word for word, as the server serves it. */
+const START_SCREEN = [
+    "Please take your time and answer with real examples: what happened, what you did, why, and the result.",
+    "Clear and complete answers usually mean fewer questions and a shorter conversation. If something is unclear, we will ask again, so that you get a fair chance to show your experience.",
+    "Please keep 90 minutes free. Many conversations can end earlier.",
+    "",
+    "Your answers will be used only for this job and only by this employer.",
+    "You may speak or type. If you speak, your voice is changed into text and then deleted automatically.",
+    "Your text answers become part of your V-HINT Analysis. They cannot be changed after you give them.",
+    "For some Join and Stay questions, the employer will see only the topic, not your exact words.",
+    "Please answer in your own words, on one device, and stay on this screen. We note if you leave the screen, paste text, or if another voice is heard.",
+];
 export const TERMS = {
-  text: "Before you begin, read these terms for the Vivekium AI interview.",
-  statements: [
-    "Vivekium AI will interview you in text. You may type or use the microphone.",
-    "Your speech is sent to Vivekium's speech recognition providers (Sarvam AI in India, and Amazon Web Services as a backup) to be turned into text as you speak. Vivekium does not store your voice. No video is taken.",
-    "We collect your answers, Join and Stay details, timings and browser activity such as leaving fullscreen, switching tabs and attempts to copy or paste.",
-    "AI analyses your answers to prepare a V-HINT Analysis used to assess and rank you for this job. It can contain errors and supports a human decision.",
-    "The hiring team for this job may view and download your report and transcript.",
-    "Abuse or attempts to manipulate the AI are recorded and lower your result.",
-    "Do not copy, paste, leave fullscreen or open other tabs.",
-    "Once given, consent cannot be withdrawn from this screen or your account. To withdraw it, contact Vivekium support at contact@vivekium.com. Withdrawal does not undo processing already done.",
-    "Data is kept and deleted as the Privacy Policy describes.",
-  ],
-  checkbox_label: "I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to the collection and AI analysis of my answers.",
-  consent_version: "2026-12-28.1",
+  text: START_SCREEN.join("\n"),
+  statements: START_SCREEN.filter(Boolean),
+  checkbox_label: "I agree, and the answers will be my own.",
+  consent_version: "2026-12-28.2",
   privacy_policy_version: "2026-12-28",
   terms_version: "2026-12-28",
 };
 
 /** An assessment begun in an earlier format starts again as an AI interview
- *  (`restart.reset_if_older`): a new consent, a fresh hour, new questions. A
+ *  (`restart.reset_if_older`): a new consent, a fresh 90 minutes, new questions. A
  *  finished one is never touched, and running this twice changes nothing. */
 export function restartIfOlder(application: Application): void {
   const runtime = readRuntime(application);
   if (application.assessment.status !== "in progress" || runtime.interview) return;
   Object.assign(application.assessment, { status: "invited", consentedAt: null, turns: [] });
-  Object.assign(runtimeOf(application), { sessionId: null, events: [], warning: undefined });
+  Object.assign(runtimeOf(application), { sessionId: null, events: [], awayAt: undefined });
 }
 
 const consentState = (application: Application) => ({ consented: Boolean(application.assessment.consentedAt), consent: TERMS });
@@ -273,38 +274,32 @@ route("GET", "/api/v2/assessments/invitations/:token", ({ params }) => {
   return out("ready", "Your assessment is ready. It is an AI interview of up to ninety minutes.", assessment);
 });
 
-// ── Proctoring: the rules and the session; what is recorded is decided in
-// candidate-interview.ts and worded in ../proctoring.ts ─────────────────────
+// ── Conversation notes: what is noted and the session; what is recorded is
+// decided in candidate-interview.ts and worded in ../proctoring.ts ──────────
 
 export const CONFIG = {
-  max_warnings: MAX_WARNINGS,
   focus_loss_ignore_under_seconds: 2,
   display_check_interval_seconds: 5,
   heartbeat_interval_seconds: 10,
-  integrity_failure_termination_seconds: 60,
   mouse_sample_hz: 10,
   max_keystroke_samples: 2000,
   event_batch_max: 50,
 };
 
-/** The rules shown before the interview (`phrasing.candidate_rules`): no camera, no recording. */
+/** What the candidate is told is noted (`phrasing.candidate_rules`). */
 export const RULES = [
-  "Vivekium AI interviews you in text. Type your answers, or use the microphone where it is offered: your speech is sent to Vivekium's speech recognition providers (Sarvam AI in India, and Amazon Web Services as a backup) and becomes text in the box as you speak, and you can correct it before you send. Vivekium does not store your voice, and no video is taken.",
-  "Stay in fullscreen and keep this window in front until you finish. Each of these counts as one attempt to break the rules: leaving fullscreen, switching tab or leaving the window, trying to copy or paste, typing far faster than you did earlier, and entering an answer very quickly after a long pause. You are warned for the first three. The interview is never stopped for them: you can always finish, and every attempt is recorded for the hiring team.",
-  "Copying, cutting, pasting, dragging text and keyboard shortcuts are blocked, and every attempt is noted in the report.",
-  "Abuse, and attempts to make the AI do anything other than interview you, are recorded and lower your result.",
-  "The interview has 25 questions for Entry Level and Junior roles and 15 for Managerial roles and above, asked one at a time. A short answer may get one follow-up question. An answer you send is final.",
-  "One clock of 90 minutes covers the whole interview, measured by our server. There is no fixed number of questions: it ends when what the job needs has been covered. The clock stops while the next question is being prepared, and it keeps running if you lose your internet connection. When the time runs out, the interview ends with the answers you have sent.",
+  "We note if you leave the screen, paste text, or if another voice is heard.",
+  "Please answer on one device.",
 ];
 
 /** The interview never pauses for a device: a lost microphone only hides the mic. */
 export const NO_PAUSE = { paused: false, message: null, grace_deadline_at: null, pauses_used: 0, max_pauses: 0 };
 export const PROCTORING = "/api/v2/proctoring";
 
-route("GET", `${PROCTORING}/config`, () => ({ config: CONFIG, max_warnings: CONFIG.max_warnings, candidate_rules: RULES }));
+route("GET", `${PROCTORING}/config`, () => ({ config: CONFIG, candidate_rules: RULES }));
 
 route("POST", `${PROCTORING}/links/:id/session`, ({ params, body }) => {
-  if ((body as { consent?: unknown } | undefined)?.consent !== true) throw refuse(422, "Agree to the monitoring rules before you start.");
+  if ((body as { consent?: unknown } | undefined)?.consent !== true) throw refuse(422, "Agree to what is noted before you start.");
   return change((draft) => {
     const application = myApplication(draft, params.id);
     ready(draft, application);
@@ -316,8 +311,6 @@ route("POST", `${PROCTORING}/links/:id/session`, ({ params, body }) => {
       session_id: runtime.sessionId,
       conversation_id: conversationId(application.id),
       status: "active",
-      warnings_used: warningsUsed(runtime.events),
-      max_warnings: CONFIG.max_warnings,
       consented_at: application.assessment.consentedAt ?? now(),
       config: CONFIG,
       pause: NO_PAUSE,

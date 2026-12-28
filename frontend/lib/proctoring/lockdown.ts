@@ -22,13 +22,12 @@
  * AltGr (which a browser reports as Ctrl+Alt) types characters on many
  * keyboards. A page cannot see Alt+Tab, the Windows key or Ctrl+Alt+Del, and
  * nothing on screen says it can. A refused shortcut without a name of its own
- * is reported through `onShortcutBlocked` at most once per
- * `shortcutReportMs`, carrying how many were refused in that window, so a
- * held key is one event and not a flood. No key name leaves this module.
+ * is refused and not noted (owner, 2026-12-28: only the listed facts are
+ * noted). No key name leaves this module.
  *
  * Every refused action is reported through `onBlocked` with a short label.
- * The server records it as `BLOCKED_ACTION_ATTEMPTED`, Path C, so the report
- * can say attempts occurred without ever saying what was attempted to be
+ * The server records it as `BLOCKED_ACTION_ATTEMPTED`, and the notes count
+ * the paste attempts, without ever saying what was attempted to be
  * copied: no clipboard content, no key sequence, no text ever reaches this
  * callback.
  *
@@ -70,11 +69,6 @@ export interface LockdownHandle {
 
 export interface LockdownOptions {
   onBlocked: (action: BlockedAction, via?: BlockedVia) => void;
-  /** A shortcut was refused; `repeats` is how many since the last report. */
-  onShortcutBlocked?: (repeats: number) => void;
-  /** The least time between two shortcut reports. */
-  shortcutReportMs?: number;
-  now?: () => number;
   document?: Document;
   window?: Window;
 }
@@ -134,18 +128,6 @@ export function installLockdown(options: LockdownOptions): LockdownHandle {
   const doc = options.document ?? document;
   const win = options.window ?? window;
   const report = options.onBlocked;
-  const now = options.now ?? Date.now;
-  const reportEveryMs = options.shortcutReportMs ?? 5000;
-  let lastShortcutReport = -Infinity;
-  let unreported = 0;
-  const shortcutRefused = () => {
-    unreported += 1;
-    const at = now();
-    if (at - lastShortcutReport < reportEveryMs) return;
-    lastShortcutReport = at;
-    options.onShortcutBlocked?.(unreported);
-    unreported = 0;
-  };
 
   const cancel = (action: BlockedAction) => (event: Event) => {
     event.preventDefault();
@@ -175,7 +157,6 @@ export function installLockdown(options: LockdownOptions): LockdownHandle {
     if (!isRefusedShortcut(event)) return;
     event.preventDefault();
     event.stopPropagation();
-    shortcutRefused();
   };
   const onBeforeUnload = (event: BeforeUnloadEvent) => {
     // The browser shows its own leave-page prompt. If the candidate goes

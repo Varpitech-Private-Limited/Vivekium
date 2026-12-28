@@ -81,7 +81,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [HIRING_WORKFLOW.md](spec/HIRING_WORKFLOW.md) | The candidate and client journeys and the eight gates |
 | [JOB_SETUP_FLOW.md](spec/JOB_SETUP_FLOW.md) | JD, Skills, Save Skills, the Final Job Posting, publish, the freeze; section 7 is the decided approval flow |
 | [ASSESSMENT_FLOW.md](spec/ASSESSMENT_FLOW.md) | Invitation to V-HINT Analysis: the AI interview, its questions, turns, clock, voice, consent, grading, restart and the API |
-| [PROCTORING.md](spec/PROCTORING.md) | Mandatory monitoring, browser only, no camera: principles, paths, conduct events, the report, stored recordings |
+| [PROCTORING.md](spec/PROCTORING.md) | Conversation notes: facts only, never a warning, an ending or a grade; browser only, no camera; stored recordings |
 | [RETRIEVAL.md](spec/RETRIEVAL.md) | Candidate Retrieval (Yukti) and Evidence RAG: ownership and boundaries |
 | [CANDIDATE_COMMUNICATIONS.md](spec/CANDIDATE_COMMUNICATIONS.md) | Candidate identity, the idle rule, the application form, messages, the one email writer |
 | [CANDIDATE_DASHBOARD_SPECIFICATION.md](spec/CANDIDATE_DASHBOARD_SPECIFICATION.md) | The candidate list surface (owner-filed, rank 4) |

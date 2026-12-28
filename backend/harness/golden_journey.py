@@ -250,8 +250,8 @@ PROCTORING_SESSION = {
     },
 }
 
-#: One attempt: the candidate tried to paste once. It takes a warning and must
-#: reach the report, in words.
+#: One paste attempt. It is a note, never a warning, and must reach the
+#: Conversation notes, in words.
 PROCTORING_EVENT = "BLOCKED_ACTION_ATTEMPTED"
 
 #: A ceiling on turns, never the loop condition: the SERVER's status ends the
@@ -710,14 +710,6 @@ def drive(
         },
     )
     _expect("proctoring_event", status, body, 200)
-    # The paste is an attempt (P-33): its warning holds the clock until the
-    # candidate acknowledges it, as the browser does.
-    status, body = client.call(
-        "proctoring_warning_ack",
-        "POST",
-        f"{V2}/proctoring/sessions/{state.proctoring_session}/warnings/ack",
-    )
-    _expect("proctoring_warning_ack", status, body, 200)
 
     _interview(client, state, opened, finish=expire is None)
     gate("answered", state)

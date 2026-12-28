@@ -378,6 +378,13 @@ class Settings(BaseSettings):
     #: `/api/health` (its readiness and release check) answers 404 there, so
     #: the function that holds no database grant serves no route needing one.
     voice_relay_only: bool = False
+    #: The owner confirms, once the vendor accounts are set, that each speech
+    #: service keeps no voice: Sarvam's account opt-out from data use and
+    #: retention, and the AWS Organizations AI services opt-out policy for
+    #: Transcribe. Neither has a per-request option. Each deletion record
+    #: states these as they stand (`voice_audio.provider_retention`).
+    sarvam_data_opt_out_confirmed: bool = False
+    aws_ai_opt_out_confirmed: bool = False
 
     @property
     def sarvam_enabled(self) -> bool:
@@ -577,53 +584,35 @@ class Settings(BaseSettings):
     # candidate who declines the consent screen does not take the assessment.
     # RE-AFFIRMED by the owner on 2026-09-22 ("Proctoring remains mandatory"),
     # which is also the refusal of the pending request for a per-job on/off
-    # toggle. Do not add `proctoring_enabled`. The one feature flag below
-    # governs the AI-text detector only, because that signal is documented as
-    # unreliable and ships disabled.
+    # toggle. Do not add `proctoring_enabled`.
     #
     # No session is recorded since W-106 (camera and recording removed);
-    # recordings stored before it are played back from `video_recordings`.
-    # No module in the proctoring pipeline carries a literal.
-    proctoring_max_warnings: int = 3
-    # Browser lockdown and focus (section 4.2).
+    # recordings stored before it are not played back and the media purge
+    # deletes them (owner, 2026-12-28).
+    # Conversation notes (owner, 2026-12-28): facts only, never a warning,
+    # never the end of a conversation, never a grade. No module in the
+    # pipeline carries a literal.
+    # Leaving the screen for less than this is not noted.
     proctoring_focus_loss_ignore_under_seconds: float = 2.0
     proctoring_display_check_interval_seconds: int = 60
-    # A session that ended without a Proctoring Report for this long is shown
-    # as "report could not be produced yet" and is re-dispatched by the hourly
-    # reconciler.
+    # A session that ended without its notes for this long is shown as "could
+    # not be produced yet" and is re-dispatched by the hourly reconciler.
     proctoring_report_overdue_minutes: int = 30
-    # Anti-tamper (section 9).
+    # The browser's heartbeat; a gap longer than GAP is stated in the notes,
+    # and two pages heartbeating within it is a second device.
     proctoring_heartbeat_interval_seconds: int = 10
     proctoring_heartbeat_gap_seconds: int = 30
-    proctoring_integrity_failure_termination_seconds: int = 60
-    # Behavioural capture (section 4.5). Thresholds compare the candidate
-    # against THEIR OWN baseline from their first answers, never a population.
-    proctoring_baseline_answers: int = 2
-    proctoring_fast_entry_multiplier: float = 3.5
-    proctoring_fast_entry_sustained_seconds: int = 10
-    # Nobody types this fast for a whole burst window: 25 keys a second is 300
-    # words a minute, twice a very fast typist.
-    proctoring_fast_entry_max_keys_per_second: int = 25
-    # P-33 (2026-11-30). One act counts once: an attempt-worthy event within
-    # this many seconds of the attempt just counted is the same act (switching
-    # tab also leaves full screen). "Answering in a very short time after a
-    # long gap": no keystroke for at least GAP seconds, then at least MIN_CHARS
-    # typed within MAX_SECONDS. Reasoned starting points, to be tuned on
-    # consented samples; settings so they move without a code change.
+    # One act counts once: leaving the screen again within this many seconds
+    # is the same act (switching tab also leaves full screen).
     proctoring_attempt_merge_seconds: int = 5
+    # "A whole answer appearing at once": no keystroke for at least GAP
+    # seconds, then at least MIN_CHARS typed within MAX_SECONDS; or an answer
+    # longer than MIN_LENGTH whose typed keys cover less than THRESHOLD of it.
     proctoring_quick_answer_gap_seconds: int = 90
     proctoring_quick_answer_min_chars: int = 100
     proctoring_quick_answer_max_seconds: int = 20
-    proctoring_uniform_span_chars: int = 200
-    proctoring_uniform_max_corrections: int = 5
-    proctoring_uniform_max_pause_seconds: float = 1.0
     proctoring_low_ratio_min_length: int = 150
     proctoring_low_ratio_threshold: float = 0.85
-    #: Below this share of the added characters the keystrokes were not recorded
-    #: (a reloaded page, a phone keyboard), which is stated and is no finding.
-    proctoring_keys_recorded_share: float = 0.5
-    proctoring_pause_gap_seconds: float = 2.0
-    proctoring_burst_window_seconds: int = 5
     proctoring_mouse_sample_hz: int = 10
     proctoring_max_keystroke_samples: int = 20_000
     proctoring_event_batch_max: int = 200
@@ -695,11 +684,6 @@ class Settings(BaseSettings):
     #: candidate may ask again. A run that runs out keeps what it wrote.
     assessment_paper_deadline_seconds: float = 480.0
 
-    #: The longest a blocking proctoring warning can stop the candidate's
-    #: clock for. The pause opens when the warning is issued and closes on the
-    #: candidate's acknowledgement, or here, whichever is first
-    #: (`services/assessment_conversation/pauses`).
-    assessment_warning_pause_max_seconds: int = 30
     #: The fewest words an AI evaluation's reasoning may carry. A bare verdict
     #: with a sentence attached is not a reasoning a recruiter can act on.
     assessment_evaluation_min_reasoning_words: int = 40
@@ -752,10 +736,20 @@ class Settings(BaseSettings):
     #
     # ONE 90 minute server clock per interview (`assessment_conversation.clock`),
     # plus any extra time the employer allowed, stopped only by pause rows the
-    # server wrote. No clock per question.
+    # server wrote. Each answer also has its own window (`answer_window`).
     #: How late an answer may arrive and still be the candidate's own. Covers
     #: the request in flight at the moment the countdown reaches zero.
     assessment_submit_grace_seconds: int = 5
+    #: Seconds to think, to speak and to type for one answer, by kind of
+    #: question (Final Build Document section 5, "Speak or type"). The
+    #: question opens on Ready; the server keeps these windows
+    #: (`assessment_conversation.answer_window`). JSON in the environment.
+    interview_turn_seconds: dict[str, dict[str, int]] = {
+        "past_experience": {"think": 30, "speak": 120, "type": 180},
+        "work_situation": {"think": 60, "speak": 180, "type": 270},
+        "business": {"think": 90, "speak": 240, "type": 360},
+        "follow_up": {"think": 15, "speak": 90, "type": 135},
+    }
     #: The longest the clock waits on the next question being written. The
     #: `generation` pause is capped here; past it the interview ends as
     #: generation failed, with no charge.
@@ -797,41 +791,33 @@ class Settings(BaseSettings):
     # wording is CONFIGURABLE, never hardcoded in a handler (spec 3.2), and the
     # versions below are stamped onto every consent row so a dispute is
     # settled by which wording was accepted, with no em dash.
-    assessment_consent_version: str = "2026-12-28.1"
+    assessment_consent_version: str = "2026-12-28.2"
     assessment_privacy_policy_version: str = "2026-12-28"
     assessment_terms_version: str = "2026-12-28"
-    #: The full assessment terms of the AI interview (W-106), one statement on
-    #: each line, shown in the scrolling box above the one tick
-    #: (`assessment_consent.CHECKBOX_LABEL`). The Terms and the Privacy Policy
-    #: it names are `frontend/lib/legal/documents.ts`; a change to that text
-    #: moves the versions above, and a change here moves
-    #: `assessment_consent_version`. Draft terms, flagged for legal review.
+    #: The start screen (Final Build Document section 5, "Start screen"), word
+    #: for word: paragraphs split by a blank line, shown above the one tick
+    #: (`assessment_consent.CHECKBOX_LABEL`). Its second paragraph carries the
+    #: audio consent the Terms (section 6) describe. A change here moves
+    #: `assessment_consent_version`. A lawyer approves it before real
+    #: candidates use it (section 14).
     assessment_consent_text: str = (
-        "Vivekium AI will interview you in text. You may type or use the microphone.\n"
-        "Your speech is sent to Vivekium's speech recognition providers (Sarvam AI in India, and "
-        "Amazon Web Services as a backup) to be turned into text as you speak. Vivekium does not "
-        "store your voice. No video is taken.\n"
-        "We collect your answers, Join and Stay details, timings and browser activity such as "
-        "leaving fullscreen, switching tabs and attempts to copy or paste.\n"
-        "AI analyses your answers to prepare a V-HINT Analysis used to assess and rank you for "
-        "this job. It can contain errors and supports a human decision.\n"
-        "The hiring team for this job may view and download your report and transcript.\n"
-        "Abuse or attempts to manipulate the AI are recorded and lower your result.\n"
-        "Do not copy, paste, leave fullscreen or open other tabs.\n"
-        "Once given, consent cannot be withdrawn from this screen or your account. To withdraw "
-        "it, contact Vivekium support at contact@vivekium.com, the address in the Privacy "
-        "Policy. Withdrawal does not undo processing already done.\n"
-        "Data is kept and deleted as the Privacy Policy describes."
+        "Please take your time and answer with real examples: what happened, what you did, why, "
+        "and the result.\n"
+        "Clear and complete answers usually mean fewer questions and a shorter conversation. If "
+        "something is unclear, we will ask again, so that you get a fair chance to show your "
+        "experience.\n"
+        "Please keep 90 minutes free. Many conversations can end earlier.\n"
+        "\n"
+        "Your answers will be used only for this job and only by this employer.\n"
+        "You may speak or type. If you speak, your voice is changed into text and then deleted "
+        "automatically.\n"
+        "Your text answers become part of your V-HINT Analysis. They cannot be changed after you "
+        "give them.\n"
+        "For some Join and Stay questions, the employer will see only the topic, not your exact "
+        "words.\n"
+        "Please answer in your own words, on one device, and stay on this screen. We note if you "
+        "leave the screen, paste text, or if another voice is heard."
     )
-
-    # ── Stored session recordings: playback and download only ──────────────
-    #: Presigned delivery-URL lifetimes for the Company Workspace (video spec
-    #: sections 16 and 18). A presigned URL is a bearer token once it leaves
-    #: the page, so both live minutes: a withdrawn consent must take effect
-    #: (W-96). Each covers the click and a slow connection's head start; a
-    #: transfer already running is not cut off.
-    video_preview_url_ttl_seconds: int = 300
-    video_download_url_ttl_seconds: int = 300
 
     # ── Project Evidence Intelligence limits ────────────────────────────────
     #
@@ -1195,13 +1181,6 @@ class Settings(BaseSettings):
             raise ValueError("SECURITY_CODE_MAX_ATTEMPTS must be at least 1")
         if self.security_code_resend_seconds < 1:
             raise ValueError("SECURITY_CODE_RESEND_SECONDS must be at least 1")
-        return self
-
-    @model_validator(mode="after")
-    def validate_proctoring_pause_rules(self) -> "Settings":
-        """A warning pause that cannot end is refused at boot."""
-        if self.assessment_warning_pause_max_seconds <= 0:
-            raise ValueError("ASSESSMENT_WARNING_PAUSE_MAX_SECONDS must be positive")
         return self
 
     @model_validator(mode="after")

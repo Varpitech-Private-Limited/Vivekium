@@ -66,10 +66,14 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 STAGE_REGISTRATION = "A"
+#: Asked on the assessment's start screen, once per assessment (Final Build
+#: Document section 5). Not a registration item: the profile gate never asks it.
+STAGE_ASSESSMENT = "B"
 
 #: How a consent arrived, recorded so a dispute can say which screen asked.
 SOURCE_REGISTRATION = "registration"
 SOURCE_PORTAL = "portal"
+SOURCE_ASSESSMENT = "assessment"
 
 #: What an act decided (migration 0155). Every act before it was an acceptance.
 DECISION_ACCEPTED = "accepted"
@@ -125,11 +129,12 @@ CONSENT_ITEMS: tuple[ConsentItem, ...] = (
         key="media_and_records_access",
         stage=STAGE_REGISTRATION,
         text=(
-            "My photos, assessment videos and background verification records "
-            "will be stored and may be accessed by employer clients "
-            "registered on the platform for current and future hiring "
-            "decisions."
+            "My photos and background verification records will be stored "
+            "and may be accessed by employer clients registered on the "
+            "platform for current and future hiring decisions."
         ),
+        # 2: "assessment videos" removed, no video is recorded (owner, 2026-12-28).
+        version=2,
     ),
     # Optional, so it never holds a profile hostage; required by the BGV
     # routes, which answer 409 until it stands (owner, 2026-12-21).
@@ -142,6 +147,16 @@ CONSENT_ITEMS: tuple[ConsentItem, ...] = (
             "teams for employment verification."
         ),
         version=2,
+    ),
+    # The audio consent of the start screen (owner, 2026-12-28): recorded by
+    # `assessment_consent.record_consent` each time a candidate ticks it.
+    ConsentItem(
+        key="assessment_audio",
+        stage=STAGE_ASSESSMENT,
+        text=(
+            "If I speak my answers, my voice is changed into text and then "
+            "deleted automatically. No video is recorded."
+        ),
     ),
 )
 
@@ -425,6 +440,7 @@ async def stands(
 MEDIA_AND_RECORDS_KEY = "media_and_records_access"
 HR_CONTACT_KEY = "hr_contact_dpdp"
 PROFILE_RETENTION_KEY = "profile_retention"
+ASSESSMENT_AUDIO_KEY = "assessment_audio"
 
 
 async def stage_a_missing(

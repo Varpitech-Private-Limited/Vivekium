@@ -1,182 +1,115 @@
-// The demo's monitoring says what the product says: every sentence here is
-// looked up in the Python file that writes the product's.
+// The demo's Conversation notes say what the product says: every sentence here
+// is looked up in the Python file that writes the product's. Rewritten on
+// 2026-12-28 with the change it pins: no warning, no ending, no fast-typing
+// note and no camera.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CLIENT_EVENTS } from "@/lib/proctoring/catalog";
-import { BLOCKED, CLOSING, ENDINGS, EVENTS, MAX_WARNINGS, SAME_ACT_MS, WARNINGS, WARNING_HOLD_MS, durationPhrase, isAttempt, SILENCE_MS, countNewText, fastAnswer, judgeTyping, newCharacters, proctoringSection, quickAnswer, uniformAnswer, warningFor, type MonitoringEvent } from "./proctoring";
+import { CLOSING, EVENTS, SAME_ACT_MS, SILENCE_MS, isShown, numberWord, proctoringSection, secondsPhrase, wholeAnswerAtOnce, type MonitoringEvent } from "./proctoring";
+import { RULES } from "./handlers/candidate-assessment";
 
 const source = (file: string) => readFileSync(resolve(process.cwd(), "../backend/app", file), "utf-8").replace(/\r\n/g, "\n");
 /** The file with its adjacent string literals joined, as Python reads them. */
 const phrasing = source("services/proctoring/phrasing.py").replace(/"\s*\n\s*f?"/g, "");
-const at = (second: number) => new Date(Date.UTC(2026, 11, 22, 5, 2, second)).toISOString();
+const at = (second: number) => new Date(Date.UTC(2026, 11, 28, 5, 2, second)).toISOString();
+const behaviour = (keys: number[]) => ({
+  keydown_offsets_ms: keys, backspace_offsets_ms: [], blocked_action_count: 0, focus_ms: 0, mouse_samples: 0,
+  mouse_path_px: 0, mouse_idle_ms: 0, mouse_clicks: 0, option_click_offsets_ms: [], scroll_events: 0,
+});
 
 describe("the product's words", () => {
-  it("are used for every event, warning, blocked action and ending", () => {
+  it("are used for every fact, the closing line and what the candidate is told", () => {
     const said = [
-      ...Object.values(EVENTS).flatMap(({ finding, activity }) => [finding, activity]),
-      ...Object.values(WARNINGS).flat(),
-      ...BLOCKED.flatMap(([, sentence, activity]) => [sentence, activity]),
-      ...Object.values(ENDINGS).map((message) => message.split(". ")[0]),
+      ...Object.values(EVENTS).flatMap(({ finding, activity }) => [finding, activity].filter((text): text is string => Boolean(text))),
       CLOSING,
+      ...RULES,
     ];
+    expect(said.length).toBeGreaterThan(15);
     for (const sentence of said) expect(phrasing, sentence).toContain(sentence);
-    expect(Object.keys(EVENTS)).toEqual(expect.arrayContaining(Object.keys(CLIENT_EVENTS)));
+    expect(Object.keys(EVENTS)).toEqual(expect.arrayContaining([...CLIENT_EVENTS]));
   });
 
   it("and its limits", () => {
     const settings = source("core/config.py");
-    expect(settings).toContain(`proctoring_max_warnings: int = ${MAX_WARNINGS}\n`);
     expect(settings).toContain(`proctoring_attempt_merge_seconds: int = ${SAME_ACT_MS / 1000}\n`);
     expect(settings).toContain(`proctoring_heartbeat_gap_seconds: int = ${SILENCE_MS / 1000}\n`);
-    for (const limit of ["uniform_span_chars: int = 200", "uniform_max_corrections: int = 5", "uniform_max_pause_seconds: float = 1.0", "low_ratio_min_length: int = 150", "low_ratio_threshold: float = 0.85"]) {
+    for (const limit of ["low_ratio_min_length: int = 150", "low_ratio_threshold: float = 0.85", "quick_answer_gap_seconds: int = 90", "quick_answer_min_chars: int = 100", "quick_answer_max_seconds: int = 20"]) {
       expect(settings).toContain(`proctoring_${limit}\n`);
     }
-    expect(settings).toContain(`assessment_warning_pause_max_seconds: int = ${WARNING_HOLD_MS / 1000}\n`);
+    expect(settings).not.toContain("proctoring_max_warnings");
   });
 
-  it("number the first two warnings and say the third is the last", () => {
-    expect(warningFor("WINDOW_FOCUS_LOST", 1)).toMatchObject({ final: false, message: "Other tabs or windows are not allowed. Please return to this window and to fullscreen to continue. This is your first of three warnings. Every attempt is recorded for the hiring team." });
-    expect(warningFor("BLOCKED_ACTION_ATTEMPTED", 3)).toMatchObject({ final: true, message: "Copying and pasting are blocked in this assessment. Please type your answers yourself. This is your last warning. You can finish the assessment, and every further attempt is recorded for the hiring team." });
+  it("spell numbers and seconds as the product does", () => {
+    expect([0, 7, 47, 105, 2003].map(numberWord)).toEqual(["zero", "seven", "forty-seven", "one hundred and five", "two thousand and three"]);
+    expect([0, 1_000, 47_000, 60_000, 125_000].map(secondsPhrase)).toEqual(["less than a second", "one second", "forty-seven seconds", "one minute", "two minutes and five seconds"]);
   });
 });
 
-describe("what counts as an attempt", () => {
+describe("what is noted", () => {
   it.each([
     [{ type: "FULLSCREEN_EXITED" }, true],
     [{ type: "WINDOW_FOCUS_LOST", durationMs: 1_500 }, false],
     [{ type: "WINDOW_FOCUS_LOST", durationMs: 2_000 }, true],
     [{ type: "BLOCKED_ACTION_ATTEMPTED", action: "paste" }, true],
-    [{ type: "BLOCKED_ACTION_ATTEMPTED", action: "context_menu" }, false],
+    [{ type: "BLOCKED_ACTION_ATTEMPTED", action: "copy" }, false],
+    [{ type: "SECOND_VOICE_HEARD" }, true],
+    [{ type: "ABUSIVE_INPUT" }, false],
+    [{ type: "FAST_TEXT_ENTRY" }, false],
     [{ type: "CAMERA_PERMISSION_LOST" }, false],
-  ])("%o: %s", (event, counts) => expect(isAttempt({ ...event, at: at(0) })).toBe(counts));
+  ])("%o: %s", (event, shown) => expect(isShown({ ...event, at: at(0) })).toBe(shown));
 
-  it("a hundred characters within twenty seconds, after ninety without a key", () => {
-    const typed = (wait: number, count: number, every: number) => ({
-      keydown_offsets_ms: [1_000, ...Array.from({ length: count }, (_, index) => 1_000 + wait + index * every)],
-      backspace_offsets_ms: [], blocked_action_count: 0, focus_ms: 0, mouse_samples: 0, mouse_path_px: 0, mouse_idle_ms: 0, mouse_clicks: 0, option_click_offsets_ms: [], scroll_events: 0,
-    });
-    expect(quickAnswer(typed(95_000, 120, 100))).toBeGreaterThan(95_000);
-    expect(quickAnswer(typed(80_000, 120, 100))).toBeNull();
-    expect(quickAnswer(typed(95_000, 90, 100))).toBeNull();
-    expect(quickAnswer(typed(95_000, 120, 400))).toBeNull();
-    expect(quickAnswer(typed(0, 0, 0))).toBeNull();
+  it("a whole answer appearing at once, and never fast typing", () => {
+    const steady = Array.from({ length: 400 }, (_, index) => index * 15);
+    expect(wholeAnswerAtOnce(behaviour(steady), 400)).toBe(false);
+    expect(wholeAnswerAtOnce(behaviour(steady.slice(0, 20)), 600)).toBe(true);
+    const afterWait = [1_000, ...Array.from({ length: 120 }, (_, index) => 96_000 + index * 100)];
+    expect(wholeAnswerAtOnce(behaviour(afterWait), 121)).toBe(true);
+    const thought = [1_000, ...Array.from({ length: 120 }, (_, index) => 96_000 + index * 400)];
+    expect(wholeAnswerAtOnce(behaviour(thought), 121)).toBe(false);
   });
 });
 
-describe("how code was typed", () => {
-  const keys = (count: number, every = 100, backspaces: number[] = []) => ({
-    keydown_offsets_ms: Array.from({ length: count }, (_, index) => index * every),
-    backspace_offsets_ms: backspaces, blocked_action_count: 0, focus_ms: 0, mouse_samples: 0, mouse_path_px: 0, mouse_idle_ms: 0, mouse_clicks: 0, option_click_offsets_ms: [], scroll_events: 0,
-  });
-  const code = "const total = rows.reduce((sum, row) => sum + row.value, start); ".repeat(5);
-
-  it("counts what is new and not what was moved, spaced or closed", () => {
-    expect(newCharacters("a one b", "a one two b")).toBe(3);
-    expect(newCharacters("first(); second();", "second(); first();")).toBe(0);
-    expect(newCharacters("if (x) {", "if (x) {\n  \n}")).toBe(0);
-  });
-
-  it("two hundred keys without a wait or five corrections are one stretch", () => {
-    expect(uniformAnswer(keys(200))).toBe(19_900);
-    expect(uniformAnswer(keys(199))).toBeNull();
-    expect(uniformAnswer(keys(200, 1_100))).toBeNull();
-    expect(uniformAnswer(keys(200, 100, [100, 200, 300, 400, 500]))).toBeNull();
-    expect(uniformAnswer(keys(0))).toBeNull();
-  });
-
-  it("more than twenty-five keys a second for five seconds is no hand", () => {
-    expect(fastAnswer(keys(127, 39))).toBe(4_914);
-    expect(fastAnswer(keys(126, 39))).toBeNull();
-    expect(fastAnswer(keys(400, 40))).toBeNull();
-    expect(fastAnswer(keys(400, 30))).toBe(11_970);
-  });
-
-  it("text without its keys is found, also when it comes in pieces", () => {
-    const pasted = countNewText(undefined, "", code);
-    expect(judgeTyping(pasted, null, true).found).toBe("TYPING_TIMINGS_MISSING");
-    expect(judgeTyping(pasted, keys(Math.ceil(pasted.added * 0.7)), true).found).toBe("LOW_TYPED_RATIO");
-    expect(judgeTyping(pasted, keys(pasted.added), true).found).toBeNull();
-    let held = undefined as ReturnType<typeof countNewText> | undefined;
-    for (let end = 40; end <= code.length; end += 40) held = countNewText(held, code.slice(0, end - 40), code.slice(0, end));
-    expect(judgeTyping(held!, null, false).found).toBe("TYPING_TIMINGS_MISSING");
-  });
-
-  it("a few words are not worth a sentence", () => {
-    expect(judgeTyping(countNewText(undefined, "", "return x"), null, true).found).toBeNull();
-  });
-});
-
-describe("the report section", () => {
-  it("states a lost connection and typing nobody saw, and flags neither", () => {
-    const section = proctoringSection([
-      { type: "MONITORING_INTERRUPTED", at: at(1), durationMs: 60_000 },
-      { type: "TYPING_TIMINGS_MISSING", at: at(90) },
-    ]);
-    expect(section.status).toBe("No flags observed");
-    expect(section.summary).toMatch(/^Assessment completed\. No concern was found\. Two notes were recorded\. /);
-    expect(section.summary).toContain("Monitoring was interrupted for about a minute during the assessment. For at least one coding answer,");
-    expect(section.checks.at(-1)).toEqual({ label: "Monitoring", status: "Incomplete for part of the session." });
-    expect(section.events.map(({ label }) => label)).toEqual(["Monitoring was interrupted", "A coding answer arrived without a record of its typing"]);
-  });
-
-  it("flags an answer that holds more than was typed", () => {
-    const section = proctoringSection([{ type: "LOW_TYPED_RATIO", at: at(1) }, { type: "UNIFORM_TEXT_ENTRY", at: at(2), durationMs: 20_000 }]);
-    expect(section.status).toBe("Flagged for review");
-    expect(section.checks[2].status).toMatch(/^One answer contained more text than the recorded keystrokes.*One answer was entered in a single uninterrupted stretch/);
-  });
-
-  it("never sums up a blocked attempt as no issues", () => {
-    const section = proctoringSection([{ type: "BLOCKED_ACTION_ATTEMPTED", at: at(1), action: "paste" }]);
-    expect(section.status).toBe("Flagged for review");
-    expect(section.summary).toMatch(/^Assessment completed\. The most notable thing detected: /);
-  });
-
-  it("says nothing was found when nothing was", () => {
-    expect(proctoringSection([])).toMatchObject({
-      status: "No flags observed",
-      summary: "Assessment completed. The candidate's browser reported no issues. No concern was recorded during this assessment. The candidate was not warned at any point.",
-      events: [], review_note: null,
-    });
-  });
-
-  it("tells each act, its length and what was done, in the order it happened", () => {
+describe("the notes section", () => {
+  it("states each fact in words, the time away in seconds", () => {
     const events: MonitoringEvent[] = [
-      { type: "FULLSCREEN_EXITED", at: at(1), warning: 1 },
-      { type: "WINDOW_FOCUS_LOST", at: at(4), durationMs: 12_000, note: "repeat" },
-      { type: "BLOCKED_ACTION_ATTEMPTED", at: at(20), action: "paste", warning: 2 },
+      { type: "FULLSCREEN_EXITED", at: at(1), durationMs: 8_000 },
+      { type: "WINDOW_FOCUS_LOST", at: at(4), durationMs: 8_000, note: "repeat" },
+      { type: "WINDOW_FOCUS_LOST", at: at(9), durationMs: 31_000 },
+      { type: "BLOCKED_ACTION_ATTEMPTED", at: at(20), action: "paste" },
+      { type: "SECOND_VOICE_HEARD", at: at(25) },
+      { type: "WHOLE_ANSWER_AT_ONCE", at: at(28) },
       { type: "ABUSIVE_INPUT", at: at(30) },
-      { type: "PROMPT_INJECTION_ATTEMPT", at: at(50) },
     ];
     const section = proctoringSection(events);
-    expect(section.status).toBe("Flagged for review");
-    expect(section.summary).toBe(
-      "Assessment completed. The candidate was warned twice during the session. The most notable thing detected: left the assessment screen once, for about ten seconds. The candidate was warned twice and continued to the end of the assessment."
-    );
-    expect(section.checks.map((check) => check.label)).toEqual(["Screen and browser", "Conduct", "Answer patterns", "Monitoring"]);
-    expect(section.checks.map((check) => check.status)).toEqual([
-      "Left the assessment screen once, for about ten seconds. Copy-paste, right-click, and developer tools are blocked during the assessment. The candidate attempted these once. Tried to paste into an answer once.",
-      "One answer was abusive. The interviewer warned the candidate and moved to the next question. One answer was an attempt to change the interviewer's instructions or to get the scoring guide. The interviewer warned the candidate and moved to the next question.",
-      "Nothing was recorded.",
-      "Complete for the whole session.",
+    expect(section.checks.map((check) => [check.label, check.status])).toEqual([
+      ["Screen and browser", "Left the conversation screen twice, for forty-seven seconds in total. Tried to paste text into an answer once."],
+      ["Sound", "Another voice was heard once."],
+      ["Answer patterns", "A whole answer appeared at once."],
+      ["Monitoring", "Complete for the whole session."],
     ]);
-    expect(section.events.map(({ at: time, label, detail }) => `${time} ${label}. ${detail}`)).toEqual([
-      "10:32 Left fullscreen. Momentary. Issued the first warning",
-      "10:32 Left the assessment window. about ten seconds. Noted it, no further warning",
-      "10:32 Tried to paste into an answer. Momentary. Issued the second warning",
-      "10:32 An answer was abusive. Momentary. Noted it",
-      "10:32 An answer tried to change the interviewer's instructions. Momentary. Noted it",
+    expect(section.events.map(({ label, detail }) => `${label}. ${detail}`)).toEqual([
+      "Left full screen. eight seconds. Noted",
+      "Left the conversation window. eight seconds. Noted",
+      "Left the conversation window. thirty-one seconds. Noted",
+      "Tried to paste text. Momentary. Noted",
+      "Another voice was heard. Momentary. Noted",
+      "A whole answer appeared at once. Momentary. Noted",
     ]);
     expect(section.review_note).toBe(CLOSING);
-    // No camera and no sound row for an interview.
-    expect(JSON.stringify(section)).not.toMatch(/camera|microphone/i);
+    expect(JSON.stringify(section)).not.toMatch(/camera|warn|suspicious|cheat|fail|\u2014/i);
   });
 
-  it("says why a session ended, and prints no count or timing as a figure", () => {
-    const section = proctoringSection([{ type: "FULLSCREEN_EXITED", at: at(1), warning: 1 }, { type: "INTEGRITY_CHECK_FAILED", at: at(59) }]);
-    expect(section.summary).toContain("Assessment ended early. Monitoring could not continue");
-    expect(section.events.at(-1)!.detail).toBe("Momentary. Ended the assessment");
-    expect(JSON.stringify([section.summary, section.checks, section.events.map((event) => event.detail)])).not.toMatch(/\d|\u2014/);
-    expect([0, 3, 12, 20, 40, 60, 125, 1500, 3600].map((seconds) => durationPhrase(seconds * 1000))).toEqual(["a moment", "a few seconds", "about ten seconds", "about twenty seconds", "about half a minute", "about a minute", "about two minutes", "about half an hour", "about an hour"]);
+  it("states a lost connection as a gap", () => {
+    const section = proctoringSection([{ type: "MONITORING_INTERRUPTED", at: at(1), durationMs: 60_000 }]);
+    expect(section.summary).toBe("Conversation completed. The page stopped reporting for one minute, so that stretch was not checked.");
+    expect(section.checks.at(-1)).toEqual({ label: "Monitoring", status: "Incomplete for part of the session." });
+  });
+
+  it("says nothing was noted when nothing was", () => {
+    expect(proctoringSection([])).toMatchObject({
+      summary: "Conversation completed. Nothing was noted during this conversation.",
+      events: [], review_note: null,
+    });
   });
 });

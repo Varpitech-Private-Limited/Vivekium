@@ -1,19 +1,14 @@
-"""Every sentence a recruiter or a candidate can read (spec 7.1, 7.3, 7.4, 8.3).
+"""Every sentence of the Conversation notes (owner, 2026-12-28).
 
-    "Never appears in recruiter-facing output: strike, tier, violation, flag,
-     anomaly, signal, confidence, threshold, severity, event type codes, model
-     names, confidence percentages, character counts, millisecond timings, or
-     any phrasing implying the candidate cheated."
+Rewritten on 2026-12-28 with the change it pins: the candidate warnings, the
+termination screens, the camera sentences and the fast-typing sentence are
+gone, and durations are now seconds in words ("forty-seven seconds"), because
+the owner asked for "times and seconds away from the screen".
 
-THE SWEEP IS THE POINT. Reading three example sentences proves nothing about
-the fourth, so this file GENERATES every sentence the library can produce, at
-every count and every duration bucket, and checks all of them. A template
-added without the word "flag" in it is a template a test has already read.
-
-The second half is that the sentences say something. A library that returned
-the empty string would pass every prohibition, so each generator is also
-asserted to name the thing that happened and, where the specification says so,
-what the system did about it.
+THE SWEEP IS THE POINT. This file GENERATES every sentence the library can
+produce, at every count and every duration, and checks all of them against
+`phrasing.FORBIDDEN_WORDS`. The second half asserts the sentences say
+something, because a library that returned "" would pass every prohibition.
 """
 from __future__ import annotations
 
@@ -33,109 +28,49 @@ from app.services.proctoring import catalog, phrasing
 
 EM_DASH = chr(8212)
 
-#: The counts and durations the report actually renders at. The duration list
-#: crosses every bucket boundary in `duration_phrase`.
-COUNTS = (0, 1, 2, 3, 7, 20, 41)
-DURATIONS = (None, 0, 1_200, 9_000, 20_000, 30_000, 60_000, 300_000, 1_500_000, 7_200_000)
+COUNTS = (0, 1, 2, 3, 7, 20, 41, 999, 1234)
+DURATIONS = (None, 0, 400, 1_200, 47_000, 60_000, 61_000, 125_000, 7_200_000)
 
-#: Every event type the report can phrase, which is every catalog entry.
-EVENT_TYPES = tuple(sorted(catalog.CATALOG))
-#: Every event type that can produce a live candidate warning: the Path B set
-#: minus the two the server derives without a candidate-facing message.
-WARNABLE = tuple(sorted(catalog.WARNING_EVENTS - {"SECOND_VOICE_DETECTED"}))
+#: Every fact the notes can show: the catalog minus what is never shown and
+#: the leaving-full-screen identifier, which folds into leaving the window.
+SHOWN = tuple(sorted(
+    spec.event_type for spec in catalog.CATALOG.values()
+    if spec.group != catalog.GROUP_NOT_SHOWN and spec.event_type != "FULLSCREEN_EXITED"
+))
 
 
-def _every_recruiter_sentence() -> list[tuple[str, str]]:
-    """(where it came from, the sentence) for the whole library."""
+def _every_sentence() -> list[tuple[str, str]]:
     produced: list[tuple[str, str]] = []
-    for event_type in EVENT_TYPES:
+    for event_type in SHOWN:
         for times in COUNTS:
             for duration in DURATIONS:
-                produced.append(
-                    (
-                        f"finding:{event_type}:{times}:{duration}",
-                        phrasing.finding_sentence(
-                            event_type, times=times, duration_ms=duration
-                        ),
-                    )
-                )
+                produced.append((
+                    f"finding:{event_type}:{times}:{duration}",
+                    phrasing.finding_sentence(event_type, times=times, duration_ms=duration),
+                ))
         produced.append((f"activity:{event_type}", phrasing.activity_description(event_type)))
+    produced.append(("activity:FULLSCREEN_EXITED", phrasing.activity_description("FULLSCREEN_EXITED")))
     for outcome in SESSION_OUTCOMES:
-        for warnings in COUNTS:
-            for reason in (None, "IDENTITY_MISMATCH", "CAMERA_OBSTRUCTED", "CAMERA_STREAM_FAILED"):
-                produced.append(
-                    (
-                        f"outcome:{outcome}:{warnings}:{reason}",
-                        phrasing.outcome_sentence(
-                            outcome, warnings=warnings, termination_reason=reason
-                        ),
-                    )
-                )
-    for path in (catalog.PATH_A, catalog.PATH_B, catalog.PATH_C):
-        for issued in (True, False):
-            for number in (None, 1, 2, 3):
-                for terminated in (True, False):
-                    produced.append(
-                        (
-                            f"action:{path}:{issued}:{number}:{terminated}",
-                            phrasing.system_action(
-                                path=path,
-                                warning_issued=issued,
-                                warning_number=number,
-                                terminated=terminated,
-                            ),
-                        )
-                    )
+        produced.append((f"outcome:{outcome}", phrasing.outcome_sentence(outcome)))
     for count in COUNTS:
         produced.append((f"count:{count}", phrasing.count_word(count)))
-        produced.append((f"ordinal:{count}", phrasing.ordinal_word(count)))
     for duration in DURATIONS:
-        produced.append((f"duration:{duration}", phrasing.duration_phrase(duration)))
-    for name in (
-        "NO_ISSUES", "NO_EVENTS_AT_ALL", "CLOSING", "INFORMATIONAL_NOTE",
-        "CAMERA_ANALYSIS_FAILING", "MONITORING_COMPONENT_STOPPED",
-    ):
+        produced.append((f"seconds:{duration}", phrasing.seconds_phrase(duration)))
+    for name in ("TITLE", "NO_ISSUES", "NO_EVENTS_AT_ALL", "CLOSING", "NOTED"):
         produced.append((name, getattr(phrasing, name)))
     for state_name, message in sorted(phrasing.REPORT_STATE_MESSAGES.items()):
         produced.append((f"report_state:{state_name}", message))
-    produced.append(("activity:camera_analysis_failing", phrasing.CAMERA_ANALYSIS_FAILING_ACTIVITY))
+    for index, rule in enumerate(phrasing.candidate_rules()):
+        produced.append((f"rule:{index}", rule))
     return produced
 
 
-def _every_candidate_sentence() -> list[tuple[str, str]]:
-    produced: list[tuple[str, str]] = []
-    for event_type in WARNABLE:
-        for number in (1, 2, 3):
-            produced.append(
-                (
-                    f"warning:{event_type}:{number}",
-                    phrasing.warning_message(event_type, number=number, max_warnings=3),
-                )
-            )
-    for reason in sorted(catalog.TERMINATING):
-        produced.append(
-            (
-                f"termination:{reason}",
-                phrasing.termination_message(reason, outcome=OUTCOME_TERMINATED_INTEGRITY),
-            )
-        )
-    produced.append(
-        (
-            "termination:warnings",
-            phrasing.termination_message(catalog.RECRUITER_STOPPED, outcome=OUTCOME_TERMINATED_WARNINGS),
-        )
-    )
-    return produced
-
-
-ALL_SENTENCES = _every_recruiter_sentence() + _every_candidate_sentence()
+ALL_SENTENCES = _every_sentence()
 
 
 def test_the_sweep_actually_generated_the_library() -> None:
-    """A sweep over an empty list passes forever. This repository has shipped
-    that exact failure: six secret-hygiene assertions reported SKIPPED while
-    reading nothing."""
-    assert len(ALL_SENTENCES) > 900, len(ALL_SENTENCES)
+    """A sweep over an empty list passes forever."""
+    assert len(ALL_SENTENCES) > 600, len(ALL_SENTENCES)
     assert len({s for _, s in ALL_SENTENCES}) > 60
 
 
@@ -146,32 +81,19 @@ def test_no_forbidden_word_appears_in_any_sentence(word: str) -> None:
         for where, sentence in ALL_SENTENCES
         if re.search(rf"(?<![a-z]){re.escape(word)}", sentence, re.IGNORECASE)
     ]
-    assert not offenders, (
-        f"section 7.1 forbids {word!r} in anything a recruiter or candidate "
-        f"reads:\n  " + "\n  ".join(offenders[:8])
-    )
+    assert not offenders, f"{word!r} reached a client sentence:\n  " + "\n  ".join(offenders[:8])
 
 
 def test_no_sentence_contains_a_digit() -> None:
-    """Counts and durations are spelled out. The only digits in the whole
-    report are the clock times in the date line and the activity log, and
-    `report.py` renders those itself rather than through this library."""
-    offenders = [
-        f"{where}: {sentence!r}"
-        for where, sentence in ALL_SENTENCES
-        if any(char.isdigit() for char in sentence)
-    ]
+    offenders = [w for w, s in ALL_SENTENCES if any(c.isdigit() for c in s)]
     assert not offenders, offenders[:8]
 
 
 def test_no_sentence_contains_an_em_dash() -> None:
-    offenders = [where for where, sentence in ALL_SENTENCES if EM_DASH in sentence]
-    assert not offenders, offenders
+    assert not [w for w, s in ALL_SENTENCES if EM_DASH in s]
 
 
 def test_no_internal_identifier_reaches_a_sentence() -> None:
-    """The event catalog is explicitly internal ("never shown to recruiters").
-    A template that fell through to printing its key would be caught here."""
     offenders = [
         f"{where}: {sentence!r}"
         for where, sentence in ALL_SENTENCES
@@ -182,213 +104,117 @@ def test_no_internal_identifier_reaches_a_sentence() -> None:
 
 
 def test_every_sentence_is_a_real_sentence() -> None:
-    """A library that returned "" would pass every prohibition above."""
     for where, sentence in ALL_SENTENCES:
         assert sentence.strip(), where
         assert "{" not in sentence and "}" not in sentence, f"{where}: unfilled slot"
 
 
-# ── The sentences say the right thing ────────────────────────────────────────
+# ── The sentences say the facts ──────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("event_type", EVENT_TYPES)
-def test_every_catalog_entry_has_recruiter_phrasing(event_type: str) -> None:
-    """Section 7.4 requires a phrasing per event. A missing entry would raise
-    at report time, on a session that already happened."""
-    assert phrasing.finding_sentence(event_type, times=1, duration_ms=30_000)
-    assert phrasing.activity_description(event_type)
+def test_away_from_the_screen_says_how_many_times_and_how_many_seconds() -> None:
+    assert phrasing.finding_sentence("WINDOW_FOCUS_LOST", times=3, duration_ms=47_000) == (
+        "Left the conversation screen three times, for forty-seven seconds in total."
+    )
+    assert phrasing.finding_sentence("WINDOW_FOCUS_LOST", times=1, duration_ms=5_000) == (
+        "Left the conversation screen once, for five seconds."
+    )
 
 
-def test_an_unknown_event_type_raises_rather_than_printing_its_key() -> None:
-    with pytest.raises(KeyError):
-        phrasing.finding_sentence("NOT_AN_EVENT", times=1, duration_ms=None)
-    with pytest.raises(KeyError):
-        phrasing.activity_description("NOT_AN_EVENT")
+def test_paste_attempts_are_counted() -> None:
+    assert phrasing.finding_sentence("BLOCKED_ACTION_ATTEMPTED", times=2, duration_ms=None) == (
+        "Tried to paste text into an answer twice."
+    )
+
+
+def test_another_voice_is_counted() -> None:
+    assert phrasing.finding_sentence("SECOND_VOICE_HEARD", times=3, duration_ms=None) == (
+        "Another voice was heard three times."
+    )
+
+
+def test_a_whole_answer_appearing_at_once_is_said_plainly() -> None:
+    assert phrasing.finding_sentence("WHOLE_ANSWER_AT_ONCE", times=1, duration_ms=None) == (
+        "A whole answer appeared at once."
+    )
+    assert phrasing.finding_sentence("WHOLE_ANSWER_AT_ONCE", times=2, duration_ms=None) == (
+        "A whole answer appeared at once, twice."
+    )
+
+
+def test_a_second_device_is_named() -> None:
+    assert "second device" in phrasing.finding_sentence(
+        "SECOND_DEVICE_DETECTED", times=1, duration_ms=None
+    )
+    assert "second screen" in phrasing.finding_sentence(
+        "MULTIPLE_DISPLAYS_DETECTED", times=1, duration_ms=None
+    )
+
+
+def test_an_unknown_or_unshown_identifier_raises_rather_than_printing_its_key() -> None:
+    for identifier in ("NOT_AN_EVENT", "ABUSIVE_INPUT", "FAST_TEXT_ENTRY", "FACE_ABSENT_BRIEF"):
+        with pytest.raises(KeyError):
+            phrasing.finding_sentence(identifier, times=1, duration_ms=None)
+        with pytest.raises(KeyError):
+            phrasing.activity_description(identifier)
 
 
 @pytest.mark.parametrize(
-    "count,expected", [(0, "never"), (1, "once"), (2, "twice"), (3, "three times")]
+    "count,expected",
+    [(0, "never"), (1, "once"), (2, "twice"), (3, "three times"), (47, "forty-seven times"),
+     (105, "one hundred and five times"), (2003, "two thousand and three times")],
 )
 def test_counts_are_spelled_the_way_english_spells_them(count: int, expected: str) -> None:
     assert phrasing.count_word(count) == expected
 
 
-def test_a_count_beyond_the_table_degrades_to_words_not_digits() -> None:
-    assert phrasing.count_word(500) == "more than twenty times"
-    assert phrasing.ordinal_word(50) == "number more than twenty"
+@pytest.mark.parametrize(
+    "ms,expected",
+    [(None, "less than a second"), (1_000, "one second"), (47_000, "forty-seven seconds"),
+     (60_000, "one minute"), (125_000, "two minutes and five seconds")],
+)
+def test_seconds_are_said_in_words(ms: int | None, expected: str) -> None:
+    assert phrasing.seconds_phrase(ms) == expected
+
+
+def test_a_paste_attempt_is_a_paste_or_a_drop() -> None:
+    assert phrasing.is_paste({"action": "paste"}) and phrasing.is_paste({"action": " Drop "})
+    assert not phrasing.is_paste({"action": "copy"}) and not phrasing.is_paste(None)
 
 
 @pytest.mark.parametrize(
-    "ms,expected",
+    "outcome,expected",
     [
-        (None, "a moment"),
-        (1_200, "a few seconds"),
-        (12_000, "about ten seconds"),
-        (30_000, "about half a minute"),
-        (60_000, "about a minute"),
-        (300_000, "about five minutes"),
-        (1_800_000, "about half an hour"),
-        (7_200_000, "about two hours"),
+        (OUTCOME_COMPLETED, "Conversation completed."),
+        (OUTCOME_TERMINATED_INTEGRITY, "The conversation ended early."),
+        (OUTCOME_TERMINATED_WARNINGS, "The conversation ended early."),
     ],
 )
-def test_durations_are_approximate_and_human(ms: int | None, expected: str) -> None:
-    """Section 7.1: "about 12 seconds," never "12,412 ms"."""
-    assert phrasing.duration_phrase(ms) == expected
+def test_an_outcome_is_never_a_verdict(outcome: str, expected: str) -> None:
+    assert phrasing.outcome_sentence(outcome) == expected
 
 
-# ── Outcomes (section 7.3) ───────────────────────────────────────────────────
+def test_a_technical_failure_and_an_abandonment_say_what_happened() -> None:
+    assert "technical problem" in phrasing.outcome_sentence(OUTCOME_TECHNICAL_FAILURE)
+    assert "did not return" in phrasing.outcome_sentence(OUTCOME_ABANDONED)
 
 
-def test_a_clean_completion_says_so_plainly_and_positively() -> None:
-    sentence = phrasing.outcome_sentence(OUTCOME_COMPLETED, warnings=0, termination_reason=None)
-    assert sentence == "Assessment completed. The candidate's browser reported no issues."
-
-
-def test_the_all_clear_counts_the_notes_beside_it() -> None:
-    assert phrasing.no_concern(0) == phrasing.NO_EVENTS_AT_ALL
-    assert phrasing.no_concern(1) == "No concern was found. One note was recorded."
-    assert phrasing.no_concern(2) == "No concern was found. Two notes were recorded."
-    assert phrasing.outcome_sentence(
-        OUTCOME_COMPLETED, warnings=0, termination_reason=None, recorded=2
-    ) == "Assessment completed."
-
-
-def test_a_completion_with_warnings_states_how_many_in_words() -> None:
-    sentence = phrasing.outcome_sentence(OUTCOME_COMPLETED, warnings=2, termination_reason=None)
-    assert "completed" in sentence and "twice" in sentence
-
-
-def test_an_identity_termination_says_what_could_not_be_confirmed() -> None:
-    sentence = phrasing.outcome_sentence(
-        OUTCOME_TERMINATED_INTEGRITY, warnings=0, termination_reason="IDENTITY_MISMATCH"
+def test_the_closing_line_states_identity_and_no_effect_on_a_grade() -> None:
+    assert phrasing.CLOSING.startswith(
+        "Identity: to be checked by the employer at the first meeting."
     )
-    assert "could not confirm that the same person" in sentence
+    assert "never change a grade" in phrasing.CLOSING
 
 
-def test_a_camera_termination_reads_as_a_camera_problem() -> None:
-    for reason in ("CAMERA_OBSTRUCTED", "FACE_ABSENT_EXTENDED", "CAMERA_PERMISSION_LOST"):
-        sentence = phrasing.outcome_sentence(
-            OUTCOME_TERMINATED_INTEGRITY, warnings=0, termination_reason=reason
-        )
-        assert "camera was covered or unavailable" in sentence, reason
+def test_the_candidate_is_told_only_what_is_noted() -> None:
+    """Owner, 2026-12-28: we note if you leave the screen, paste text, or if
+    another voice is heard; answer on one device. Nothing about warnings, a
+    camera or the interview ending."""
+    assert phrasing.candidate_rules() == [
+        "We note if you leave the screen, paste text, or if another voice is heard.",
+        "Please answer on one device.",
+    ]
 
 
-def test_a_technical_failure_is_never_presented_as_the_candidates_doing() -> None:
-    """Section 7.3: "That last row matters. A candidate whose laptop camera
-    died must never be presented as suspicious." """
-    sentence = phrasing.outcome_sentence(
-        OUTCOME_TECHNICAL_FAILURE, warnings=0, termination_reason="CAMERA_STREAM_FAILED"
-    )
-    assert "technical problem, not candidate behaviour" in sentence
-
-
-def test_an_abandoned_assessment_says_what_happened_without_blame() -> None:
-    sentence = phrasing.outcome_sentence(OUTCOME_ABANDONED, warnings=0, termination_reason=None)
-    assert "not completed" in sentence
-    assert "did not return" in sentence
-
-
-@pytest.mark.parametrize("outcome", SESSION_OUTCOMES)
-def test_every_outcome_has_a_sentence(outcome: str) -> None:
-    assert phrasing.outcome_sentence(outcome, warnings=1, termination_reason=None).strip()
-
-
-# ── Live warnings (section 8.3) ──────────────────────────────────────────────
-
-
-@pytest.mark.parametrize("event_type", WARNABLE)
-def test_a_first_warning_says_what_happened_and_what_to_do(event_type: str) -> None:
-    message = phrasing.warning_message(event_type, number=1, max_warnings=3)
-    assert "Please" in message, message
-    assert "first of three warnings" in message, message
-
-
-@pytest.mark.parametrize("event_type", WARNABLE)
-def test_a_second_warning_says_every_attempt_is_recorded(event_type: str) -> None:
-    message = phrasing.warning_message(event_type, number=2, max_warnings=3)
-    assert "second of three warnings" in message, message
-    assert "recorded for the hiring team" in message, message
-    assert "will be paused" not in message and "is paused" not in message, message
-
-
-@pytest.mark.parametrize("event_type", WARNABLE)
-def test_the_third_attempt_is_the_last_warning_and_the_assessment_goes_on(event_type: str) -> None:
-    """Owner 2026-12-21: never paused, never stopped for a warning."""
-    message = phrasing.warning_message(event_type, number=3, max_warnings=3)
-    assert "last warning" in message and "You can finish the assessment" in message, message
-    assert "will be paused" not in message and "is paused" not in message, message
-
-
-def test_an_attempt_past_the_last_warning_is_not_warned() -> None:
-    with pytest.raises(ValueError):
-        phrasing.warning_message(WARNABLE[0], number=4, max_warnings=3)
-
-
-def test_an_event_with_no_candidate_message_raises_rather_than_inventing_one() -> None:
-    with pytest.raises(KeyError):
-        phrasing.warning_message("LOW_LIGHT", number=1, max_warnings=3)
-
-
-# ── Terminations the candidate reads (section 4.1) ───────────────────────────
-
-
-@pytest.mark.parametrize("reason", sorted(catalog.TERMINATING))
-def test_every_path_a_reason_has_a_plain_language_screen(reason: str) -> None:
-    """Section 4.1: "show the candidate a clear plain-language screen
-    explaining the assessment has ended and why"."""
-    message = phrasing.termination_message(reason, outcome=OUTCOME_TERMINATED_INTEGRITY)
-    assert "Your assessment has ended because" in message
-    assert "answers up to this point have been saved" in message
-
-
-def test_an_unknown_termination_reason_raises() -> None:
-    with pytest.raises(KeyError):
-        phrasing.termination_message("LOW_LIGHT", outcome=OUTCOME_TERMINATED_INTEGRITY)
-
-
-def test_the_blocked_action_sentence_does_not_claim_blocking_is_unbreakable() -> None:
-    """Section 4.4: "Do not represent it as unbreakable anywhere in the code
-    comments, docs, or UI." """
-    sentence = phrasing.finding_sentence(
-        "BLOCKED_ACTION_ATTEMPTED", times=2, duration_ms=None
-    )
-    for overclaim in ("cannot", "impossible", "prevented entirely", "unbreakable"):
-        assert overclaim not in sentence.lower(), sentence
-
-
-def test_the_ai_text_sentence_carries_its_hedge() -> None:
-    """Section 3.5: informational only, and the unreliability must be stated
-    in the sentence itself rather than assumed known by the reader."""
-    sentence = phrasing.finding_sentence("AI_TEXT_SIGNAL", times=1, duration_ms=None)
-    assert "not reliable enough to draw conclusions from on its own" in sentence
-
-
-def test_the_fast_entry_sentence_offers_the_benign_reading() -> None:
-    """Section 7.4: "Never let the report push toward a conclusion." """
-    sentence = phrasing.finding_sentence("FAST_TEXT_ENTRY", times=1, duration_ms=None)
-    assert "planned their answer in advance" in sentence
-
-
-def test_the_low_typed_ratio_sentence_names_assistive_input_first() -> None:
-    """The same rule, on the finding most likely to be read as an accusation:
-    dictation and assistive input produce it, and a report that did not say so
-    would be pushing toward a conclusion."""
-    sentence = phrasing.finding_sentence("LOW_TYPED_RATIO", times=1, duration_ms=None)
-    assert "dictation" in sentence and "assistive" in sentence
-
-
-def test_the_closing_line_disclaims_any_effect_on_the_score() -> None:
-    assert "does not affect this candidate's score or ranking" in phrasing.CLOSING
-    assert "entirely your decision" in phrasing.CLOSING
-
-
-def test_the_system_action_names_which_warning_it_was() -> None:
-    assert phrasing.system_action(
-        path=catalog.PATH_B, warning_issued=True, warning_number=2, terminated=False
-    ) == "Issued the second warning"
-    assert phrasing.system_action(
-        path=catalog.PATH_A, warning_issued=False, warning_number=None, terminated=True
-    ) == "Ended the assessment"
-    assert phrasing.system_action(
-        path=catalog.PATH_C, warning_issued=False, warning_number=None, terminated=False
-    ) == "Noted it"
+def test_the_heading_is_conversation_notes() -> None:
+    assert phrasing.TITLE == "Conversation notes"

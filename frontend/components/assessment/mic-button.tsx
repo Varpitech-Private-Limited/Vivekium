@@ -61,10 +61,12 @@ interface Props {
   onActiveChange: (active: boolean) => void;
   /** A plain sentence about the mic to show beside the box, or null. */
   onNotice: (notice: string | null) => void;
+  /** Called once when a stream's words carry a second speaker label. */
+  onSecondVoice?: () => void;
 }
 
 export const MicButton = React.forwardRef<MicButtonHandle, Props>(function MicButton(
-  { conversationId, disabled, getText, onText, onActiveChange, onNotice },
+  { conversationId, disabled, getText, onText, onActiveChange, onNotice, onSecondVoice },
   ref
 ) {
   const [phase, setPhase] = React.useState<Phase>("idle");
@@ -73,8 +75,8 @@ export const MicButton = React.forwardRef<MicButtonHandle, Props>(function MicBu
   // Bumped by abort and unmount, so a start still awaiting the mic or the
   // server lets go of what it opened instead of going live.
   const generation = React.useRef(0);
-  const latest = React.useRef({ getText, onText, onActiveChange, onNotice });
-  latest.current = { getText, onText, onActiveChange, onNotice };
+  const latest = React.useRef({ getText, onText, onActiveChange, onNotice, onSecondVoice });
+  latest.current = { getText, onText, onActiveChange, onNotice, onSecondVoice };
 
   const disable = React.useCallback((why: string) => {
     setReason(why);
@@ -201,8 +203,18 @@ export const MicButton = React.forwardRef<MicButtonHandle, Props>(function MicBu
     if (!current()) return release();
 
     const merge = createTranscriptMerge(latest.current.getText());
+    // Another voice is a fact noted once per stream; the words stay as heard.
+    const voices = new Set<string>();
+    let noted = false;
     const handlers = {
-      onResult: (result: TranscriptResult) => latest.current.onText(merge.apply(result)),
+      onResult: (result: TranscriptResult) => {
+        for (const speaker of result.partial ? [] : (result.speakers ?? [])) voices.add(speaker);
+        if (!noted && voices.size > 1) {
+          noted = true;
+          latest.current.onSecondVoice?.();
+        }
+        latest.current.onText(merge.apply(result));
+      },
       onEnd: ended,
     };
     try {

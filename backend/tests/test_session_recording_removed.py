@@ -1,6 +1,6 @@
 """Session recording, camera monitoring, batch voice transcription and the
-device pause are gone (W-106). Stored recordings keep playback, download and
-job-closure deletion; nothing may record, upload or pause again."""
+device pause are gone (W-106). Stored recordings are only deleted (playback
+and download went on 2026-12-28); nothing may record, upload or pause again."""
 from __future__ import annotations
 
 import re
@@ -38,7 +38,7 @@ def test_the_pattern_matches_a_sample() -> None:
     assert GONE.search("from app.services.video import recordings")
     assert GONE.search("pickready.transcribe_voice_answer")
     assert GONE.search("VIDEO_PART_MAX_BYTES=1")
-    assert not GONE.search("video_preview_url_ttl_seconds")
+    assert not GONE.search("video_recordings")
 
 
 def test_nothing_names_the_removed_recording_or_batch_voice() -> None:

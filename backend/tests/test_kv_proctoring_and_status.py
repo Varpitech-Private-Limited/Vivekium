@@ -1,11 +1,13 @@
 """The proctoring state and the run-status record on the short-lived store
 (`core/kv.py`, DynamoDB Local), since rebuild phase 3, task 3.4(d).
 
-The property that matters most is the warning counter's: two batches from the
-same browser in the same second must take two different warning numbers, and
-no increment may be lost, or a candidate gets a warning for free. The tests
-that need DynamoDB Local request `state_table`; the failure-path tests break
-the store on purpose and need nothing running.
+The warning counter and the consecutive-evidence counters were removed on
+2026-12-28 with the warnings (a note never warns the candidate), and their
+tests with them. What is left: the once-per-session claim has one winner, the
+merge window and the page marker read back, the minute window counts, and an
+unreachable store fails closed. The tests that need DynamoDB Local request
+`state_table`; the failure-path tests break the store on purpose and need
+nothing running.
 """
 from __future__ import annotations
 
@@ -32,48 +34,6 @@ def _break_the_store(monkeypatch) -> None:
     monkeypatch.setattr(kv, "_table", unavailable)
 
 
-# -- The warning counter --------------------------------------------------------
-
-
-@needs_store
-async def test_concurrent_warnings_take_distinct_numbers_and_lose_none() -> None:
-    session = uuid.uuid4()
-    numbers = await asyncio.gather(*(state.increment_warning(session) for _ in range(50)))
-    assert sorted(numbers) == list(range(1, 51))
-    assert await state.warnings_used(session) == 50
-
-
-@needs_store
-async def test_the_seed_never_overwrites_a_live_counter() -> None:
-    session = uuid.uuid4()
-    assert await state.warnings_used(session) == 0
-    assert await state.seed_warnings(session, 2) == 2
-    numbers = await asyncio.gather(
-        *(state.increment_warning(session) for _ in range(10)),
-        *(state.seed_warnings(session, 0) for _ in range(3)),
-    )
-    assert sorted(numbers[:10]) == list(range(3, 13))
-    assert await state.seed_warnings(session, 1) == 12
-    assert await state.warnings_used(session) == 12
-
-
-@needs_store
-async def test_a_counter_lost_to_expiry_resumes_from_the_row_mirror() -> None:
-    session = uuid.uuid4()
-    kv._client().put_item(  # noqa: SLF001 -- an expired item, which the module refuses to write
-        TableName=kv._table(),  # noqa: SLF001
-        Item={
-            "pk": {"S": f"proctoring:{session}"},
-            "sk": {"S": "warnings"},
-            "n": {"N": "1"},
-            "expires_at": {"N": str(int(time.time()) - 1)},
-        },
-    )
-    assert await state.warnings_used(session) == 0
-    assert await state.seed_warnings(session, 2) == 2
-    assert await state.increment_warning(session) == 3
-
-
 # -- Cooldowns, markers and runs -------------------------------------------------
 
 
@@ -86,21 +46,16 @@ async def test_a_once_per_session_claim_has_exactly_one_winner() -> None:
 
 
 @needs_store
-async def test_cooldowns_markers_and_consecutive_runs() -> None:
+async def test_cooldowns_and_markers() -> None:
     session = uuid.uuid4()
     assert await state.in_cooldown(session, "tab") is False
     await state.start_cooldown(session, "tab", 30)
     assert await state.in_cooldown(session, "tab") is True
     assert await state.in_cooldown(session, "fullscreen") is False
 
-    assert await state.recall(session, "speech") is None
-    await state.remember(session, "speech", "event-1")
-    assert await state.recall(session, "speech") == "event-1"
-
-    runs = await asyncio.gather(*(state.bump_consecutive(session, "identity") for _ in range(5)))
-    assert sorted(runs) == [1, 2, 3, 4, 5]
-    await state.reset_consecutive(session, "identity")
-    assert await state.bump_consecutive(session, "identity") == 1
+    assert await state.recall(session, "page") is None
+    await state.remember(session, "page", "page-aaaa|1")
+    assert await state.recall(session, "page") == "page-aaaa|1"
 
 
 @needs_store
@@ -118,14 +73,14 @@ async def test_the_minute_window_counts_every_event_and_resets_by_minute() -> No
 async def test_clear_session_drops_one_session_and_only_that_one() -> None:
     session, other = uuid.uuid4(), uuid.uuid4()
     for sid in (session, other):
-        await state.increment_warning(sid)
+        await state.remember(sid, "page", "page-aaaa|1")
         await state.start_cooldown(sid, "tab", 30)
         await state.claim_once(sid, "x")
     await state.clear_session(session)
-    assert await state.warnings_used(session) == 0
+    assert await state.recall(session, "page") is None
     assert await state.in_cooldown(session, "tab") is False
     assert await state.claim_once(session, "x") is True
-    assert await state.warnings_used(other) == 1
+    assert await state.recall(other, "page") == "page-aaaa|1"
     assert await state.in_cooldown(other, "tab") is True
 
 
@@ -135,16 +90,15 @@ async def test_an_unreachable_store_fails_closed(monkeypatch, caplog) -> None:
     _break_the_store(monkeypatch)
     session = uuid.uuid4()
     for call in (
-        state.warnings_used(session),
-        state.increment_warning(session),
-        state.seed_warnings(session, 1),
+        state.in_cooldown(session, "away"),
+        state.recall(session, "page"),
         state.claim_once(session, "x"),
         state.count_in_minute(session, datetime.now(timezone.utc), 1),
         state.clear_session(session),
     ):
         with pytest.raises(state.StateUnavailable):
             await call
-    assert "proctoring.state.unavailable op=warnings.incr" in caplog.text
+    assert "proctoring.state.unavailable op=cooldown.get" in caplog.text
 
 
 # -- The run-status record ------------------------------------------------------

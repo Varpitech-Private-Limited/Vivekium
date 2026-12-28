@@ -13,7 +13,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, CreatedAtMixin, UUIDPKMixin
@@ -106,3 +106,48 @@ class VoiceAnswer(Base, UUIDPKMixin, CreatedAtMixin):
     consumed_message_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("assessment_messages.id", ondelete="SET NULL")
     )
+
+
+VOICE_DELETED = "deleted"
+VOICE_DELETED_AFTER_ABANDON = "deleted_after_abandon"
+VOICE_NOTHING_TO_DELETE = "nothing_to_delete"
+
+
+class VoiceDeletion(Base, UUIDPKMixin, CreatedAtMixin):
+    """The review of one conversation's spoken text, and the record that its
+    voice was deleted (migration 0177, Final Build Document section 5).
+
+    `rechecked` lists the transcript lines marked "Heard wrongly", each
+    changed into text once more. `files` names every copy that was deleted
+    (the browser's held clips, the relay's chunks, any stored object) and
+    `provider_retention` what the speech services were configured to keep.
+    Only once `deleted_at` is stamped does the candidate read "Your voice has
+    been deleted". Holds no audio and no transcript text.
+    """
+
+    __tablename__ = "voice_deletions"
+    __table_args__ = (
+        CheckConstraint(
+            "result IS NULL OR result IN ('deleted', 'deleted_after_abandon', 'nothing_to_delete')",
+            name="ck_voice_deletions_result",
+        ),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("assessment_conversations.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+    #: `[{"ordinal": message ordinal, "turn_seq": n}]`, one per spoken answer.
+    spoken: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
+    review_opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_closes_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rechecked: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    files: Mapped[dict | None] = mapped_column(JSONB)
+    provider_retention: Mapped[dict | None] = mapped_column(JSONB)
+    result: Mapped[str | None] = mapped_column(String(40))

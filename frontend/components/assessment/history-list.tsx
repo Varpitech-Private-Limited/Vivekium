@@ -14,7 +14,11 @@
 import * as React from "react";
 
 import { AssistantMessage, CandidateMessage } from "@/components/assessment/chat-message";
+import { CodeToRead } from "@/components/assessment/code-to-read";
 import type { InterviewMessage } from "@/lib/assessment/contracts";
+
+/** A question waiting for Ready arrives with no words: it opens on Ready. */
+export const AWAITING_READY = "Your next question is ready. It opens when you press Ready, and its time starts then.";
 
 export function HistoryList({ messages }: { messages: InterviewMessage[] }) {
   if (messages.length === 0) return null;
@@ -40,8 +44,15 @@ export function HistoryList({ messages }: { messages: InterviewMessage[] }) {
                 </p>
               ) : message.kind === "notice" ? (
                 <p className="whitespace-pre-wrap text-sm text-muted-foreground">{message.text}</p>
+              ) : message.text === "" ? (
+                <p className="text-sm" data-testid="awaiting-ready">
+                  {AWAITING_READY}
+                </p>
               ) : (
-                <p className="whitespace-pre-wrap text-pretty">{message.text}</p>
+                <>
+                  <p className="whitespace-pre-wrap text-pretty">{message.text}</p>
+                  {message.code ? <CodeToRead code={message.code} /> : null}
+                </>
               )}
             </AssistantMessage>
           )}

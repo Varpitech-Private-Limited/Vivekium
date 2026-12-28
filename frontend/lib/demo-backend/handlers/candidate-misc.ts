@@ -1,7 +1,6 @@
 // The routes a candidate meets around the portal: direct uploads (shared by
-// every page that uploads a file), signing up, the password screens, the
-// session recording the hiring team plays, and the employment form a
-// previous employer's HR team fills in from their email.
+// every page that uploads a file), signing up, the password screens, and the
+// employment form a previous employer's HR team fills in from their email.
 import { getState } from "@/lib/demo-sim/store";
 import { findJob } from "@/lib/demo-sim/actions";
 import { CHECK_DONE, answerCheck, setupOf, visibleJobs } from "@/lib/demo-sim/hiring";
@@ -136,100 +135,8 @@ route("POST", "/auth/password-reset/complete", ({ body }) => {
   return { message: "Your password has been changed. Sign in with your new password." };
 });
 
-// ── The session recording, for the hiring team (videos.py) ──────────────────
-
-function teamApplication(linkId: string, capability = "view_detailed_analysis"): Application {
-  requireSession();
-  const state = getState();
-  const who = signedIn();
-  const member = who?.portal === "company" ? findStaff(state, who.personaId) : undefined;
-  const application = state.applications.find((item) => item.id === linkId);
-  if (!application || !member || !visibleJobs(state, member).some((job) => job.id === application.jobId)) throw refuse(404, "Application not found");
-  if (!mayOn(state, member, linkId, capability)) throw refuse(403, "You do not have permission to do this.");
-  return application;
-}
-
-/** A drawn sample session, captioned as one, for every seeded candidate who
- *  finished: no real person appears in it. */
-const SAMPLE_VIDEO = "/demo/assessment-session.mp4";
-const SAMPLE_SECONDS = 17;
-
 /** `gate.WRITING_FAILED`: the candidates list and the report page say the same. */
 export const WRITING_FAILED = "The V-HINT Analysis could not be written after several attempts. Locking the job's V-HINT settings, or changing them with a reason, orders it again.";
-
-/** The stored video in the server's words (services/assessment_video_access.py).
- *  The candidates list and the player both read it from here. Only a sample
- *  assessment taken before the AI interview has one: an interview records none. */
-export function videoState(application: Application): { word: string; detail: string; stage: string } {
-  const { status } = application.assessment;
-  if (readRuntime(application).interview || status !== "complete") {
-    return { word: "No recording", stage: "missing", detail: "The AI interview records no video." };
-  }
-  if (setupOf(getState(), application.jobId).closedAt && status === "complete") {
-    return { word: "No recording", stage: "missing", detail: "The recording for this assessment has been deleted under the platform's retention and deletion policy." };
-  }
-  const { watch } = sharingOf(application);
-  if (watch) return { word: "Not shared", stage: "ready", detail: watch };
-  return { word: "Ready", stage: "ready", detail: "A video stored from an earlier assessment is ready to preview." };
-}
-
-function videoAccess(application: Application) {
-  const { word, detail, stage } = videoState(application);
-  const ready = word === "Ready";
-  const { keepVideo } = sharingOf(application);
-  const started = ["in progress", "complete"].includes(application.assessment.status);
-  return {
-    job_candidate_link_id: application.id,
-    recording_id: ready ? `recording-${application.id}` : null,
-    assessment_mode: started ? "conversational" : null,
-    assessment_mode_label: started ? "Conversational" : "Not started",
-    video_status: word,
-    video_status_detail: detail,
-    video_stage: stage,
-    video_stage_detail: detail,
-    last_reported_at: null,
-    duration_seconds: ready ? SAMPLE_SECONDS : null,
-    compressed_size_bytes: null,
-    preview_available: ready,
-    download_available: ready && keepVideo === null,
-    download_blocked_reason: ready ? keepVideo : null,
-    can_retry: false,
-  };
-}
-
-route("GET", "/videos/links/:id", ({ params }) => videoAccess(teamApplication(params.id)));
-
-// Conversation notes on the Candidates list: what was noted during the
-// session, in words (build document 2026-12-27, items 6 and 10).
-route("GET", "/api/v2/proctoring/links/:id/report", ({ params }) => {
-  const application = teamApplication(params.id, "view_candidate_reports");
-  if (!application.assessment.report) throw refuse(404, "The proctoring report is not ready");
-  return {
-    outcome: "Nothing needed attention.",
-    summary: "The session ran without a break in the connection.",
-    findings: { screen_browser: [], audio: [], answer_patterns: [] },
-    activity_log: [],
-    closing: "Identity: to be checked by the employer at the first meeting.",
-  };
-});
-
-function delivery(linkId: string, disposition: "inline" | "attachment") {
-  const application = teamApplication(linkId, disposition === "attachment" ? "download_reports" : undefined);
-  const access = videoAccess(application);
-  const { watch, keepVideo } = sharingOf(application);
-  if (watch) throw refuse(403, watch);
-  if (!access.preview_available) throw refuse(409, access.video_status_detail);
-  if (disposition === "attachment" && keepVideo) throw refuse(403, keepVideo);
-  return {
-    url: SAMPLE_VIDEO,
-    expires_in_seconds: 300,
-    disposition,
-    filename: disposition === "attachment" ? `assessment-${linkId}.mp4` : null,
-  };
-}
-
-route("POST", "/videos/links/:id/preview", ({ params }) => delivery(params.id, "inline"));
-route("POST", "/videos/links/:id/download", ({ params }) => delivery(params.id, "attachment"));
 
 // ── The employment form a previous employer's HR team opens ─────────────────
 

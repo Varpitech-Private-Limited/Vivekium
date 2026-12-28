@@ -107,7 +107,7 @@ The consent is the one tick that starts the assessment; its wording is in [ASSES
 - **Removal (V-21).** Everything for a job closes and is removed 30 days after the job closes.
 - **Permissions still apply.** Downloading needs `download_reports`. A reader without `view_detailed_analysis` gets every grade, the summary page and the part remarks, without the sub-parameter remarks, sources or questions and answers. A reader without `view_bgv_findings` gets the background section withheld. Each says so in the report.
 
-**Routes**, under `/api/v2/vhint`: `GET /links/{id}` (the report), `/links/{id}/state` (below), `/links/{id}/pdf`, `POST /links/{id}/retry` (Try again), `POST /links/{id}/manager-decision`. Consent and requests are under `/api/v2/report-access`, a stored video under `/api/v1/videos`. The one button is Download V-HINT Report (PDF); the file is `Vivekium_VHINT_<Candidate>_<JobRef>_<YYYYMMDD>.pdf`, and every page repeats the candidate, the position and the company.
+**Routes**, under `/api/v2/vhint`: `GET /links/{id}` (the report), `/links/{id}/state` (below), `/links/{id}/pdf`, `POST /links/{id}/retry` (Try again), `POST /links/{id}/manager-decision`. Consent and requests are under `/api/v2/report-access`. The one button is Download V-HINT Report (PDF); the file is `Vivekium_VHINT_<Candidate>_<JobRef>_<YYYYMMDD>.pdf`, and every page repeats the candidate, the position and the company.
 
 **Where a report stands** (`vhint/reading.py`; the candidates table and the dashboard ask the same rule, `standing`):
 
@@ -196,6 +196,8 @@ Final Build Document section 14, step 6: every sub-parameter has a grade and at 
 ## 16. Earlier reports
 
 A stored 4.0 analysis, a 3.0 analysis (through `vhint/legacy.py`) and an assessment graded before the V-HINT Analysis existed open in the 5.0 layout (`vhint/earlier.py`) with `earlier_format` true. Nothing is graded again: Highly Matching reads Very High, Matching High, Partly Matching Medium, Not Matching Low, Not assessed Not enough information (item 4). They carry no proof level, Expects and offers or First 90 days.
+
+A stored video of a report 4.0 paper is not shown and is deleted (owner, 2026-12-28).
 
 ## 17. Open
 

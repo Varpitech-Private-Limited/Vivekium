@@ -568,7 +568,7 @@ route("PUT", "/portal/me/consents/:key", ({ params, body }) => {
   });
 });
 
-const RETENTION_KEYS = ["retain_assessment", "retain_video"] as const;
+const RETENTION_KEYS = ["retain_assessment"] as const;
 function retentionOf(state: DemoState, candidate: Candidate) {
   const kept = readExtra(candidate).retention;
   if (kept) return kept;
