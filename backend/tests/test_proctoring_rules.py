@@ -87,8 +87,8 @@ async def test_leaving_the_screen_twice_in_the_merge_window_is_one_act(store) ->
     assert first == {} and second == {ingestion.NOTE_KEY: ingestion.NOTE_SAME_ACT}
 
 
-async def test_another_voice_and_a_paste_are_noted_as_sent(store) -> None:
-    for event in (_event("SECOND_VOICE_HEARD"), _event("BLOCKED_ACTION_ATTEMPTED", action="paste")):
+async def test_a_second_screen_and_a_paste_are_noted_as_sent(store) -> None:
+    for event in (_event("MULTIPLE_DISPLAYS_DETECTED"), _event("BLOCKED_ACTION_ATTEMPTED", action="paste")):
         assert await ingestion.note_for(PS, event, CONFIG) == {}
 
 

@@ -17,13 +17,12 @@ from app.schemas.proctoring import EventBatchIn, EventIn
 from app.services.proctoring import catalog
 
 #: What the browser may send: away from the screen, paste attempts, a second
-#: screen, another voice, its own checks stopping.
+#: screen, its own checks stopping.
 CLIENT = {
     "WINDOW_FOCUS_LOST",
     "FULLSCREEN_EXITED",
     "BLOCKED_ACTION_ATTEMPTED",
     "MULTIPLE_DISPLAYS_DETECTED",
-    "SECOND_VOICE_HEARD",
     "INTEGRITY_CHECK_WARNING",
 }
 #: What only the server derives.
@@ -35,6 +34,7 @@ SERVER_ONLY = {
     "PROMPT_INJECTION_ATTEMPT",
 }
 #: Removed on 2026-12-28 or before; a stored row is skipped by the report.
+#: The two second-voice identifiers were dropped by register W-129.
 REMOVED = {
     "INTEGRITY_CHECK_FAILED",
     "DEVICE_PAUSE_LIMIT_EXCEEDED",
@@ -50,6 +50,7 @@ REMOVED = {
     "FACE_ABSENT_BRIEF",
     "SECOND_PERSON_DETECTED",
     "SECOND_VOICE_DETECTED",
+    "SECOND_VOICE_HEARD",
     "KEYBOARD_SHORTCUT_BLOCKED",
     "SESSION_QUALITY_DEGRADED",
     "TYPING_TIMINGS_MISSING",
@@ -80,7 +81,7 @@ def test_the_conduct_events_are_server_only_and_never_shown() -> None:
 
 def test_every_entry_belongs_to_exactly_one_group() -> None:
     groups = {
-        catalog.GROUP_SCREEN, catalog.GROUP_AUDIO, catalog.GROUP_ANSWERS,
+        catalog.GROUP_SCREEN, catalog.GROUP_ANSWERS,
         catalog.GROUP_SYSTEM, catalog.GROUP_NOT_SHOWN,
     }
     for spec in catalog.CATALOG.values():
@@ -91,11 +92,6 @@ def test_every_entry_belongs_to_exactly_one_group() -> None:
 def test_a_client_cannot_emit_a_server_or_removed_event(event_type: str) -> None:
     with pytest.raises(ValidationError):
         EventIn(event_type=event_type, occurred_at=datetime.now(timezone.utc))
-
-
-def test_another_voice_is_a_client_event() -> None:
-    event = EventIn(event_type="SECOND_VOICE_HEARD", occurred_at=datetime.now(timezone.utc))
-    assert catalog.spec_for(event.event_type).group == catalog.GROUP_AUDIO
 
 
 def test_an_unknown_identifier_is_refused_at_the_schema() -> None:

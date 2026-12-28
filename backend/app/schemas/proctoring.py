@@ -231,7 +231,6 @@ class ProctoringFindingsOut(BaseModel):
     #: Nothing is written here since 2026-12-28 (no camera). Kept, empty, for
     #: notes stored before and for `vhint/reading.py`, which still reads it.
     camera: list[str] = Field(default_factory=list)
-    audio: list[str]
     answer_patterns: list[str]
 
 

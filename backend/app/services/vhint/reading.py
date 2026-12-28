@@ -380,7 +380,6 @@ def without_detail(payload: Mapping[str, Any]) -> dict[str, Any]:
 _CHECKS = (
     ("Screen and browser", "screen_browser"),
     ("Camera", "camera"),
-    ("Sound", "audio"),
     ("Answer patterns", "answer_patterns"),
 )
 

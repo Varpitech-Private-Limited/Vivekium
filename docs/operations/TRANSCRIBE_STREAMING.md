@@ -7,7 +7,7 @@
 - The candidate's browser streams microphone audio (PCM, 16 kHz, mono) straight to Amazon Transcribe streaming in `ap-south-1`, language `en-IN`, over a WebSocket URL the backend presigns (`POST /api/v2/assessments/conversations/{id}/voice/stream`, 60 second expiry, the runtime role's credentials).
 - The backend issues a URL only for the candidate's own live interview: 6 streams a minute, 300 seconds a stream, 90 minutes of stream time per interview. Settings: `transcribe_streaming_enabled`, `transcribe_region`, `transcribe_language_code`, `voice_stream_url_ttl_seconds`, `voice_stream_max_seconds`, `voice_stream_minutes_per_interview`, `voice_stream_per_minute`.
 - The runtime role needs `transcribe:StartStreamTranscriptionWebSocket` (`infra/modules`); the CSP allows `wss://transcribestreaming.ap-south-1.amazonaws.com:8443` (`frontend/next.config.js`).
-- Streaming uses **no S3 bucket and no transcription job**. Audio is never written to disk, S3, a log or a table. The URL asks for speaker labels (`show-speaker-label=true`) so the page can note a second voice as a fact. Transcribe has no per-request option to keep nothing; the AWS Organizations AI services opt-out policy is the account setting, confirmed by `AWS_AI_OPT_OUT_CONFIRMED` (see `docs/spec/ASSESSMENT_FLOW.md` section 5).
+- Streaming uses **no S3 bucket and no transcription job**. Audio is never written to disk, S3, a log or a table. Transcribe has no per-request option to keep nothing; the AWS Organizations AI services opt-out policy is the account setting, confirmed by `AWS_AI_OPT_OUT_CONFIRMED` (see `docs/spec/ASSESSMENT_FLOW.md` section 5).
 - Typing always works. A voice failure never blocks or pauses the interview.
 
 ## Quota

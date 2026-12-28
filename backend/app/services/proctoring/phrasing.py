@@ -5,8 +5,7 @@ FACTS, IN PLAIN WORDS
 ---------------------
 The notes say what happened and nothing about what it means: how many times
 the candidate left the screen and for how many seconds, how many times they
-tried to paste, whether a second device or a second voice was noticed,
-whether a whole answer appeared at once. No sentence judges the candidate,
+tried to paste, whether a second device was noticed, whether a whole answer appeared at once. No sentence judges the candidate,
 none says a rule was broken, none was a warning to them, and none changes a
 grade. `FORBIDDEN_WORDS` lists the words no sentence here may carry, and
 `tests/test_proctoring_phrasing.py` and `tests/test_conversation_notes_sweep.py`
@@ -176,7 +175,6 @@ _FINDINGS: dict[str, str] = {
         "The conversation was open on a second device or in a second browser "
         "window at the same time."
     ),
-    "SECOND_VOICE_HEARD": "Another voice was heard {times}.",
     "WHOLE_ANSWER_AT_ONCE": "A whole answer appeared at once{repeated}.",
     "MONITORING_INTERRUPTED": (
         "The page stopped reporting for {seconds}, so that stretch was not checked."
@@ -208,7 +206,6 @@ _ACTIVITY: dict[str, str] = {
     "BLOCKED_ACTION_ATTEMPTED": "Tried to paste text",
     "MULTIPLE_DISPLAYS_DETECTED": "A second screen was connected",
     "SECOND_DEVICE_DETECTED": "Open on a second device or window",
-    "SECOND_VOICE_HEARD": "Another voice was heard",
     "WHOLE_ANSWER_AT_ONCE": "A whole answer appeared at once",
     "MONITORING_INTERRUPTED": "The page stopped reporting",
     "INTEGRITY_CHECK_WARNING": "The page's checks stopped and recovered",
@@ -250,7 +247,7 @@ def candidate_rules() -> list[str]:
     2026-12-28). Served by `GET /proctoring/config`; the consent screen
     renders it and words nothing itself."""
     return [
-        "We note if you leave the screen, paste text, or if another voice is heard.",
+        "We note if you leave the screen or paste text.",
         "Please answer on one device.",
     ]
 

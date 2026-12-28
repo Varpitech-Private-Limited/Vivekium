@@ -2,9 +2,8 @@
 
 Session creation is the one route with real rules in it (consent, the system
 check, the invitation, idempotency), so it is driven against the database
-here. The audio path is driven with an injected poster rather than a live
-HTTP service: what is being tested is the second-voice rule and the
-in-memory contract, not somebody else's HTTP server.
+here, and so is the behaviour recorder that turns an answer's timings into a
+note.
 """
 from __future__ import annotations
 
