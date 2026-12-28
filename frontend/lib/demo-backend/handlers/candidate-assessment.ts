@@ -108,7 +108,7 @@ export const TERMS = {
   checkbox_label: "I agree, and the answers will be my own.",
   consent_version: "2026-12-28.2",
   privacy_policy_version: "2026-12-28",
-  terms_version: "2026-12-28",
+  terms_version: "2026-12-28.2",
 };
 
 /** An assessment begun in an earlier format starts again as an AI interview

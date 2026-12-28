@@ -95,6 +95,16 @@ In a separate commit for the company's lawyer, who has not reviewed it (O-L1); r
 | Privacy 1 and 7 | The voice is deleted once it is text; no video is recorded. One sentence keeps the deletion of any earlier recording when its job closes |
 | Versions | Effective date of both pages, terms and privacy `2026-12-28`, consent `2026-12-28.2` (the start screen, section 8), so an assessment not yet started asks for agreement again |
 
+## 11. Lost connection and credits, 2026-12-28 (Terms version `2026-12-28.2`)
+
+**Legal review:** needed (O-L1). Terms 6 and 10 follow the build document of 27 December 2026 (section 5, "Lost internet"; section 11, credits) as built (`assessment_conversation/returns.py`, `services/credits.py`).
+
+| Place | Change |
+|---|---|
+| Terms 6 | The time no longer "does not stop when the internet connection is lost": the answer is saved every few seconds and the time stops while the candidate is away; 90 seconds without a sign from the screen is a break; the candidate returns through the same link with a new one-time code by email and the interrupted question is replaced with a similar one; two returns within 24 hours, then the assessment ends with the voice deleted, no V-HINT Analysis and no credit. The sentence that a report may be prepared from an abandoned assessment is removed |
+| Terms 10 | Credits are used only when a V-HINT report is ready and visible: 1, 2 or 4 by job level; none when the assessment is sent, completed, not completed or abandoned, or when the report fails. Replaces "used when the candidate completes the assessment" |
+| Versions | `assessment_terms_version` `2026-12-28.2` (a second text on the effective date, so an assessment not yet started agrees to it); the effective date stays 28 December 2026 |
+
 ## 9. What none of these changes touch
 
 No price, refund term or commercial term changes. Removal of inactive profiles is off (`consent_auto_deletion_enabled`), so the policy does not promise it.
