@@ -13,9 +13,8 @@ GONE = re.compile(
     r'|"Sound", "audio"'
 )
 
-#: shortcut: the frontend lane removes its own mentions in parallel; widen to
-#: DEFAULT_ROOTS once that lane has merged.
-ROOTS = tuple(root for root in DEFAULT_ROOTS if "frontend" not in root.parts)
+#: The backend, the frontend and the rest the shared sweep walks.
+ROOTS = DEFAULT_ROOTS
 
 EXEMPT = (
     # This file names what it sweeps for.
@@ -24,6 +23,8 @@ EXEMPT = (
     BACKEND / "tests" / "test_proctoring_catalog.py",
     # Proves a stored row of a dropped identifier is skipped, never an error.
     BACKEND / "tests" / "test_proctoring_report.py",
+    # Proves the consent screen no longer says another voice is noted.
+    BACKEND.parent / "frontend" / "components" / "assessment" / "assessment-consent-screen.test.tsx",
 )
 
 
@@ -36,7 +37,7 @@ def test_the_pattern_matches_a_sample() -> None:
 def test_the_sweep_reaches_the_exempt_files() -> None:
     """Floor: without the exemptions the walk finds every exempt file."""
     hit_files = {hit.split(":")[0].replace("\\", "/") for hit in sweep(GONE, roots=ROOTS)}
-    assert {f"backend/tests/{path.name}" for path in EXEMPT} <= hit_files
+    assert {path.relative_to(BACKEND.parent).as_posix() for path in EXEMPT} <= hit_files
 
 
 def test_nothing_names_the_second_voice_check() -> None:
