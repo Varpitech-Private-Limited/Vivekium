@@ -58,6 +58,7 @@ from app.core.security import AUDIENCE_CANDIDATE, AUDIENCE_ORG
 from app.main import app
 from app.models.user import User
 from app.services import rating
+from app.services.assessment_conversation import clock
 from app.services.vhint import analysis, spec, text_rules
 from app.services.vhint import grades as vhint_grades
 from app.workers import dispatch as dispatch_mod
@@ -430,7 +431,14 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
             "WHERE report_id = :r",
             r=str(report.id),
         )
-        assert dimensions and all(row.assessment_status != "not_assessed" for row in dimensions)
+        assessed = [row for row in dimensions if row.assessment_status != "not_assessed"]
+        if by_candidate:
+            # The coverage closed the interview: every skill was asked.
+            assert dimensions and assessed == dimensions
+        else:
+            # The clock ended it early: what was never asked says so, with its
+            # reason, and is never a weakness (build document section 5).
+            assert assessed and all(row.remark for row in dimensions)
         conversation = await _rows(
             "SELECT contract_digest FROM assessment_conversations WHERE id = :c",
             c=str(state.conversation),
@@ -516,7 +524,8 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
 
 
 async def _expire(state: journey.JourneyState) -> None:
-    """Move the paper past its deadline, as an hour would."""
+    """Move the interview past its deadline (ninety minutes, build document
+    section 5), as the whole allowance and more would."""
     factory = _sessions()
     async with factory() as session:
         async with session.begin():
@@ -524,10 +533,10 @@ async def _expire(state: journey.JourneyState) -> None:
                 await session.execute(
                     text(
                         "UPDATE assessment_conversations SET started_at = started_at - "
-                        "interval '75 minutes', deadline_at = deadline_at - interval '75 minutes' "
+                        "make_interval(mins => :m), deadline_at = deadline_at - make_interval(mins => :m) "
                         "WHERE id = :c"
                     ),
-                    {"c": state.conversation},
+                    {"c": state.conversation, "m": clock.INTERVIEW_MINUTES + 15},
                 )
 
 
