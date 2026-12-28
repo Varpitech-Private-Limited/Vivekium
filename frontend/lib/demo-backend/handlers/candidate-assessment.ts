@@ -100,13 +100,13 @@ const START_SCREEN = [
     "You may speak or type. If you speak, your voice is changed into text and then deleted automatically.",
     "Your text answers become part of your V-HINT Analysis. They cannot be changed after you give them.",
     "For some Join and Stay questions, the employer will see only the topic, not your exact words.",
-    "Please answer in your own words, on one device, and stay on this screen. We note if you leave the screen, paste text, or if another voice is heard.",
+    "Please answer in your own words, on one device, and stay on this screen. We note if you leave the screen or paste text.",
 ];
 export const TERMS = {
   text: START_SCREEN.join("\n"),
   statements: START_SCREEN.filter(Boolean),
   checkbox_label: "I agree, and the answers will be my own.",
-  consent_version: "2026-12-28.2",
+  consent_version: "2026-12-28.3",
   privacy_policy_version: "2026-12-28",
   terms_version: "2026-12-28.2",
 };
@@ -288,7 +288,7 @@ export const CONFIG = {
 
 /** What the candidate is told is noted (`phrasing.candidate_rules`). */
 export const RULES = [
-  "We note if you leave the screen, paste text, or if another voice is heard.",
+  "We note if you leave the screen or paste text.",
   "Please answer on one device.",
 ];
 

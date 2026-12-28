@@ -336,7 +336,4 @@ export interface ProctoringBridge {
   /** The conversation told us it ended (completed or terminated), so
    *  monitoring can stop and media can be released. */
   onConversationEnded(status: "completed" | "terminated"): void;
-  /** The voice capture heard another voice: noted as a fact, once per
-   *  answer, and never more than that (section 5, "Fair checks"). */
-  noteSecondVoice?(): void;
 }

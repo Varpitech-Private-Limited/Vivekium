@@ -98,7 +98,7 @@ function outcome(passed: boolean, microphone = true): SystemCheckOutcome {
 }
 
 const RULES = [
-  "We note if you leave the screen, paste text, or if another voice is heard.",
+  "We note if you leave the screen or paste text.",
   "Please answer on one device.",
 ];
 
