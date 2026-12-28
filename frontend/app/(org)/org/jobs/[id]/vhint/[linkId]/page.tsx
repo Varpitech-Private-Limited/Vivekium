@@ -11,6 +11,8 @@ import { jobApprovalsClient } from "@/lib/job-access-client";
 import { useJobAccess } from "@/lib/use-job-access";
 
 const DECISION = ["hiring_decision"] as const;
+/** `?report=` is an application id or nothing: it is put into API paths. */
+const APPLICATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // The hiring team opens this page in a new tab from the Candidates list, like
 // the resume (owner, 2026-12-28).
@@ -25,7 +27,8 @@ export default function VHintReportPage() {
 
 function ReportPage() {
   const { id, linkId } = useParams<{ id: string; linkId: string }>();
-  const report = useSearchParams().get("report") || linkId;
+  const asked = useSearchParams().get("report");
+  const report = asked && APPLICATION_ID.test(asked) ? asked : linkId;
   const { can } = useJobAccess(id);
   const approvals = React.useMemo(() => jobApprovalsClient(id, linkId), [id, linkId]);
 
