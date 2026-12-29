@@ -85,11 +85,20 @@ def ai_release_check(part: str) -> dict:
 #: carry a signed assessment link.
 _SEAL_LINE = "email_delivery_check sealed"
 
+#: SHA-256 of the DER public key the report may be sealed to (`ops/email-check.pub`).
+#: Any other key is refused, so a run cannot send the report to a key of its choosing.
+OPERATOR_KEY_SHA256 = "14d18415a632e47afd039981a13a1866c5876c0e8b4049f200031349e4720a26"
+
+
+class UnknownOperatorKey(ValueError):
+    """The report may be sealed only to the pinned operator key."""
+
 
 def seal(report: dict, public_key_pem: str) -> str:
     """zlib-compressed JSON under AES-256-GCM, its key under RSA-OAEP-SHA256.
     Base64 of: 2-byte wrapped-key length, wrapped key, 12-byte nonce, ciphertext."""
     import base64
+    import hashlib
     import os
     import zlib
 
@@ -98,6 +107,9 @@ def seal(report: dict, public_key_pem: str) -> str:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     key = serialization.load_pem_public_key(public_key_pem.encode())
+    der = key.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    if hashlib.sha256(der).hexdigest() != OPERATOR_KEY_SHA256:
+        raise UnknownOperatorKey("the report may be sealed only to the pinned operator key")
     secret = AESGCM.generate_key(bit_length=256)
     nonce = os.urandom(12)
     body = AESGCM(secret).encrypt(nonce, zlib.compress(json.dumps(report, default=str).encode(), 9), None)
@@ -134,7 +146,7 @@ def email_delivery_check(email_sha256: list[str], mint_sha256: list[str], public
                 "SELECT encode(sha256(convert_to(lower(trim(c.email)), 'UTF8')), 'hex') AS h, "
                 "       c.email, c.full_name, c.created_at AS candidate_created, "
                 "       c.profile_form_json->'expected_ctc' AS form_expected_ctc, "
-                "       l.id AS link_id, l.created_at AS link_created, l.status, l.source_type, "
+                "       l.id AS link_id, l.created_at AS link_created, l.status, l.source_type, l.assessment_email, "
                 "       l.validation_json->'expected_ctc' AS application_expected_ctc, "
                 "       j.title AS job_title, j.closed_at, j.posting_end_date, t.name AS company, "
                 "       ac.id AS conversation_id, ac.invitation_sent_at, ac.started_at, ac.status AS conv_status "
@@ -168,10 +180,10 @@ def email_delivery_check(email_sha256: list[str], mint_sha256: list[str], public
                 "GROUP BY status, transport ORDER BY status, transport"
             ))).mappings().all()
             jobs = (await session.execute(text(
-                "SELECT kind, state, count(*) AS n, max(updated_at) AS newest "
-                "FROM background_jobs WHERE created_at > now() - interval '3 days' "
+                "SELECT kind, state, failure_class, count(*) AS n, max(updated_at) AS newest "
+                "FROM background_jobs WHERE queued_at > now() - interval '3 days' "
                 "  AND (kind ILIKE '%email%' OR kind ILIKE '%invit%') "
-                "GROUP BY kind, state ORDER BY kind, state"
+                "GROUP BY kind, state, failure_class ORDER BY kind, state"
             ))).mappings().all()
         settings = get_settings()
         minted = [
@@ -200,5 +212,5 @@ def email_delivery_check(email_sha256: list[str], mint_sha256: list[str], public
     # Lines short enough for the log tail the workflow reads; ciphertext only.
     for n, start in enumerate(range(0, len(blob), 800)):
         logger.info("%s part=%d %s", _SEAL_LINE, n, blob[start:start + 800])
-    logger.info("%s parts=%d links=%d emails=%d", _SEAL_LINE, -(-len(blob) // 800), len(report["links"]), len(report["emails"]))
+    logger.info("%s parts=%d", _SEAL_LINE, -(-len(blob) // 800))
     return {"links": len(report["links"]), "emails": len(report["emails"])}
