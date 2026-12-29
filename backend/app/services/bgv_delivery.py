@@ -264,13 +264,18 @@ async def record_outbound(
     trailing argument that closes it.
     """
     log_id = uuid.uuid4()
+    # The job and the application come from the verification's run when it
+    # has one, so the row is scoped like the job's other mail (B1 closure gate).
     await session.execute(
         text(
             "INSERT INTO email_log (id, tenant_id, email_type, recipient_email, "
             " candidate_id, subject, body, status, edited_by_human, "
-            " generated_by_ai, bgv_verification_id, created_at) "
-            "VALUES (:id, :tid, :type, :to, :cid, :subject, :body, :status, "
-            " :edited, :ai, :vid, now())"
+            " generated_by_ai, bgv_verification_id, job_id, job_candidate_link_id, "
+            " created_at) "
+            "SELECT :id, :tid, :type, :to, :cid, :subject, :body, :status, "
+            " :edited, :ai, :vid, r.job_id, r.job_candidate_link_id, now() "
+            "FROM (SELECT 1) one LEFT JOIN bgv_verifications v ON v.id = :vid "
+            "LEFT JOIN bgv_runs r ON r.id = v.bgv_run_id"
         ),
         {
             "id": str(log_id),

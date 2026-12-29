@@ -23,7 +23,7 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import false, or_, select
+from sqlalchemy import and_, false, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser, get_tenant_db, require_capability
@@ -42,7 +42,7 @@ from app.schemas.emails import (
     EmailSendOut,
 )
 from app.services import capabilities as caps
-from app.services import job_access, mail_caps
+from app.services import job_access, job_assessment_retention, mail_caps
 from app.services import assessment_invite, email_outbox, lifecycle_email
 from app.services.audit import audit
 
@@ -310,17 +310,31 @@ async def list_email_log(
     stmt = stmt.where(
         or_(on_visible_job, EmailLog.job_id.is_(None)) if company_mail else on_visible_job
     )
-    # BGV mail is findings: the findings grant, and an open job only (B1).
+    # BGV mail is findings: the findings grant, and an open job only (B1). A
+    # row written with no job is still a closed job's when its verification's
+    # run is, so the closure gate's own predicate asks the run.
     findings = await job_access.scope(session, user, caps.VIEW_BGV_FINDINGS)
     stmt = stmt.where(
         or_(
             EmailLog.email_type.not_in(BGV_EMAIL_TYPES),
-            EmailLog.job_id.in_(
-                select(Job.id).where(findings.clause(Job), Job.closed_at.is_(None))
+            and_(
+                or_(
+                    EmailLog.job_id.in_(
+                        select(Job.id).where(findings.clause(Job), Job.closed_at.is_(None))
+                    ),
+                    EmailLog.job_id.is_(None)
+                    if findings.everywhere and findings.department_id is None
+                    else false(),
+                ),
+                or_(
+                    EmailLog.bgv_verification_id.is_(None),
+                    text(
+                        job_assessment_retention.BGV_ON_OPEN_JOB_SQL.format(
+                            verification="email_log.bgv_verification_id"
+                        )
+                    ),
+                ),
             ),
-            EmailLog.job_id.is_(None)
-            if findings.everywhere and findings.department_id is None
-            else false(),
         )
     )
     rows = (await session.execute(stmt)).scalars().all()
