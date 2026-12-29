@@ -23,3 +23,19 @@ def test_the_email_log_list_hides_it_for_bgv_mail() -> None:
     from app.api import emails
 
     assert "hide_form_link" in inspect.getsource(emails.list_email_log)
+
+
+def test_a_conversation_message_never_shows_the_form_token() -> None:
+    import datetime
+    import uuid
+
+    from app.api import conversations
+
+    row = {
+        "id": uuid.uuid4(), "conversation_id": uuid.uuid4(), "author_party": "employer",
+        "author_user_id": None, "author_name": "Previous employer",
+        "body": "> Please use https://vivekium.com/verify-employment/tok123\nDone.",
+        "channel": "email", "delivery_status": "sent", "created_at": datetime.datetime.now(datetime.timezone.utc),
+    }
+    out = conversations._to_message_out(row, names={})
+    assert "tok123" not in out.body and "verify-employment/(link hidden)" in out.body
