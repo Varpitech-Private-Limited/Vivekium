@@ -98,7 +98,7 @@ aws lambda invoke --function-name vivekium-migrate --payload fileb://grant.json 
 
 ## Backfill: the expected pay a resume states
 
-Resumes parsed before 2026-12-30 carry no stored expected pay, so a candidate with no form answer reads "Not stated" until this runs once after the release. The task `pickready.backfill_resume_expected_pay` (`backend/app/workers/tasks_backfill.py`) reads each stored resume with the same code the parse uses, writes only `stated_expected_pay`, calls no model, is safe to run twice, and logs counts only. It is not scheduled. Send it to the `worker-long` function as an SQS-shaped event with no run id, the shape the release check uses; `batchItemFailures` must be `[]`. Not yet run in production.
+Resumes parsed before 2026-12-30 carry no stored expected pay, so a candidate with no form answer reads "Not stated" until this runs once after the release. The task `pickready.backfill_resume_expected_pay` (`backend/app/workers/tasks_backfill.py`) reads each stored resume with the same code the parse uses, writes only `stated_expected_pay`, calls no model, is safe to run twice, and logs counts only. It is not scheduled. Run the `Backfill expected pay` workflow (`.github/workflows/backfill-expected-pay.yml`, Actions, Run workflow), or send it to the `worker-long` function as an SQS-shaped event with no run id, the shape the release check uses; `batchItemFailures` must be `[]`. Not yet run in production.
 
 ```powershell
 '{"Records":[{"messageId":"backfill-expected-pay","body":"{\"run_id\": \"\", \"task\": \"pickready.backfill_resume_expected_pay\", \"args\": [], \"kwargs\": {}}"}]}' | Set-Content -Encoding ascii backfill.json
