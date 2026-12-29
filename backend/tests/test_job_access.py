@@ -250,7 +250,7 @@ def test_a_lowered_ceiling_applies_on_the_next_request(world: World) -> None:
     world.assign("hiring_manager", "hiring_manager", download_profiles=True)
     world.pin("hiring_manager", download_profiles=True)
     download = DOWNLOAD.format(world.profile)
-    assert world.status("hiring_manager", "GET", download) == 307
+    assert world.status("hiring_manager", "GET", download) == 200
     put = world.call(
         "hr_head", "PUT", f"{API}/companies/me/access/ceilings",
         json={"role": "hiring_manager", "denied": [caps.DOWNLOAD_PROFILES]},
@@ -272,7 +272,7 @@ def test_the_ceiling_of_a_job_role_binds_whoever_serves_in_it(world: World) -> N
     world.assign("admin", "recruiter")
     world.refuse(Role.recruiter, caps.DOWNLOAD_PROFILES)
     assert world.status("admin", "GET", DOWNLOAD.format(world.profile)) == 403
-    assert world.status("admin", "GET", DOWNLOAD.format(world.profile_b)) == 307
+    assert world.status("admin", "GET", DOWNLOAD.format(world.profile_b)) == 200
 
 
 def test_a_ceiling_is_set_from_above_and_never_binds_the_owner(world: World) -> None:
@@ -537,7 +537,8 @@ def test_a_removed_member_loses_the_job_and_every_saved_link(world: World) -> No
     member = add(world, "admin", "recruiter", "recruiter").json()
     saved = [
         f"{API}/jobs/{world.job}", f"{API}/candidates/{world.candidate}/profile",
-        world.call("recruiter", "GET", DOWNLOAD.format(world.profile)).headers["location"],
+        # The document opens on its own address, with no token in it.
+        DOWNLOAD.format(world.profile),
     ]
     for url in saved:
         assert world.status("recruiter", "GET", url) == 200, url
