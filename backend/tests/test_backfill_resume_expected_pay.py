@@ -78,3 +78,25 @@ async def test_apply_stores_the_stated_pay_and_only_that(profiles) -> None:
     # Idempotent: a second run finds the stored one already written.
     _, lines = await backfill.run(apply=True, only=list(profiles.values()), factory=fx.sessions())
     assert lines == ["1 parsed resume(s) read; an expected pay stored for 0"]
+
+
+def test_the_worker_task_applies_the_one_loop_and_logs_counts_only(monkeypatch, caplog) -> None:
+    """Production has no shell: the operator sends this task once. It runs the
+    script's own loop with apply on, and its log line carries counts, no pay."""
+    import logging
+
+    from app.workers import registry, tasks_backfill
+
+    seen: dict = {}
+
+    async def _loop(**kwargs):
+        seen.update(kwargs)
+        return 3, 1
+
+    monkeypatch.setattr(backfill, "backfill", _loop)
+    with caplog.at_level(logging.INFO, logger=tasks_backfill.__name__):
+        assert tasks_backfill.backfill_resume_expected_pay() == {"read": 3, "stored": 1}
+    assert seen["apply"] is True and seen["factory"] is not None
+    assert [r.getMessage() for r in caplog.records] == ["backfill_resume_expected_pay read=3 stored=1"]
+    spec = next(s for s in registry.all_specs() if s.name == "pickready.backfill_resume_expected_pay")
+    assert (spec.max_attempts, spec.rls) == (1, registry.RLS_BYPASS)

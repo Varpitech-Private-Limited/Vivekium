@@ -17,6 +17,7 @@ decides. THERE IS NO NUMBER ON THE LIST: these are words.
 """
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -30,6 +31,9 @@ CTC_BELOW = "Below range"
 #: One lakh, the unit "4 LPA" and "12L" are stated in; one crore, "1.15 Cr".
 _LAKH = 100_000
 _CRORE = 10_000_000
+#: No annual pay is above this. A larger "amount" is a typo or a hostile
+#: string of digits, and is read as no amount rather than as a comparison.
+_MAX_CTC_RUPEES = 100 * _CRORE
 
 #: A number with optional Indian digit grouping, optionally followed by a
 #: crore or lakh/LPA marker. `4,00,000`, `400000`, `4 LPA`, `4.5lpa`, `12L`,
@@ -73,6 +77,8 @@ def parse_ctc_rupees(raw: Any) -> int | None:
         value *= _CRORE
     elif unit or value < 1000:
         value *= _LAKH
+    if not math.isfinite(value) or value > _MAX_CTC_RUPEES:
+        return None  # hundreds of digits float to inf, and int(inf) raises
     return int(round(value))  # 1.15 * one crore is 11499999.99... in floats
 
 
@@ -91,8 +97,9 @@ _EXPECTED_PAY = re.compile(
     r"|expectations?"
     r")(?![a-z])"
     r"[^\S\n]*(?:\([^)\n]{0,30}\))?[^\w\n\u20b9]{0,4}(?:(?:is|of|would\s+be)[^\S\n]+)?"
-    r"(?P<amount>(?:(?:rs\.?|inr)[^\S\n]*|\u20b9[^\S\n]*)?\d[\d,]*(?:\.\d+)?"
-    r"(?:[^\S\n]*(?:-|to)[^\S\n]*\d[\d,]*(?:\.\d+)?)?"
+    # Digit runs are bounded: a resume is untrusted text of any length.
+    r"(?P<amount>(?:(?:rs\.?|inr)[^\S\n]*|\u20b9[^\S\n]*)?\d[\d,]{0,14}(?:\.\d{1,4})?(?![\d,]*\d|\.\d)"
+    r"(?:[^\S\n]*(?:-|to)[^\S\n]*\d[\d,]{0,14}(?:\.\d{1,4})?(?![\d,]*\d|\.\d))?"
     r"(?:[^\S\n]*(?:crores?|cr\b\.?|lakhs?|lacs?|lpa|l\b))?"
     r"(?:[^\S\n]*(?:per\s+annum|p\.\s?a\.?|per\s+year|annually))?)",
     re.IGNORECASE,
@@ -109,7 +116,7 @@ def stated_expected_pay(resume_text: Any) -> str | None:
     if not resume_text:
         return None
     match = _EXPECTED_PAY.search(str(resume_text))
-    return match.group("amount").strip() if match else None
+    return match.group("amount").strip().rstrip(",") if match else None
 
 
 def ctc_match(expected_ctc: Any, compensation: Any) -> str | None:

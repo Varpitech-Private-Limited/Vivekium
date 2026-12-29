@@ -3,6 +3,10 @@
     python -m app.scripts.backfill_resume_expected_pay            # dry run
     python -m app.scripts.backfill_resume_expected_pay --apply [--profile <uuid> ...]
 
+Production has no shell: there the same loop runs as the worker task
+`pickready.backfill_resume_expected_pay` (`workers/tasks_backfill.py`), sent
+one message once after the release.
+
 DRY RUN IS THE DEFAULT. Without `--apply` nothing is written: the count of
 resumes that state an expected pay is printed.
 
@@ -53,12 +57,14 @@ _WRITE = """
 """
 
 
-async def run(
+async def backfill(
     *,
     apply: bool,
     only: list[uuid.UUID] | None = None,
     factory: async_sessionmaker[AsyncSession] | None = None,
-) -> tuple[int, list[str]]:
+) -> tuple[int, int]:
+    """(resumes read, resumes that state an expected pay). The one loop, for
+    this script and the `pickready.backfill_resume_expected_pay` task."""
     sessions = factory or get_session_factory()
     key = recruiter_columns.RESUME_EXPECTED_PAY_KEY
     after: uuid.UUID | None = None
@@ -92,6 +98,16 @@ async def run(
             break
         read += len(rows)
         after = rows[-1][0]
+    return read, stated
+
+
+async def run(
+    *,
+    apply: bool,
+    only: list[uuid.UUID] | None = None,
+    factory: async_sessionmaker[AsyncSession] | None = None,
+) -> tuple[int, list[str]]:
+    read, stated = await backfill(apply=apply, only=only, factory=factory)
     verb = "stored for" if apply else "would be stored for"
     return 0, [f"{read} parsed resume(s) read; an expected pay {verb} {stated}"]
 

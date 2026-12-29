@@ -246,6 +246,7 @@ EXPECTED_QUEUE = {
     "pickready.start_bgv_runs": Queue.DATA_DUTIES,
     "pickready.release_check": Queue.DATA_DUTIES,
     "pickready.ai_release_check": Queue.DATA_DUTIES,
+    "pickready.backfill_resume_expected_pay": Queue.DATA_DUTIES,
 }
 
 

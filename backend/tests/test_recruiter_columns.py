@@ -93,6 +93,38 @@ def test_no_expected_pay_is_read_where_none_is_stated(resume):
     assert rc.stated_expected_pay(resume) is None
 
 
+_HUNDREDS_OF_DIGITS = "9" * 400
+
+
+@pytest.mark.parametrize(
+    "raw", [_HUNDREDS_OF_DIGITS, f"{_HUNDREDS_OF_DIGITS} crore", "1" + "0" * 400, "101 crore"]
+)
+def test_an_amount_past_any_pay_is_no_amount_and_never_raises(raw):
+    """400 digits float to inf, and int(inf) raises: it would break the list."""
+    assert rc.parse_ctc_rupees(raw) is None
+    assert rc.compensation_word(raw, 2_500_000, 3_000_000) == rc.COMPENSATION_NOT_STATED
+
+
+def test_the_ceiling_itself_is_still_an_amount():
+    assert rc.parse_ctc_rupees("100 crore") == 1_000_000_000
+
+
+@pytest.mark.parametrize(
+    "resume",
+    [
+        f"Expected pay: {_HUNDREDS_OF_DIGITS}",
+        "Expected CTC: 1," + ",".join(["00"] * 200),
+        "Expected CTC: 1.123456 Cr",
+    ],
+)
+def test_a_resume_amount_past_the_bound_is_not_read(resume):
+    assert rc.stated_expected_pay(resume) is None
+
+
+def test_a_trailing_comma_is_not_part_of_the_amount():
+    assert rc.stated_expected_pay("Expected CTC: 25,00,000, negotiable") == "25,00,000"
+
+
 def test_the_stored_key_is_one_the_compensation_guard_strips():
     from app.services import compensation_guard
 
