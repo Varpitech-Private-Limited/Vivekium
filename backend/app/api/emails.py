@@ -23,13 +23,13 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import or_, select
+from sqlalchemy import false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser, get_tenant_db, require_capability
 from app.core.config import get_settings
 from app.models.candidate import Candidate, JobCandidateLink
-from app.models.email_log import LEADER_EMAIL_TYPES, EmailLog
+from app.models.email_log import BGV_EMAIL_TYPES, LEADER_EMAIL_TYPES, EmailLog
 from app.models.job import Job
 from app.models.tenant import Tenant
 from app.models.user import User
@@ -309,6 +309,19 @@ async def list_email_log(
     company_mail = scope.everywhere and scope.department_id is None
     stmt = stmt.where(
         or_(on_visible_job, EmailLog.job_id.is_(None)) if company_mail else on_visible_job
+    )
+    # BGV mail is findings: the findings grant, and an open job only (B1).
+    findings = await job_access.scope(session, user, caps.VIEW_BGV_FINDINGS)
+    stmt = stmt.where(
+        or_(
+            EmailLog.email_type.not_in(BGV_EMAIL_TYPES),
+            EmailLog.job_id.in_(
+                select(Job.id).where(findings.clause(Job), Job.closed_at.is_(None))
+            ),
+            EmailLog.job_id.is_(None)
+            if findings.everywhere and findings.department_id is None
+            else false(),
+        )
     )
     rows = (await session.execute(stmt)).scalars().all()
     return [EmailLogOut.model_validate(r) for r in rows]

@@ -76,6 +76,9 @@ EMAIL_TYPE_MESSAGE_NOTIFICATION = "message_notification"
 # request-and-undertaking to a candidate who has not consented to download.
 EMAIL_TYPE_BGV_NOTICE = "bgv_notice"
 EMAIL_TYPE_REPORT_ACCESS_REQUEST = "report_access_request"
+#: BGV mail: a company reads it only with `view_bgv_findings`, and never for a
+#: closed job (B1, 2026-12-29: kept for the candidate, not the company).
+BGV_EMAIL_TYPES: tuple[str, ...] = (EMAIL_TYPE_BGV_VERIFICATION, EMAIL_TYPE_BGV_NOTICE)
 
 # The closed role (migration 0153): fixed copy from `services/closure_emails`.
 EMAIL_TYPE_APPLICATION_CLOSED = "application_closed"

@@ -66,6 +66,7 @@ from app.services import (
     conversations,
     direct_uploads,
     job_access,
+    job_assessment_retention,
     object_storage,
 )
 from app.workers.dispatch import dispatch_after_commit
@@ -282,6 +283,10 @@ async def _load_conversation(
         {"conversation_id": conversation_id},
     )
     if findings:
+        # A closed job's BGV stays for the candidate (B1), never for the company.
+        await job_assessment_retention.require_bgv_readable(
+            session, user, conversation["bgv_verification_id"]
+        )
         await bgv_workflow.record_findings_read(
             session, user, candidate_id=conversation["candidate_id"]
         )
@@ -303,7 +308,12 @@ async def _readable(session: AsyncSession, user: CurrentUser) -> tuple[str, dict
     return (
         "EXISTS (SELECT 1 FROM job_candidate_links l JOIN jobs j ON j.id = l.job_id "
         "WHERE l.candidate_id = c.candidate_id AND l.tenant_id = c.tenant_id "
-        f"AND CASE WHEN c.kind = :bgv_kind THEN {bgv} ELSE {talk} END)",
+        f"AND CASE WHEN c.kind = :bgv_kind THEN {bgv} ELSE {talk} END) "
+        "AND (c.kind <> :bgv_kind OR c.bgv_verification_id IS NULL OR "
+        + job_assessment_retention.BGV_ON_OPEN_JOB_SQL.format(
+            verification="c.bgv_verification_id"
+        )
+        + ")",
         {**talk_params, **bgv_params, "bgv_kind": KIND_BGV},
     )
 
