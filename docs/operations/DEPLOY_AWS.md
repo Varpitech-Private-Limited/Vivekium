@@ -96,6 +96,20 @@ aws lambda invoke --function-name vivekium-migrate --payload fileb://grant.json 
 
 `grant-result.json` holds `status` (0 done or dry run, 2 refused) and the sentence explaining it.
 
+## Backfill: the expected pay a resume states
+
+Resumes parsed before 2026-12-30 carry no stored expected pay, so a candidate with no form answer reads "Not stated" until this runs once after the release. The task `pickready.backfill_resume_expected_pay` (`backend/app/workers/tasks_backfill.py`) reads each stored resume with the same code the parse uses, writes only `stated_expected_pay`, calls no model, is safe to run twice, and logs counts only. It is not scheduled. Run the `Backfill expected pay` workflow (`.github/workflows/backfill-expected-pay.yml`, Actions, Run workflow), or send it to the `worker-long` function as an SQS-shaped event with no run id, the shape the release check uses; `batchItemFailures` must be `[]`. Not yet run in production.
+
+```powershell
+'{"Records":[{"messageId":"backfill-expected-pay","body":"{\"run_id\": \"\", \"task\": \"pickready.backfill_resume_expected_pay\", \"args\": [], \"kwargs\": {}}"}]}' | Set-Content -Encoding ascii backfill.json
+```
+
+```powershell
+aws lambda invoke --function-name vivekium-worker-long --qualifier live --payload fileb://backfill.json --profile vivekium-admin --region ap-south-1 backfill-result.json
+```
+
+The function log line `backfill_resume_expected_pay read= stored=` gives the counts.
+
 ## Region
 
 `ap-south-1` is the owner's choice (register I-30, I-44): the product bills in INR and its candidates and their personal data are in India. The region reaches Terraform as `TF_VAR_region` from the repository variable `AWS_REGION` and `infra/production/terraform.tfvars`.

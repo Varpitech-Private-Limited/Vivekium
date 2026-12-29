@@ -114,13 +114,14 @@ class RankedCandidateOut(BaseModel):
     compensation_label: str | None = None
     #: Where an unfinished candidate stands (`job_candidates.progress`).
     progress_state: Literal[
-        "not_invited", "invited", "not_started", "in_progress", "stopped", "writing",
-        "waiting_credits", "failed", "completed", "finished",
+        "not_invited", "sending", "invited", "not_delivered", "not_started", "in_progress",
+        "stopped", "writing", "waiting_credits", "failed", "completed", "finished",
     ]
     #: The exact words shown for it; None once the analysis is finished.
     progress: str | None = None
     can_send_assessment: bool = False
-    can_correct_address: bool = False
+    #: Email not delivered and not started: the email can be sent again.
+    can_send_again: bool = False
     can_compare: bool = False
 
     status: str

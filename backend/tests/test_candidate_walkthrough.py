@@ -48,11 +48,12 @@ def test_ticked_documents_become_the_document_facts() -> None:
     block = facts.compute(
         application={}, profile={av.DOCUMENTS_KEY: ticked}, pay_min_inr=None,
         pay_max_inr=None, joining_window_days=None, work_mode=None, work_location=None,
+        parsed_fields=None,
     )
     assert block["documents"] == {"pan": "Yes", "aadhaar": "No", "pf_uan": "Yes"}
     unanswered = facts.compute(
         application={}, profile={}, pay_min_inr=None, pay_max_inr=None,
-        joining_window_days=None, work_mode=None, work_location=None,
+        joining_window_days=None, work_mode=None, work_location=None, parsed_fields=None,
     )
     assert set(unanswered["documents"].values()) == {facts.NOT_ANSWERED}
 

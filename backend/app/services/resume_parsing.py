@@ -27,7 +27,9 @@ has to learn about it.
 COMPENSATION NEVER REACHES THE EXTRACTION MODEL. The resume is passed through
 `compensation_guard.redact_text` before the call: a "Current CTC" line is not
 a skill, a qualification or an employment record, and the extraction schema
-has no field it could land in.
+has no field it could land in. The expected pay a resume states is read by
+code instead (`recruiter_columns.stated_expected_pay`) and stored beside the
+parsed fields, so the Candidates list can show it when no form states it.
 """
 from __future__ import annotations
 
@@ -41,7 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from app.models import Profile
-from app.services import compensation_guard, llm_router
+from app.services import compensation_guard, llm_router, recruiter_columns
 from app.services.activity import events as ev
 from app.services.activity.stream import ActivityStream
 from app.services.embeddings import EmbeddingError, embed, provenance_for
@@ -387,6 +389,9 @@ async def parse_resume(
         parsed = dict(_EMPTY_PARSED_FIELDS)
 
     profile.resume_text = resume_text
+    # Read by code, never by the model, which sees the resume with pay removed.
+    if stated := recruiter_columns.stated_expected_pay(resume_text):
+        parsed = {**parsed, recruiter_columns.RESUME_EXPECTED_PAY_KEY: stated}
     profile.parsed_fields_json = parsed
     if intake_scan is not None:
         profile.intake_scan_json = intake_scan.as_json()

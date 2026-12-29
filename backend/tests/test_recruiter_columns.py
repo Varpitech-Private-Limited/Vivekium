@@ -29,6 +29,17 @@ from app.services import recruiter_columns as rc
         ("18", 1_800_000),              # bare small number reads as lakhs
         ("999", 99_900_000),            # still under the 1000 threshold
         ("1000", 1000),                 # at 1000, rupees as typed
+        ("1.15 crore", 11_500_000),     # the owner's resume: once read as 1.15 lakh
+        ("Rs 1.15 crore", 11_500_000),
+        ("1.15 Cr", 11_500_000),
+        ("1.15 Cr.", 11_500_000),
+        ("\u20b91.15cr", 11_500_000),
+        ("2 crores", 20_000_000),
+        ("INR 1.2 Cr per annum", 12_000_000),
+        ("1,15,00,000", 11_500_000),    # crore in Indian digit grouping
+        ("INR 1,15,00,000 p.a.", 11_500_000),
+        ("115 lakh", 11_500_000),
+        ("115 lakh per annum", 11_500_000),
     ],
 )
 def test_ctc_parsing_reads_what_candidates_actually_type(raw, expected):
@@ -38,6 +49,88 @@ def test_ctc_parsing_reads_what_candidates_actually_type(raw, expected):
 @pytest.mark.parametrize("raw", [None, "", "   ", "negotiable", "N/A", "-"])
 def test_ctc_parsing_refuses_a_non_answer(raw):
     assert rc.parse_ctc_rupees(raw) is None
+
+
+def test_a_crore_expectation_is_above_a_lakh_budget():
+    """The owner's report: "Rs 1.15 crore" against a 25 lakh budget read Matching."""
+    assert rc.compensation_word("Rs 1.15 crore", 2_500_000, 3_000_000) == rc.COMPENSATION_NOT_MATCHING
+    assert rc.ctc_match("1.15 Cr", _RANGE) == rc.CTC_ABOVE
+
+
+# ── stated_expected_pay (the resume, read by code) ───────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("resume", "stated"),
+    [
+        ("Asha Rao\nExpected pay: Rs 1.15 crore\nSkills: Kafka", "Rs 1.15 crore"),
+        ("Current CTC: 18 LPA\nExpected CTC - 25 LPA (negotiable)", "25 LPA"),
+        ("Current CTC 18 LPA | Expected CTC 22-25 LPA", "22-25 LPA"),
+        ("Expected Salary (Annual): \u20b9 1.15 Cr.", "\u20b9 1.15 Cr."),
+        ("Salary Expectation: INR 30,00,000 per annum", "INR 30,00,000 per annum"),
+        ("Expectation: 40 lakh per annum", "40 lakh per annum"),
+        ("Expected C.T.C.: 1.2 Cr", "1.2 Cr"),
+    ],
+)
+def test_the_resume_expected_pay_is_read_as_written(resume, stated):
+    assert rc.stated_expected_pay(resume) == stated
+
+
+@pytest.mark.parametrize(
+    "resume",
+    [
+        None,
+        "",
+        "Current CTC: 18 LPA",                       # current pay is not an expectation
+        "Present salary Rs 12,00,000 per annum",
+        "Expectations: to grow in a product team",   # no amount
+        "Expected CTC: as per company norms",
+        "I expected the migration to take 3 months",
+        "Expected\n25 LPA",                          # a label and an amount on different lines
+    ],
+)
+def test_no_expected_pay_is_read_where_none_is_stated(resume):
+    assert rc.stated_expected_pay(resume) is None
+
+
+_HUNDREDS_OF_DIGITS = "9" * 400
+
+
+@pytest.mark.parametrize(
+    "raw", [_HUNDREDS_OF_DIGITS, f"{_HUNDREDS_OF_DIGITS} crore", "1" + "0" * 400, "101 crore"]
+)
+def test_an_amount_past_any_pay_is_no_amount_and_never_raises(raw):
+    """400 digits float to inf, and int(inf) raises: it would break the list."""
+    assert rc.parse_ctc_rupees(raw) is None
+    assert rc.compensation_word(raw, 2_500_000, 3_000_000) == rc.COMPENSATION_NOT_STATED
+
+
+def test_the_ceiling_itself_is_still_an_amount():
+    assert rc.parse_ctc_rupees("100 crore") == 1_000_000_000
+
+
+@pytest.mark.parametrize(
+    "resume",
+    [
+        f"Expected pay: {_HUNDREDS_OF_DIGITS}",
+        "Expected CTC: 1," + ",".join(["00"] * 200),
+        "Expected CTC: 1.123456 Cr",
+    ],
+)
+def test_a_resume_amount_past_the_bound_is_not_read(resume):
+    assert rc.stated_expected_pay(resume) is None
+
+
+def test_a_trailing_comma_is_not_part_of_the_amount():
+    assert rc.stated_expected_pay("Expected CTC: 25,00,000, negotiable") == "25,00,000"
+
+
+def test_the_stored_key_is_one_the_compensation_guard_strips():
+    from app.services import compensation_guard
+
+    assert compensation_guard.strip_keys({rc.RESUME_EXPECTED_PAY_KEY: "25 LPA", "skills": []}) == {
+        "skills": []
+    }
 
 
 # ── ctc_match ────────────────────────────────────────────────────────────────

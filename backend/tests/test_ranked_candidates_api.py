@@ -164,6 +164,23 @@ def test_pay_notice_and_education_read_from_the_form_then_the_resume(client, ten
     assert resume_row["expected_pay"] is None
 
 
+def test_an_uploaded_resume_states_its_expected_pay_in_crore(client, tenant_a) -> None:
+    """The owner's report: two Data Bank uploads stating "Rs 1.15 crore" read
+    "Not stated" and "Matching". The resume's own statement (read by code at
+    parse time) is shown, and 1.15 crore is above a 25 lakh budget."""
+    from app.services.recruiter_columns import RESUME_EXPECTED_PAY_KEY
+
+    set_pay(tenant_a, pay_max=2_500_000, pay_limit=3_000_000)
+    uploaded = add_link(
+        tenant_a, name="Uploaded", parsed_fields={RESUME_EXPECTED_PAY_KEY: "Rs 1.15 crore"},
+    )
+    typed = add_link(tenant_a, name="Typed", validation={"expected_ctc": "Rs 1.15 crore"})
+    page = _page(client, tenant_a)
+    assert _row(page, uploaded)["expected_pay"] == "Rs 1.15 crore"
+    assert _row(page, uploaded)["compensation_label"] == "Not matching"
+    assert _row(page, typed)["compensation_label"] == "Not matching"
+
+
 # ── Where an unfinished candidate stands ─────────────────────────────────────
 
 
@@ -185,6 +202,37 @@ def test_each_unfinished_candidate_says_exactly_where_they_stand(client, tenant_
         assert _row(page, link)["decision_options"] == []
         assert _row(page, link)["can_compare"] is False
     assert page["under_process"] == 3
+
+
+def test_invitation_sent_only_once_the_email_service_accepted_it(client, tenant_a) -> None:
+    """Owner 2026-12-30: "Invitation sent" only after the email service
+    accepts it; otherwise "Email not delivered", which can be sent again."""
+    sent = add_link(tenant_a, name="Sent", invited_days_ago=2)
+    invited = {"status": "assessment_invited", "invited_days_ago": 2}
+    bounced = add_link(tenant_a, name="Bounced", **invited, invitation_email="bounced")
+    queued = add_link(tenant_a, name="Queued", status="assessment_invited",
+                      invited_days_ago=0.001, invitation_email="queued", email_minutes_ago=1)
+    stuck = add_link(tenant_a, name="Stuck", **invited, invitation_email="processing")
+    none = add_link(tenant_a, name="No email", **invited, invitation_email=None)
+    # Moved on from the invitation: the words stay, Send again does not.
+    moved = add_link(tenant_a, name="Moved", status="shortlisted", invited_days_ago=2,
+                     invitation_email="failed")
+    page = _page(client, tenant_a)
+    words = {
+        link: (_row(page, link)["progress_state"], _row(page, link)["progress"],
+               _row(page, link)["can_send_again"])
+        for link in (bounced, queued, stuck, none, moved)
+    }
+    assert _row(page, sent)["progress"].startswith("Invitation sent ")
+    assert _row(page, sent)["can_send_again"] is False
+    assert words == {
+        bounced: ("not_delivered", "Email not delivered", True),
+        queued: ("sending", "Sending invitation", False),
+        stuck: ("not_delivered", "Email not delivered", True),
+        none: ("not_delivered", "Email not delivered", True),
+        moved: ("not_delivered", "Email not delivered", False),
+    }
+    assert page["under_process"] == 6
 
 
 def test_an_invitation_after_the_jobs_30_days_reads_not_started(client, tenant_a) -> None:

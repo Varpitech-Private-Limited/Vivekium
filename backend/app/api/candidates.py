@@ -3,7 +3,6 @@ interview scheduling (FR-4.3/4.4, FR-7.x, FR-8.x)."""
 import base64
 import html
 import uuid
-from urllib.parse import urlencode
 from datetime import datetime, timezone
 
 from fastapi import (
@@ -12,11 +11,9 @@ from fastapi import (
     Form,
     HTTPException,
     Query,
-    Request,
     status,
 )
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
-import jwt
+from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
@@ -72,10 +69,18 @@ from app.services.resume_storage import (
 )
 from app.services import direct_uploads
 from app.services.projects import reading
-from app.services.resume_access import issue_resume_token, verify_resume_token
 from app.workers.dispatch import dispatch_after_commit
 
 router = APIRouter()
+
+#: Every document a hiring team opens in a tab: never cached, never named to
+#: another site in a Referer, never sniffed into another type.
+DOCUMENT_HEADERS = {
+    "Cache-Control": "private, no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
+
 
 async def _get_link(
     session: AsyncSession, user: CurrentUser, link_id: uuid.UUID
@@ -409,28 +414,23 @@ h2{{font-size:1.1rem;margin:1.5rem 0 .5rem;border-bottom:1px solid #bbb;padding-
 p{{margin:.55rem 0;white-space:pre-wrap}}table{{width:100%;border-collapse:collapse;margin:1rem 0}}
 td{{border:1px solid #bbb;padding:.45rem;vertical-align:top}}
 @media(max-width:700px){{body{{margin:0;padding:24px;box-shadow:none}}}}
-</style></head><body>{body}</body></html>"""
+</style></head><body>{body}</body></html>""",
+        headers=DOCUMENT_HEADERS,
     )
 
 
 @router.get("/profiles/{profile_id}/resume-file")
 async def resume_file(
-    request: Request,
     profile_id: uuid.UUID,
     download: bool = Query(default=False),
-    access_token: str | None = Query(default=None),
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> Response:
-    """Proxy an authorized resume without exposing a raw storage URL.
+    """Stream an authorized resume without exposing a raw storage URL.
 
-    The token round trip below redirects to THIS route. The target is taken
-    from `request.url.path`, never written out by hand: this router is mounted
-    at `/api/v1` only, and a hardcoded `/api/v2/candidates/...` here meant every
-    resume view and every download 307ed to a path that does not exist and
-    404ed. It read as a broken file (or, since only PDFs take this path while
-    DOCX goes to `resume-preview`, as a broken FORMAT) rather than as a broken
-    URL. Deriving the path means the mount and the redirect cannot drift again.
+    The session cookie is the only credential: the address carries the profile
+    id and nothing else, so a copied or remembered link opens nothing without
+    a signed-in session that may see this profile.
     """
     profile = await session.get(Profile, profile_id)
     if profile is None or not profile.resume_url:
@@ -443,22 +443,6 @@ async def resume_file(
         await job_access.require_route(
             session, user, caps.DOWNLOAD_PROFILES, {"profile_id": profile_id}
         )
-    if access_token is None:
-        query = urlencode(
-            {
-                "download": str(download).lower(),
-                "access_token": issue_resume_token(profile_id, user.tenant_id),
-            }
-        )
-        return RedirectResponse(
-            url=f"{request.url.path}?{query}",
-            status_code=status.HTTP_307_TEMPORARY_REDIRECT,
-            headers={"Cache-Control": "private, no-store"},
-        )
-    try:
-        verify_resume_token(access_token, profile_id, user.tenant_id)
-    except jwt.PyJWTError as exc:
-        raise HTTPException(status_code=403, detail="Resume link is invalid or expired") from exc
     try:
         content = await fetch_resume_bytes(profile)
     except ResumeStorageError as exc:
@@ -483,8 +467,7 @@ async def resume_file(
         media_type=profile.resume_mime_type or "application/octet-stream",
         headers={
             "Content-Disposition": f'{disposition}; filename="{filename}"',
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
+            **DOCUMENT_HEADERS,
         },
     )
 

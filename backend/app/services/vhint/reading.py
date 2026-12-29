@@ -269,12 +269,17 @@ async def _earlier(
             content[join_stay.SECTION_KEY],
             await bgv_runs.section(session, link.id) if findings else None,
         )
-    stated = content["facts"] if content is not None else facts.compute(
-        application=link.validation_json,
-        profile=candidate.profile_form_json if candidate else None,
-        pay_min_inr=None, pay_max_inr=None, joining_window_days=None,
-        work_mode=None, work_location=None,
-    )
+    if content is not None:
+        stated = content["facts"]
+    else:
+        resume = await session.get(Profile, link.profile_id) if link.profile_id else None
+        stated = facts.compute(
+            application=link.validation_json,
+            profile=candidate.profile_form_json if candidate else None,
+            pay_min_inr=None, pay_max_inr=None, joining_window_days=None,
+            work_mode=None, work_location=None,
+            parsed_fields=resume.parsed_fields_json if resume else None,
+        )
     asked = {
         key: None if value == facts.NOT_SET else value
         for key, value in (stated.get("requirements") or {}).items()

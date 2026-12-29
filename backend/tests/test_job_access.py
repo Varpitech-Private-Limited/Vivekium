@@ -101,7 +101,7 @@ def test_view_without_download(world: World) -> None:
     world.assign("recruiter", "recruiter", download_profiles=False, download_reports=False)
     assert world.status("recruiter", "GET", f"{API}/candidates/{world.candidate}/profile") == 200
     shown = f"{API}/candidates/profiles/{world.profile}/resume-file"
-    assert world.status("recruiter", "GET", shown) == 307
+    assert world.status("recruiter", "GET", shown) == 200
     assert world.status("recruiter", "GET", DOWNLOAD.format(world.profile)) == 403
     assert world.status("recruiter", "GET", f"{V2}/vhint/links/{world.link}/pdf") == 403
     # Readable, and simply not written yet: the answer says what it waits for.
@@ -111,13 +111,22 @@ def test_view_without_download(world: World) -> None:
     )
 
 
+def test_no_view_means_no_resume_in_a_tab(world: World) -> None:
+    """The tab the resume opens in is refused like the screen it came from.
+    The address carries no token, so nothing but this check stands between a
+    remembered link and the file."""
+    world.assign("recruiter", "recruiter", view_review_screen=False)
+    for reading in ("resume-file", "resume-preview"):
+        path = f"{API}/candidates/profiles/{world.profile}/{reading}"
+        assert world.status("recruiter", "GET", path) == 403, reading
+
+
 def test_a_download_is_audited_and_a_refused_one_is_not(world: World) -> None:
     world.assign("recruiter", "recruiter")
     world.assign("interviewer", "interview_manager")
     assert world.status("interviewer", "GET", DOWNLOAD.format(world.profile)) == 403
     assert world.audit("candidate_profile.downloaded") == []
-    first = world.call("recruiter", "GET", DOWNLOAD.format(world.profile))
-    assert world.status("recruiter", "GET", first.headers["location"]) == 200
+    assert world.status("recruiter", "GET", DOWNLOAD.format(world.profile)) == 200
     [row] = world.audit("candidate_profile.downloaded")
     assert (row["actor_user_id"], row["job_id"], row["candidate_id"]) == (
         world.people["recruiter"], world.job, world.candidate,
@@ -241,7 +250,7 @@ def test_a_lowered_ceiling_applies_on_the_next_request(world: World) -> None:
     world.assign("hiring_manager", "hiring_manager", download_profiles=True)
     world.pin("hiring_manager", download_profiles=True)
     download = DOWNLOAD.format(world.profile)
-    assert world.status("hiring_manager", "GET", download) == 307
+    assert world.status("hiring_manager", "GET", download) == 200
     put = world.call(
         "hr_head", "PUT", f"{API}/companies/me/access/ceilings",
         json={"role": "hiring_manager", "denied": [caps.DOWNLOAD_PROFILES]},
@@ -263,7 +272,7 @@ def test_the_ceiling_of_a_job_role_binds_whoever_serves_in_it(world: World) -> N
     world.assign("admin", "recruiter")
     world.refuse(Role.recruiter, caps.DOWNLOAD_PROFILES)
     assert world.status("admin", "GET", DOWNLOAD.format(world.profile)) == 403
-    assert world.status("admin", "GET", DOWNLOAD.format(world.profile_b)) == 307
+    assert world.status("admin", "GET", DOWNLOAD.format(world.profile_b)) == 200
 
 
 def test_a_ceiling_is_set_from_above_and_never_binds_the_owner(world: World) -> None:
@@ -528,7 +537,8 @@ def test_a_removed_member_loses_the_job_and_every_saved_link(world: World) -> No
     member = add(world, "admin", "recruiter", "recruiter").json()
     saved = [
         f"{API}/jobs/{world.job}", f"{API}/candidates/{world.candidate}/profile",
-        world.call("recruiter", "GET", DOWNLOAD.format(world.profile)).headers["location"],
+        # The document opens on its own address, with no token in it.
+        DOWNLOAD.format(world.profile),
     ]
     for url in saved:
         assert world.status("recruiter", "GET", url) == 200, url

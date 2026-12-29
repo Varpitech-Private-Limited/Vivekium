@@ -70,7 +70,7 @@ function row(overrides: Partial<RankedCandidate>): RankedCandidate {
     progress_state: "finished",
     progress: null,
     can_send_assessment: false,
-    can_correct_address: false,
+    can_send_again: false,
     can_compare: true,
     decision_label: null,
     decision_options: [
@@ -185,6 +185,36 @@ describe("the rows", () => {
     expect(link.getAttribute("href")).toBe("/org/jobs/j1/vhint/l-Mira");
   });
 
+  it("sends again an assessment email that was not delivered, to the address it shows", async () => {
+    api.apiGet.mockResolvedValue(
+      page([unfinished("Ravi", { email: "ravi@mailbox.in", progress_state: "not_delivered", progress: "Email not delivered", can_send_again: true })]),
+    );
+    api.apiPost.mockResolvedValue({ queued: true });
+    render(<CandidateRankingTable jobId="j1" canSend />);
+    const ravi = (await screen.findByText("Ravi")).closest("tr") as HTMLElement;
+    expect(within(ravi).getByText("Email not delivered")).toBeTruthy();
+    fireEvent.click(within(ravi).getByRole("button", { name: "Send again" }));
+    const dialog = await screen.findByRole("dialog");
+    const input = within(dialog).getByLabelText("Email address") as HTMLInputElement;
+    expect(input.value).toBe("ravi@mailbox.in");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+    await waitFor(() =>
+      expect(api.apiPost).toHaveBeenCalledWith("/pipeline/applications/l-Ravi/assessment-email", { email: "ravi@mailbox.in" }),
+    );
+  });
+
+  it("offers no Send again while the invitation is being sent or was sent", async () => {
+    api.apiGet.mockResolvedValue(
+      page([
+        unfinished("Ravi", { progress_state: "sending", progress: "Sending invitation" }),
+        unfinished("Asha", { progress_state: "invited", progress: "Invitation sent 28 Dec 2026" }),
+      ]),
+    );
+    render(<CandidateRankingTable jobId="j1" canSend />);
+    expect(await screen.findByText("Sending invitation")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Send again" })).toBeNull();
+  });
+
   it("asks for the report again from a failed one", async () => {
     api.apiGet.mockResolvedValue(page([unfinished("Ravi", { progress_state: "failed", progress: "Report failed" })]));
     api.apiPost.mockResolvedValue({});
@@ -279,6 +309,18 @@ describe("Compare candidates", () => {
     const open = screen.getByRole("link", { name: /Open the report of Cand B, opens in a new tab/ });
     expect(open.getAttribute("target")).toBe("_blank");
     expect(open.getAttribute("href")).toBe("/org/jobs/j1/vhint/c1");
+  });
+});
+
+describe("Profile", () => {
+  it("shows the email address as a mailto link", async () => {
+    api.apiGet.mockResolvedValue(page([row({ full_name: "Asha", email: "asha@example.com" })]));
+    render(<CandidateRankingTable jobId="j1" />);
+    fireEvent.keyDown(await screen.findByRole("button", { name: "More for Asha" }), { key: "Enter" });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Profile" }));
+    const link = screen.getByRole("link", { name: "asha@example.com" });
+    expect(link.getAttribute("href")).toBe("mailto:asha@example.com");
+    expect(screen.getByText("Email")).toBeTruthy();
   });
 });
 

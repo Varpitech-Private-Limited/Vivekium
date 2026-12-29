@@ -104,6 +104,7 @@ def test_facts_compare_in_words() -> None:
         joining_window_days=30,
         work_mode=None,
         work_location=None,
+        parsed_fields=None,
     )
     assert out["expected_pay"]["vs_requirement"] == "Above range"
     assert out["notice"]["vs_requirement"] == "Longer than required"

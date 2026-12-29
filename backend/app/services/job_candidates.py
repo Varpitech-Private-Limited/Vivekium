@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import text
@@ -153,7 +153,9 @@ _GRADES_WITHHELD: dict[str, Any] = {
 # ── Where an unfinished candidate stands (section 10) ───────────────────────
 
 STATE_NOT_INVITED = "not_invited"
+STATE_SENDING = "sending"
 STATE_INVITED = "invited"
+STATE_NOT_DELIVERED = "not_delivered"
 STATE_NOT_STARTED = "not_started"
 STATE_IN_PROGRESS = "in_progress"
 STATE_STOPPED = "stopped"
@@ -164,7 +166,9 @@ STATE_COMPLETED = "completed"
 STATE_FINISHED = "finished"
 
 PROGRESS_NOT_INVITED = "Not invited"
+PROGRESS_SENDING = "Sending invitation"
 PROGRESS_INVITED = "Invitation sent {day}"
+PROGRESS_NOT_DELIVERED = "Email not delivered"
 PROGRESS_NOT_STARTED = "Assessment not started"
 PROGRESS_IN_PROGRESS = "In progress"
 PROGRESS_STOPPED = "Assessment stopped"
@@ -177,14 +181,51 @@ PROGRESS_COMPLETED = "Assessment completed"
 #: Under process: sent the assessment, no finished V-HINT Analysis yet.
 UNDER_PROCESS_STATES: frozenset[str] = frozenset(
     {
-        STATE_INVITED, STATE_NOT_STARTED, STATE_IN_PROGRESS, STATE_STOPPED,
-        STATE_WRITING, STATE_WAITING_CREDITS, STATE_FAILED, STATE_COMPLETED,
+        STATE_SENDING, STATE_INVITED, STATE_NOT_DELIVERED, STATE_NOT_STARTED,
+        STATE_IN_PROGRESS, STATE_STOPPED, STATE_WRITING, STATE_WAITING_CREDITS, STATE_FAILED, STATE_COMPLETED,
     }
 )
 
 
 def _day(value: datetime) -> str:
     return f"{value.day} {value:%b %Y}"
+
+
+# ── Did the assessment email reach the email service (owner 2026-12-30) ────
+
+#: `email_log.status` once the provider accepted the message.
+EMAIL_ACCEPTED: frozenset[str] = frozenset({"sent", "delivered"})
+#: `email_log.status` while the worker has not handed it over yet.
+EMAIL_SENDING: frozenset[str] = frozenset({"queued", "processing"})
+#: A send still not accepted after this long did not happen; nor did one with
+#: no email row this long after the invitation (the worker drafts the row).
+EMAIL_STUCK_AFTER = timedelta(minutes=30)
+#: The moment `invitation_email_state` counts from, over an `email_log` alias:
+#: when a `processing` row was claimed, else when the row was queued.
+EMAIL_SINCE_SQL = (
+    "CASE WHEN {e}.status = 'processing' THEN COALESCE({e}.claimed_at, {e}.created_at) "
+    "ELSE {e}.created_at END"
+)
+
+
+def invitation_email_state(
+    *,
+    status: str | None,
+    queued_at: datetime | None,
+    invited_at: datetime | None,
+    now: datetime,
+) -> str:
+    """STATE_INVITED (accepted), STATE_SENDING or STATE_NOT_DELIVERED for the
+    latest assessment email of an invited application; `queued_at` is the
+    row's `EMAIL_SINCE_SQL`. Pure. The one reading,
+    used by the list's words and by `assessment_invitations.resend_invitation`.
+    Bounced, complaint and failed are not delivered."""
+    if status in EMAIL_ACCEPTED:
+        return STATE_INVITED
+    since = invited_at if status is None else queued_at if status in EMAIL_SENDING else None
+    if since is not None and now - since < EMAIL_STUCK_AFTER:
+        return STATE_SENDING
+    return STATE_NOT_DELIVERED
 
 
 def progress(
@@ -199,13 +240,19 @@ def progress(
     analysed: bool,
     given_up: bool,
     no_credits: bool,
+    email_status: str | None,
+    email_queued_at: datetime | None,
+    email_sent_at: datetime | None,
+    now: datetime,
 ) -> tuple[str, str | None]:
     """(state, the exact words) for one row; the words are None once the
     V-HINT Analysis is finished and the row is no longer greyed.
 
     Pure, so every branch is tested without a database. `graded` is a graded
     assessment (`functional_skills_reports`); `report_opens` a report that can
-    be opened; `analysed` a V-HINT Analysis with an Overall grade."""
+    be opened; `analysed` a V-HINT Analysis with an Overall grade. `email_*`
+    is the latest assessment email row (`invitation_email_state`): "Invitation
+    sent" only once the email service accepted it."""
     if analysed:
         return STATE_FINISHED, None
     if report_opens:
@@ -224,7 +271,14 @@ def progress(
         return (STATE_STOPPED, PROGRESS_STOPPED) if stopped else (STATE_IN_PROGRESS, PROGRESS_IN_PROGRESS)
     if window_over:
         return STATE_NOT_STARTED, PROGRESS_NOT_STARTED
-    return STATE_INVITED, PROGRESS_INVITED.format(day=_day(invited_at))
+    email = invitation_email_state(
+        status=email_status, queued_at=email_queued_at, invited_at=invited_at, now=now
+    )
+    if email == STATE_SENDING:
+        return STATE_SENDING, PROGRESS_SENDING
+    if email == STATE_NOT_DELIVERED:
+        return STATE_NOT_DELIVERED, PROGRESS_NOT_DELIVERED
+    return STATE_INVITED, PROGRESS_INVITED.format(day=_day(email_sent_at or invited_at))
 
 
 # ── The V-HINT grade words (section 7) ──────────────────────────────────────
@@ -307,6 +361,18 @@ _SESSION_JOIN = """
          ORDER BY ac.created_at DESC, ac.id DESC
          LIMIT 1
     ) sess ON TRUE
+"""
+
+#: The application's latest assessment email (`invitation_email_state`).
+_INVITATION_EMAIL_JOIN = f"""
+    LEFT JOIN LATERAL (
+        SELECT e.status, {EMAIL_SINCE_SQL.format(e='e')} AS since, e.sent_at
+          FROM email_log e
+         WHERE e.job_candidate_link_id = l.id
+           AND e.email_type = 'assessment_invitation'
+         ORDER BY e.created_at DESC, e.id DESC
+         LIMIT 1
+    ) inv ON TRUE
 """
 
 #: One link per person on the job (item 18), as a WHERE fragment over `l`.
@@ -494,12 +560,14 @@ async def ranked_candidates(
                          WHERE fsr.job_candidate_link_id = l.id
                     )                       AS graded,
                     (j.closed_at IS NOT NULL OR j.posting_end_date < now()) AS window_over,
-                    (
-                        SELECT e.status FROM email_log e
-                         WHERE e.job_candidate_link_id = l.id
-                           AND e.email_type = 'assessment_invitation'
-                         ORDER BY e.created_at DESC, e.id DESC LIMIT 1
-                    )                       AS invitation_email_status,
+                    j.closed_at             AS job_closed_at,
+                    j.held_at               AS job_held_at,
+                    j.ratified_at           AS job_ratified_at,
+                    j.posting_start_date    AS job_posting_start_date,
+                    j.posting_end_date      AS job_posting_end_date,
+                    inv.status              AS invitation_email_status,
+                    inv.since               AS invitation_email_queued_at,
+                    inv.sent_at             AS invitation_email_sent_at,
                     vs.pay_max_inr          AS pay_max_inr,
                     vs.pay_limit_inr        AS pay_limit_inr,
                     j.tenant_id             AS tenant_id,
@@ -517,6 +585,7 @@ async def ranked_candidates(
                          WHERE rev.job_candidate_link_id = l.id
                     )                       AS review_charged
                 {tables}
+                {_INVITATION_EMAIL_JOIN}
                 WHERE l.job_id = :job_id {archived} {filtered}
                 ORDER BY {_order_sql() if grades_visible else _ARRIVAL_ORDER}
                 LIMIT :limit OFFSET :offset
@@ -574,6 +643,7 @@ def _row_payload(
     and nothing else (the schema forbids extras). Words only."""
     from app.models.candidate import SOURCE_TYPE_APPLIED, source_type_label
     from app.services import (
+        assessment_invitations,
         candidate_profile_form,
         hiring_pipeline,
         recruiter_columns,
@@ -601,6 +671,10 @@ def _row_payload(
         analysed=overall is not None,
         given_up=row.get("report_given_up") is not None and not withheld,
         no_credits=no_credits and not withheld,
+        email_status=row.get("invitation_email_status"),
+        email_queued_at=row.get("invitation_email_queued_at"),
+        email_sent_at=row.get("invitation_email_sent_at"),
+        now=datetime.now(timezone.utc),
     )
     if shared.read is not None and row.get("assessment_finished"):
         state, words = STATE_COMPLETED, shared.read[1]
@@ -611,7 +685,6 @@ def _row_payload(
     finished = state == STATE_FINISHED
     # A report carried from the earlier job, when this application has none.
     earlier_grade = vhint_word(row.get("earlier_phrase")) if earlier and overall is None else None
-    bounced = row.get("invitation_email_status") in ("bounced", "failed")
     return {
         "link_id": row["link_id"],
         "candidate_id": row["candidate_id"],
@@ -654,9 +727,19 @@ def _row_payload(
         "can_send_assessment": row.get("invited_at") is None
         and status in (hiring_pipeline.APPLIED, hiring_pipeline.SOURCED)
         and row.get("evaluation_cycle_id") is not None,
-        # The one assessment email did not reach them and the address can be
-        # corrected (`assessment_invitations.resend_to_corrected_address`).
-        "can_correct_address": bounced and row.get("started_at") is None,
+        # The assessment email did not reach the email service, they have not
+        # started, and it may still be sent: send it again, to the same or a
+        # corrected address (`assessment_invitations.resend_invitation`).
+        "can_send_again": state == STATE_NOT_DELIVERED
+        and assessment_invitations.send_again_refusal(
+            stage=status,
+            archived_at=row.get("archived_at"),
+            job={
+                name: row.get(f"job_{name}")
+                for name in ("closed_at", "held_at", "ratified_at",
+                             "posting_start_date", "posting_end_date")
+            },
+        ) is None,
         # An earlier job's report is compared only when the details match.
         "can_compare": finished or (earlier_grade is not None and same_details),
         "status": status,

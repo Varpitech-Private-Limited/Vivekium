@@ -649,6 +649,7 @@ async def _build(
         joining_window_days=settings.joining_window_days if settings else None,
         work_mode=settings.work_mode if settings else None,
         work_location=settings.work_location if settings else None,
+        parsed_fields=source.profile.parsed_fields_json if source.profile else None,
     )
     inputs = settings.join_stay_json if source.locked else None
     years = (inputs or {}).get("stay_horizon_years")

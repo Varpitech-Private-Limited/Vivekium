@@ -185,10 +185,18 @@ export function ConversationPanel({
     }
   }
 
-  async function openAttachment(attachmentId: string) {
+  async function openAttachment(attachmentId: string, filename: string) {
     try {
       const { url } = await attachmentUrl(attachmentId);
-      window.open(url, "_blank", "noopener,noreferrer");
+      // Saved in place: the short-lived link never reaches an address bar or
+      // the browsing history. The file is served as a download.
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.rel = "noreferrer";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
     } catch (error) {
       toast({ title: apiErrorMessage(error), variant: "destructive" });
     }
@@ -241,7 +249,7 @@ export function ConversationPanel({
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => void openAttachment(file.id)}
+                      onClick={() => void openAttachment(file.id, file.filename)}
                     >
                       <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
                       <span className="ml-1">

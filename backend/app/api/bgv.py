@@ -104,6 +104,7 @@ from app.services import (
     candidate_identity,
     conversations,
     job_access,
+    job_assessment_retention,
 )
 from app.services import capabilities as caps
 from app.services.audit import audit
@@ -951,7 +952,7 @@ async def initiate(
 
 
 async def _verification_or_404(
-    session: AsyncSession, verification_id: uuid.UUID, tenant_id: uuid.UUID
+    session: AsyncSession, verification_id: uuid.UUID, user: CurrentUser
 ) -> dict:
     row = (
         (
@@ -974,8 +975,11 @@ async def _verification_or_404(
         .mappings()
         .first()
     )
-    if row is None or str(row["tenant_id"]) != str(tenant_id):
+    if row is None or str(row["tenant_id"]) != str(user.tenant_id):
         raise HTTPException(status_code=404, detail="Verification not found")
+    # A run-bound verification of a closed job: kept for the candidate (B1),
+    # 410 to the company.
+    await job_assessment_retention.require_bgv_readable(session, user, verification_id)
     return dict(row)
 
 
@@ -1014,7 +1018,7 @@ async def draft(
     Sends nothing, and no model writes it (owner 2026-12-26); the recruiter
     owns the final text.
     """
-    row = await _verification_or_404(session, verification_id, user.tenant_id)
+    row = await _verification_or_404(session, verification_id, user)
     facts = _facts_for(row, await _tenant_name(session, user.tenant_id))
     await audit(
         session,
@@ -1105,7 +1109,7 @@ async def send(
     never leaves the building. The conversation row and the `email_log` row are the
     same event seen from two sides.
     """
-    row = await _verification_or_404(session, verification_id, user.tenant_id)
+    row = await _verification_or_404(session, verification_id, user)
     if row["conversation_id"] is None:  # pragma: no cover - initiate always sets it
         raise HTTPException(status_code=409, detail="This verification has no thread")
 
@@ -1235,7 +1239,7 @@ async def decide(
     NOT reversible is the fact that somebody decided, and when, and who: every
     decision is audited, and `decided_by` is ON DELETE RESTRICT.
     """
-    row = await _verification_or_404(session, verification_id, user.tenant_id)
+    row = await _verification_or_404(session, verification_id, user)
     now = datetime.now(timezone.utc)
     new_status = VERIFICATION_VERIFIED if body.verified else VERIFICATION_NOT_VERIFIED
     await session.execute(

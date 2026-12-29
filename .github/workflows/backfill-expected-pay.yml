@@ -1,0 +1,45 @@
+# Store the expected pay a resume states, for resumes parsed before the parse
+# began storing it (`pickready.backfill_resume_expected_pay`,
+# workers/tasks_backfill.py). Code reads the stored resume text; no model is
+# called; only `stated_expected_pay` is written; safe to run twice. The log
+# shows counts only (docs/operations/DEPLOY_AWS.md).
+name: Backfill expected pay
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backfill-expected-pay
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    name: Store the resume's stated expected pay
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      id-token: write
+
+    steps:
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_RELEASE_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: gha-backfill-expected-pay
+          mask-aws-account-id: true
+
+      - name: Invoke the live worker once
+        env:
+          AWS_MAX_ATTEMPTS: "1"
+        run: |
+          set -euo pipefail
+          jq -n '{Records: [{messageId: "backfill-expected-pay", body: ({run_id: "", task: "pickready.backfill_resume_expected_pay", args: [], kwargs: {}} | tojson)}]}' > event.json
+          aws lambda invoke --function-name vivekium-worker-long --qualifier live \
+            --cli-read-timeout 900 --log-type Tail --cli-binary-format raw-in-base64-out \
+            --payload fileb://event.json out.json > meta.json
+          jq -r '.LogResult // empty' meta.json | base64 -d | grep -oE 'backfill_resume_expected_pay read=[0-9]+ stored=[0-9]+' || echo "no count line"
+          [ "$(jq -c '.batchItemFailures' out.json)" = "[]" ]

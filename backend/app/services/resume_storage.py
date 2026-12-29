@@ -2,7 +2,7 @@
 
 Resume bytes never persist on the application filesystem. Durable database
 references use ``s3://`` object names; a raw bucket URL is never returned to a
-browser -- reads go through `services/resume_access`, which is authenticated,
+browser -- reads go through `api/candidates.resume_file`, which is authenticated,
 tenant-scoped and capability-checked.
 
 TRANSPORT MOVED, VALIDATION DID NOT (spec-doc5 Part D). The bucket handle, the
