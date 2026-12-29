@@ -282,6 +282,18 @@ describe("Compare candidates", () => {
   });
 });
 
+describe("Profile", () => {
+  it("shows the email address as a mailto link", async () => {
+    api.apiGet.mockResolvedValue(page([row({ full_name: "Asha", email: "asha@example.com" })]));
+    render(<CandidateRankingTable jobId="j1" />);
+    fireEvent.keyDown(await screen.findByRole("button", { name: "More for Asha" }), { key: "Enter" });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Profile" }));
+    const link = screen.getByRole("link", { name: "asha@example.com" });
+    expect(link.getAttribute("href")).toBe("mailto:asha@example.com");
+    expect(screen.getByText("Email")).toBeTruthy();
+  });
+});
+
 describe("Action", () => {
   it("shortlists in one click", async () => {
     api.apiGet.mockResolvedValue(page([row({ link_id: "a", full_name: "Asha" })]));

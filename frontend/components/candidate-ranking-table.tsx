@@ -99,7 +99,7 @@ function useIsNarrow(): boolean {
 
 const DASH = "\u2013";
 
-function Fact({ label, value }: { label: string; value: string | null }) {
+function Fact({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="grid grid-cols-[9rem_minmax(0,1fr)] gap-3 py-1.5 text-sm">
       <dt className="font-semibold">{label}</dt>
@@ -108,7 +108,7 @@ function Fact({ label, value }: { label: string; value: string | null }) {
   );
 }
 
-/** Item 9: pay, notice and education, read from the form first, then the
+/** Email (owner 2026-12-30), then item 9: pay, notice and education, read from the form first, then the
  *  resume. "Not stated" only when none of them says it. */
 function ProfileDialog({ row, onClose }: { row: RankedCandidate | null; onClose: () => void }) {
   return (
@@ -120,6 +120,16 @@ function ProfileDialog({ row, onClose }: { row: RankedCandidate | null; onClose:
         </DialogHeader>
         {row ? (
           <dl>
+            <Fact
+              label="Email"
+              value={
+                row.email ? (
+                  <a className="break-all text-primary underline underline-offset-4" href={`mailto:${row.email}`}>
+                    {row.email}
+                  </a>
+                ) : null
+              }
+            />
             <Fact label="Source" value={row.applicant_label ?? row.source_type_label} />
             <Fact label="Expected pay" value={row.expected_pay} />
             <Fact label="Notice period" value={row.notice_period} />
