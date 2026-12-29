@@ -100,7 +100,7 @@ def test_withdrawal_and_a_pending_request_leave_the_report_view_only() -> None:
 
 def test_the_removal_log_carries_counts_and_ids_only() -> None:
     job_id = uuid.uuid4()
-    receipt = erasure.JobClosureReceipt(job_id, _day(0), 1, 1, 1, 1, 1, 1).as_json()
+    receipt = erasure.JobClosureReceipt(job_id, _day(0), 1, 1, 1, 1, 1).as_json()
     assert receipt.pop("job_id") == str(job_id)
     receipt.pop("erased_at")
     assert all(isinstance(value, int) for value in receipt.values())
@@ -202,13 +202,19 @@ async def test_a_run_through_its_days_then_removed_with_the_job() -> None:
                     refused = (await report_access.load_sharing(s, world.link_id)).download
                     assert refused[0] == 403
 
-                    receipt = await erasure.job_closure_erasure(s, job_id=world.job_id)
-                    assert receipt.bgv_runs_deleted == 1
-                    left = (await s.execute(text(
-                        "SELECT (SELECT count(*) FROM bgv_verifications WHERE candidate_id = :c) "
-                        "+ (SELECT count(*) FROM email_log WHERE job_id = :j)"
-                    ), {"c": str(world.cand_id), "j": str(world.job_id)})).scalar_one()
-                    assert left == 0
+                    # B1, 2026-12-29: the BGV stays until the candidate
+                    # deletes the account; the closure purge keeps it.
+                    bgv_rows = text(
+                        "SELECT (SELECT count(*) FROM bgv_runs WHERE job_id = :j), "
+                        "(SELECT count(*) FROM bgv_verifications WHERE candidate_id = :c), "
+                        "(SELECT count(*) FROM email_log WHERE job_id = :j "
+                        " AND email_type IN ('bgv_verification', 'bgv_notice'))"
+                    )
+                    ids = {"c": str(world.cand_id), "j": str(world.job_id)}
+                    before = tuple((await s.execute(bgv_rows, ids)).one())
+                    assert min(before[:2]) > 0, before
+                    await erasure.job_closure_erasure(s, job_id=world.job_id)
+                    assert tuple((await s.execute(bgv_rows, ids)).one()) == before
     finally:
         await cleanup(factory, world)
         await engine.dispose()

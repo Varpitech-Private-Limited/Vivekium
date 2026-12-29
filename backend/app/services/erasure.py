@@ -229,7 +229,6 @@ class JobClosureReceipt:
     conversations_deleted: int
     questions_deleted: int
     chunks_deleted: int
-    bgv_runs_deleted: int = 0
 
     def as_json(self) -> dict[str, object]:
         return {
@@ -240,7 +239,6 @@ class JobClosureReceipt:
             "conversations_deleted": self.conversations_deleted,
             "questions_deleted": self.questions_deleted,
             "chunks_deleted": self.chunks_deleted,
-            "bgv_runs_deleted": self.bgv_runs_deleted,
         }
 
 
@@ -260,9 +258,11 @@ async def job_closure_erasure(
     could not race a rollback also could not survive a mistake, and a dispute
     raised a week later had nothing left to examine.
 
-    WHAT DID NOT CHANGE IS ANYTHING BELOW THIS PARAGRAPH. The blast radius is
-    identical, `tests/test_job_closure_erasure.py` still pins it against a
-    real schema with a control job, and the one caller still wraps it in a
+    The blast radius is the list below, narrowed on 2026-12-29 (B1) to keep
+    background verification; `tests/test_job_closure_erasure.py` pins it
+    against a real schema with a control job and
+    `tests/test_job_retention_keeps_bgv.py` pins what B1 keeps. The one caller
+    still wraps it in a
     transaction that owns the audit row. The old inline note's other half also
     still holds, in its new home: the purge is one transaction per job, so a
     failure rolls the whole deletion back rather than leaving half a job's
@@ -293,12 +293,20 @@ async def job_closure_erasure(
       LINK id and which no foreign key reaches, the same orphan-vector trap
       `cascade_erasure` exists for.
 
-    * the job's BGV runs, with their verifications and threads, and the BGV
-      and download-request mail (V-21).
+    * the download-request mail (V-21), which names the report.
     * the job's Join and Stay answers (V-57); the section inside each analysis
       goes with the report.
+    * the results shown in the job's candidate list columns: the V-HINT and
+      Join words go with the analyses, and the AI Match reading on each
+      application is cleared (owner change document 2026-12-29, B1).
 
-    WHAT IT DELIBERATELY KEEPS. The `job_candidate_links` rows and their
+    WHAT IT DELIBERATELY KEEPS. Until the candidate deletes the account (B1,
+    2026-12-29): background verification (the job's BGV runs, their
+    verifications and threads, and the BGV mail stay in the candidate's
+    account; the company's read of them for a closed job stays refused by
+    `job_assessment_retention.require_readable`), the profile and resume, and
+    the compensation details on the application (`validation_json`). Also the
+    `job_candidate_links` rows and their
     pipeline history (the process happened; consent item 3 scopes the
     deletion to the assessment ARTIFACTS), the `credit_ledger` rows (the
     billing fact names no candidate content, and deleting the answer to a
@@ -365,22 +373,29 @@ async def job_closure_erasure(
         {"job_id": str(job_id)},
     )
 
-    # The BGV section (V-21). The mail first: it names the candidate and the
-    # employers, and its link to a verification is SET NULL, not CASCADE.
-    # Verifications and their threads CASCADE from the run.
+    # The download-request mail names the report. BGV runs and BGV mail are
+    # kept until the candidate deletes the account (B1, 2026-12-29).
     await session.execute(
         text(
-            "DELETE FROM email_log WHERE job_id = :job_id AND email_type IN "
-            "('bgv_verification', 'bgv_notice', 'report_access_request')"
+            "DELETE FROM email_log WHERE job_id = :job_id "
+            "AND email_type = 'report_access_request'"
         ),
         {"job_id": str(job_id)},
     )
-    bgv_runs = (
-        await session.execute(
-            text("DELETE FROM bgv_runs WHERE job_id = :job_id RETURNING id"),
-            {"job_id": str(job_id)},
-        )
-    ).rowcount
+    # The AI Match column's reading, and the retired matcher's frozen one: a
+    # result shown for this job (B1). `pending` with no number is the state
+    # the 0122 CHECKs allow for a reading that does not exist.
+    await session.execute(
+        text(
+            "UPDATE job_candidate_links SET yukti_status = 'pending', "
+            "yukti_pre_score = NULL, yukti_failure_reason = NULL, "
+            "evidence_tags_json = '[]'::jsonb, yukti_provenance_json = NULL, "
+            "yukti_scored_at = NULL, yukti_profile_id = NULL, match_score = NULL, "
+            "match_rationale = NULL, match_breakdown_json = NULL, tier = NULL "
+            "WHERE job_id = :job_id"
+        ),
+        {"job_id": str(job_id)},
+    )
     # Join and Stay answers (V-53, V-57: removed at job closure). The analyses
     # carrying the section go with their reports above.
     await session.execute(
@@ -401,7 +416,6 @@ async def job_closure_erasure(
 
     receipt = JobClosureReceipt(
         job_id=job_id,
-        bgv_runs_deleted=int(bgv_runs or 0),
         erased_at=datetime.now(timezone.utc),
         reports_deleted=int(reports or 0),
         evaluations_deleted=int(evaluations or 0),

@@ -69,8 +69,8 @@ quality:
   the objects must go FIRST and the rows only once the store has confirmed.
 
 What IS reused rather than rewritten: `erasure.job_closure_erasure` for the
-rows (unchanged blast radius, and `tests/test_job_closure_erasure.py` still
-pins it), `assessment_media_retention.object_keys_for_job` and `delete_objects`
+rows (its own docstring lists what goes and what B1 of 2026-12-29 keeps,
+background verification included),`assessment_media_retention.object_keys_for_job` and `delete_objects`
 for the media, which that module's own docstring names as the job-closure hook,
 and the never-give-up discipline of `services/deletion_requests`: there is no
 terminal failure state here either, only an attempt counter and a recorded
