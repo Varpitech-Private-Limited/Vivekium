@@ -127,3 +127,38 @@ def test_the_sweep_does_not_notify_the_company_of_a_closed_jobs_reply(world: Wor
     assert sql(notices, j=world.job) == [{"n": 0}]
     asyncio.run(_sweep())
     assert sql(notices, j=world.job) == [{"n": 0}]
+
+
+def test_bgv_mail_with_no_job_is_still_its_runs_and_new_mail_names_the_job(
+    world: World,
+) -> None:
+    """A row written before the job was stored on BGV mail: job_id NULL, bound
+    to a run's verification. A company-wide findings holder sees it while the
+    job is open and not after it closes. New mail names the run's job."""
+    from app.services import bgv_delivery
+
+    ids = _run_thread(world)
+    sql("UPDATE email_log SET job_id = NULL WHERE id = :m", m=ids["mail"])
+
+    def listed() -> bool:
+        mail = world.call("owner", "GET", f"{API}/emails")
+        assert mail.status_code == 200, mail.text
+        return str(ids["mail"]) in [row["id"] for row in mail.json()]
+
+    assert listed() is True
+    _close(world)
+    assert listed() is False
+
+    async def _record() -> uuid.UUID:
+        async with sessions()() as session, session.begin():
+            async with superadmin_scope(session):
+                return await bgv_delivery.record_outbound(
+                    session, tenant_id=world.tenant, verification_id=ids["verification"],
+                    candidate_id=world.candidate, recipient="hr@example.com",
+                    subject="Verification", body="Please confirm",
+                    generated_by_ai=False, edited_by_human=True,
+                )
+
+    log_id = asyncio.run(_record())
+    [row] = sql("SELECT job_id, job_candidate_link_id FROM email_log WHERE id = :i", i=log_id)
+    assert (row["job_id"], row["job_candidate_link_id"]) == (world.job, world.link)
