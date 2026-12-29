@@ -67,6 +67,7 @@ The workers log `email.delivery_failed` or `security_email.undeliverable` with a
 | 421 or 454 | Temporary; retried. Repeated: check the EHLO name and volume |
 | `DeliveryUncertain` | Check the recipient or Google's Email Log Search before resending |
 | Mail arrives in spam | SPF or DKIM from section 1 missing |
+| Candidates list reads "Sending invitation" or "Email not delivered" | "Invitation sent" shows only once the provider accepted the assessment email (`email_log.status` sent or delivered). "Email not delivered" is bounced, complaint, failed, or not accepted 30 minutes after queueing; find the cause above, then use Send again on the row |
 
 Google Admin, Reporting, **Email Log Search** shows what the relay did with a message.
 

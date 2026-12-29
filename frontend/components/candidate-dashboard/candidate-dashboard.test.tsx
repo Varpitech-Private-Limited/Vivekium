@@ -103,7 +103,7 @@ function candidate(overrides: Partial<RankedCandidate>): RankedCandidate {
     progress_state: "finished",
     progress: null,
     can_send_assessment: false,
-    can_correct_address: false,
+    can_send_again: false,
     can_compare: true,
     decision_label: null,
     decision_options: [

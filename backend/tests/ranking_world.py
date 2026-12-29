@@ -234,6 +234,8 @@ def add_link(
     email: str | None = None,
     parsed_fields: dict[str, Any] | None = None,
     invited_days_ago: float | None = None,
+    invitation_email: str | None = "sent",
+    email_minutes_ago: float | None = None,
     started: bool = False,
     completed: bool = False,
     analysis: tuple[str, str] | None = None,
@@ -247,7 +249,9 @@ def add_link(
 
     The Candidates list's own facts: `email` (two links with one address are
     one person), `parsed_fields` on the resume, an invitation `invited_days_ago`
-    with `started` / `completed`, a V-HINT Analysis `analysis` = (Overall
+    with `started` / `completed` and its latest assessment email's status
+    `invitation_email` (None: no email row) written `email_minutes_ago`
+    (default: at the invitation), a V-HINT Analysis `analysis` = (Overall
     phrase, Likely to join word), and `matched` (taken in by a matching run).
     """
     if yukti_status == "not_assessed" and failure_reason is None:
@@ -371,6 +375,26 @@ def add_link(
                                 "done": invited if completed else None,
                             },
                         )
+                        if invitation_email is not None:
+                            queued = (
+                                invited if email_minutes_ago is None
+                                else NOW - timedelta(minutes=email_minutes_ago)
+                            )
+                            await session.execute(
+                                sa.text(
+                                    "INSERT INTO email_log (id, tenant_id, email_type, "
+                                    " recipient_email, job_id, job_candidate_link_id, subject, "
+                                    " body, status, sent_at, created_at) VALUES (:id, :tid, "
+                                    " 'assessment_invitation', 'invitee@example.com', :job, "
+                                    " :link, 'Invite', 'Body', :status, :sent, :at)"
+                                ),
+                                {
+                                    "id": str(uuid.uuid4()), "tid": str(tenant.id),
+                                    "job": str(tenant.job), "link": str(link),
+                                    "status": invitation_email, "at": queued,
+                                    "sent": queued if invitation_email in ("sent", "delivered") else None,
+                                },
+                            )
                     if analysis is not None:
                         overall_word, join_word = analysis
                         await session.execute(

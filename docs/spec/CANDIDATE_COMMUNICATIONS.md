@@ -192,8 +192,15 @@ working in production until that is done and observed.**
   2026-12-27, section 10), under the unique key
   `assessment_invitation:<link>`. There is no reminder, and nobody composes it
   by hand (`lifecycle_email.NOT_COMPOSED`, refused by `/emails/draft` and
-  `/emails/send`). A corrected address after a bounce is the one second send,
-  under its own key.
+  `/emails/send`). An email that was not delivered (bounced, complaint,
+  failed, or not accepted 30 minutes after it was queued) can be sent again
+  by the company, to the same or a corrected address, at most once in 10
+  minutes, each send under its own key (`assessment_invitations.resend_invitation`,
+  owner 2026-12-30), under the first send's stage and job conditions. In the
+  same transaction every earlier `queued` row, and any stuck in `processing`
+  past 30 minutes, is marked failed ("superseded by a later send") so `claim`
+  can never take it; one still being sent refuses the send again. A row stuck
+  in `processing` is never resent by the system itself.
 
 ---
 

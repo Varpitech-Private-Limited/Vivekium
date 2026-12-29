@@ -263,7 +263,7 @@ function rowOf(s: DemoState, job: Job, app: Application) {
     progress_state: progress[0],
     progress: progress[1],
     can_send_assessment: !invited && ["applied", "sourced"].includes(status) && Boolean(match),
-    can_correct_address: false,
+    can_send_again: false,
     can_compare: finished,
     status,
     decision_label: DECISION_LABELS[status] ?? null,
@@ -457,10 +457,10 @@ route("GET", "/jobs/:id/candidates/compare", async ({ params, query }) => {
   return { results: rows.sort((a, b) => GRADES.indexOf(a.vhint_grade as never) - GRADES.indexOf(b.vhint_grade as never) || a.full_name.localeCompare(b.full_name)) };
 });
 
-// The one assessment email bounced: correct the address and send it there.
+// Send again an assessment email that was not delivered. Every demo email is delivered.
 route("POST", "/pipeline/applications/:link/assessment-email", async ({ params }) => {
   await onLink(params.link, "send_outreach");
-  throw refuse(409, "The assessment email reached this candidate, so it cannot be sent again.");
+  throw refuse(409, "The email service accepted the assessment email for this candidate, so it cannot be sent again.");
 });
 
 // Try again for a failed report.

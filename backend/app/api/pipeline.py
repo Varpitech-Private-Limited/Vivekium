@@ -174,7 +174,9 @@ async def select_candidates_for_assessment(
     )
 
 
-class CorrectedAddressIn(BaseModel):
+class SendAgainIn(BaseModel):
+    """The address to send to: the same one, or a corrected one."""
+
     email: EmailStr
 
 
@@ -184,19 +186,19 @@ class CorrectedAddressIn(BaseModel):
 )
 async def resend_assessment_email(
     link_id: uuid.UUID,
-    body: CorrectedAddressIn,
+    body: SendAgainIn,
     user: CurrentUser = Depends(require_capability(caps.SEND_OUTREACH)),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, bool]:
-    """Correct a wrong address and send the one assessment email to it.
+    """Send the assessment email again, to the same or a corrected address.
 
-    Only when the first did not reach the candidate (build document
-    2026-12-27, section 10). `assessment_invitations.resend_to_corrected_address`
-    holds the rules."""
+    Only when it was not delivered and the candidate has not started (build
+    document 2026-12-27, section 10; owner 2026-12-30), at most once in 10
+    minutes. `assessment_invitations.resend_invitation` holds the rules."""
     await _link_or_404(session, user, link_id)
     await job_access.require_route(session, user, caps.SEND_OUTREACH, {"link_id": link_id})
     try:
-        await assessment_invitations.resend_to_corrected_address(
+        await assessment_invitations.resend_invitation(
             session,
             tenant_id=uuid.UUID(str(user.tenant_id)),
             link_id=link_id,
