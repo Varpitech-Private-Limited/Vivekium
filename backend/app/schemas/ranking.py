@@ -119,6 +119,9 @@ class RankedCandidateOut(BaseModel):
     ]
     #: The exact words shown for it; None once the analysis is finished.
     progress: str | None = None
+    #: Under the V-HINT status (B3): Consent pending, Consent given, Delete by
+    #: (date), Employee record or Not asked (`retention_period.standing`).
+    consent_label: str
     can_send_assessment: bool = False
     can_correct_address: bool = False
     can_compare: bool = False

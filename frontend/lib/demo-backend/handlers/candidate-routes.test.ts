@@ -42,6 +42,18 @@ describe("candidate demo routes", () => {
     expect(missing).toEqual([]);
   }, 30_000);
 
+  it("asks how long each company may keep the records, nothing chosen, and keeps every change", async () => {
+    type Periods = { options: { label: string }[]; applications: { link_id: string; period: string | null }[] };
+    const shown = (await call("GET", "/api/v1/portal/me/retention-periods")).body as Periods;
+    expect(shown.options.map((option) => option.label)).toEqual(["Do not keep", "3 months", "6 months"]);
+    expect(shown.applications.find((item) => item.link_id === "app-john-backend")?.period).toBeNull();
+    expect((await call("PUT", "/api/v1/portal/me/retention-periods/app-john-backend", { period: "1_year" })).status).toBe(422);
+    await call("PUT", "/api/v1/portal/me/retention-periods/app-john-backend", { period: "3_months" });
+    const saved = (await call("PUT", "/api/v1/portal/me/retention-periods/app-john-backend", { period: "none" })).body as Periods;
+    expect(saved.applications.find((item) => item.link_id === "app-john-backend")?.period).toBe("none");
+    expect((await call("PUT", "/api/v1/portal/me/retention-periods/someone-else", { period: "none" })).status).toBe(404);
+  });
+
   it("shows John his board, applications and updates in words", async () => {
     const board = await call("GET", "/api/v1/portal/jobs");
     expect(board.status).toBe(200);

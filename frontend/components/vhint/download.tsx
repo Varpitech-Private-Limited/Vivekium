@@ -80,16 +80,26 @@ export function DownloadReport({
     }
   };
 
+  // The candidate's keep period beside the button; while the job is open the
+  // server leaves the period out and the label ("Consent given") stands in.
+  const retention = data?.retention;
   return (
     <div className="space-y-2">
-      <Button className="h-auto min-h-11 w-full whitespace-normal sm:w-auto" disabled={saving} onClick={() => void save()}>
-        {saving ? (
-          <Loader2 className="mr-2 h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
-        ) : (
-          <Download className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" />
-        )}
-        {saving ? "Preparing the PDF" : "Download V-HINT Report (PDF)"}
-      </Button>
+      <div className="flex flex-wrap items-center gap-3">
+        {retention ? (
+          <span className="text-body-sm" data-testid="consent-period">
+            {retention.period ? `Consent period: ${retention.period}` : retention.label}
+          </span>
+        ) : null}
+        <Button className="h-auto min-h-11 w-full whitespace-normal sm:w-auto" disabled={saving} onClick={() => void save()}>
+          {saving ? (
+            <Loader2 className="mr-2 h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+          ) : (
+            <Download className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" />
+          )}
+          {saving ? "Preparing the PDF" : "Download V-HINT Report (PDF)"}
+        </Button>
+      </div>
       <p role="status" className="sr-only">
         {saving ? "Preparing the PDF" : ""}
       </p>

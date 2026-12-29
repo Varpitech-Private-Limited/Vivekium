@@ -10,7 +10,7 @@
 | Run AI Matching | `POST /matching/jobs/{id}/run` | `evaluation_readiness.check(job)` finds nothing missing; a run freezes one evaluation cycle (W-92) | the matching run |
 | Invite | `services/assessment_invitations`, the one writer | the application has a cycle | `send_assessment_invitation`, `pickready.generate_candidate_questions` |
 | Prepare | `services/assessment_conversation/generation.prepare` | every project the candidate gave is read or removed | nothing |
-| Browser, start screen and consent, Join and Stay, system check | `.../consent`, `.../join-stay`, `GET /proctoring/config` | desktop Chrome or Edge | nothing |
+| Browser, start screen and consent, Join and Stay, keep period, system check | `.../consent`, `.../join-stay`, `GET` and `PUT /portal/me/retention-periods`, `GET /proctoring/config` | desktop Chrome or Edge | nothing |
 | Start | `POST .../links/{link_id}/start` | consent on the current version, the prepared questions, an active proctoring session (never a credit check: a candidate is never stopped for want of credits) | the live writer for the next position |
 | Interview | `POST .../{conversation_id}/ready`, then `.../respond` | the clock is running, no resume code is outstanding | `pickready.write_interview_question` one position ahead |
 | End | the coverage is complete, or the clock ran out | | `generate_proctoring_report`; `run_functional_assessment` at once, or when the voice review closes if any answer was spoken |
@@ -102,6 +102,7 @@ The start screen of the Final Build Document (section 5), word for word (`assess
 - It covers the hiring team of this job viewing and downloading the report and the transcript ([V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 11).
 - **There is no withdraw control** in the assessment or the candidate interface. Withdrawal is through Vivekium support.
 - The text awaits legal review ([../product/LEGAL_PAGES.md](../product/LEGAL_PAGES.md) section 8).
+- **How long the company may keep the records** (owner 2026-12-29): after Join and Stay, an application with no answer yet is asked the keep-period question (`services/retention_period.py`), nothing chosen in advance; any answer continues, and the candidate can change it on Privacy Consent. It is not a server gate: the answer never affects the application, and a page that cannot load it goes on (the company then reads Not asked). Labels and the Consent box: [../product/PRD.md](../product/PRD.md), Privacy Consent.
 
 ## 9. Assessments already in progress (W-106)
 

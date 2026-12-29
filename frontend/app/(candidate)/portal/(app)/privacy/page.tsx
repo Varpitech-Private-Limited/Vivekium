@@ -1,6 +1,6 @@
 "use client";
 
-// Privacy Consent (owner 2026-12-21). Exactly two sections:
+// Privacy Consent (owner 2026-12-21, 2026-12-29). Three sections:
 //
 // * Your consents: every consent, each with Accept and Reject, saved the
 //   moment it is chosen. The catalogue items go to `PUT /portal/me/consents/
@@ -8,6 +8,9 @@
 //   consents`; the server keeps the record of every decision as before. No
 //   video is taken or kept (owner, 2026-12-28), so there is no video choice.
 //   The Privacy Policy and the Terms open over the page, to read only.
+// * How long a company may keep your records: one answer per application
+//   (owner 2026-12-29), the same question asked before the assessment,
+//   saved to `PUT /portal/me/retention-periods/{link_id}` and changeable here.
 // * Copy of your data: one button, a PDF the server builds from the caller's
 //   own data.
 
@@ -16,8 +19,9 @@ import { Download, Loader2 } from "lucide-react";
 
 import { apiFetch, apiGet, apiPut } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
-import type { ConsentItemStatus } from "@/lib/types";
+import type { ConsentItemStatus, RetentionPeriodValue, RetentionPeriods } from "@/lib/types";
 import { PageHeader } from "@/components/app-shell";
+import { RetentionPeriodChoice } from "@/components/retention-period-choice";
 import { WithLegalLinks } from "@/components/legal/legal-document-link";
 import { InlineError, LoadingRows, Section } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
@@ -81,6 +85,7 @@ export default function PrivacyConsentPage() {
   const { toast } = useToast();
   const [items, setItems] = React.useState<ConsentItemStatus[] | null>(null);
   const [retention, setRetention] = React.useState<RetentionConsents | null>(null);
+  const [periods, setPeriods] = React.useState<RetentionPeriods | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState<string | null>(null);
   const [downloading, setDownloading] = React.useState(false);
@@ -89,10 +94,12 @@ export default function PrivacyConsentPage() {
     Promise.all([
       apiGet<{ items: ConsentItemStatus[] }>("/portal/me/consents"),
       apiGet<RetentionConsents>("/portal/me/retention-consents"),
+      apiGet<RetentionPeriods>("/portal/me/retention-periods"),
     ])
-      .then(([consents, choices]) => {
+      .then(([consents, choices, kept]) => {
         setItems(consents.items);
         setRetention(choices);
+        setPeriods(kept);
       })
       .catch((failure) => setError(apiErrorMessage(failure)));
   }, []);
@@ -113,6 +120,23 @@ export default function PrivacyConsentPage() {
         );
         setItems(saved.items);
       }
+    } catch (failure) {
+      toast({
+        title: "Your choice was not saved",
+        description: apiErrorMessage(failure),
+        variant: "destructive",
+      });
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const choosePeriod = async (linkId: string, period: RetentionPeriodValue) => {
+    setSaving(linkId);
+    try {
+      setPeriods(
+        await apiPut<RetentionPeriods>(`/portal/me/retention-periods/${encodeURIComponent(linkId)}`, { period })
+      );
     } catch (failure) {
       toast({
         title: "Your choice was not saved",
@@ -197,6 +221,39 @@ export default function PrivacyConsentPage() {
           </ul>
         )}
       </Section>
+
+      {periods && periods.applications.length > 0 ? (
+        <Section title="How long a company may keep your records" description={periods.question}>
+          <p className="text-sm">{periods.note}</p>
+          <ul className="divide-y divide-border">
+            {periods.applications.map((application) => (
+              <li
+                key={application.link_id}
+                className="grid gap-3 py-4 sm:grid-cols-[1fr_auto] sm:items-center"
+              >
+                <div className="space-y-1">
+                  <p className="text-sm leading-6">
+                    {application.company_name ? `${application.company_name}: ` : ""}
+                    {application.job_title}
+                  </p>
+                  <p className="text-xs font-medium">
+                    {application.decided_at
+                      ? `Saved on ${new Date(application.decided_at).toLocaleDateString()}`
+                      : "Not answered yet"}
+                  </p>
+                </div>
+                <RetentionPeriodChoice
+                  id={`keep-${application.link_id}`}
+                  data={periods}
+                  value={application.period}
+                  disabled={saving === application.link_id}
+                  onChange={(period) => void choosePeriod(application.link_id, period)}
+                />
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
 
       <Section
         title="Copy of your data"

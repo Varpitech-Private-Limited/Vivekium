@@ -2,8 +2,9 @@
 
 // The interview page: what stands before the interview, in order (design
 // section 1): the browser check, the terms and consent, the projects question
-// when the profile has none, the optional Join and Stay questions (V-56), then
-// the interview gate (`InterviewGate`): the server's readiness, then the
+// when the profile has none, the optional Join and Stay questions (V-56), how
+// long the company may keep the records (owner 2026-12-29, skipped once
+// answered), then the interview gate (`InterviewGate`): the server's readiness, then the
 // proctoring shell with its rules, system check and fullscreen, then the chat.
 // A session already consented to goes straight on, so a reload never re-asks
 // a settled question.
@@ -22,6 +23,7 @@ import { useParams } from "next/navigation";
 
 import { AssessmentConsentScreen } from "@/components/assessment/assessment-consent-screen";
 import { JoinStayStep, type JoinStay } from "@/components/assessment/join-stay-step";
+import { RetentionPeriodStep } from "@/components/assessment/retention-period-step";
 import { InterviewGate } from "@/components/assessment/interview-gate";
 import {
   closeProjectPrompt,
@@ -34,7 +36,7 @@ import { ErrorState } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { apiGet, apiPost } from "@/lib/api";
 import { BROWSER_REFUSED, isSupportedBrowser, isUnsupportedBrowserError } from "@/lib/proctoring/browser";
-import type { AssessmentConsentState } from "@/lib/types";
+import type { AssessmentConsentState, RetentionPeriods } from "@/lib/types";
 
 type Step =
   | "loading"
@@ -45,6 +47,8 @@ type Step =
   | "projects"
   | "join_check"
   | "join_stay"
+  | "retention_check"
+  | "retention"
   | "assessment";
 
 export default function AssessmentPage() {
@@ -54,6 +58,7 @@ export default function AssessmentPage() {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [joinStay, setJoinStay] = React.useState<JoinStay | null>(null);
+  const [periods, setPeriods] = React.useState<RetentionPeriods | null>(null);
 
   React.useEffect(() => {
     if (!isSupportedBrowser()) {
@@ -132,12 +137,34 @@ export default function AssessmentPage() {
       .then((loaded) => {
         if (cancelled) return;
         setJoinStay(loaded);
-        setStep(loaded.due ? "join_stay" : "assessment");
+        setStep(loaded.due ? "join_stay" : "retention_check");
       })
       .catch((loadError: unknown) => {
         if (cancelled) return;
         // The questions are optional, so they never block the assessment.
         console.warn("Join and Stay questions could not be loaded.", loadError);
+        setStep("retention_check");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [step, linkId]);
+
+  React.useEffect(() => {
+    if (step !== "retention_check") return;
+    let cancelled = false;
+    apiGet<RetentionPeriods>("/portal/me/retention-periods")
+      .then((loaded) => {
+        if (cancelled) return;
+        setPeriods(loaded);
+        const mine = loaded.applications.find((application) => application.link_id === linkId);
+        setStep(mine && mine.period === null ? "retention" : "assessment");
+      })
+      .catch((loadError: unknown) => {
+        if (cancelled) return;
+        // The answer never affects the application, so it never blocks the
+        // assessment; the company then reads Not asked.
+        console.warn("The keep period question could not be loaded.", loadError);
         setStep("assessment");
       });
     return () => {
@@ -145,7 +172,7 @@ export default function AssessmentPage() {
     };
   }, [step, linkId]);
 
-  if (step === "loading" || step === "project_check" || step === "join_check") {
+  if (step === "loading" || step === "project_check" || step === "join_check" || step === "retention_check") {
     return <BrandLoader label="Loading your assessment" />;
   }
 
@@ -206,7 +233,11 @@ export default function AssessmentPage() {
   }
 
   if (step === "join_stay" && joinStay) {
-    return <JoinStayStep linkId={linkId} data={joinStay} onDone={() => setStep("assessment")} />;
+    return <JoinStayStep linkId={linkId} data={joinStay} onDone={() => setStep("retention_check")} />;
+  }
+
+  if (step === "retention" && periods) {
+    return <RetentionPeriodStep linkId={linkId} data={periods} onDone={() => setStep("assessment")} />;
   }
 
   return <InterviewGate linkId={linkId} />;

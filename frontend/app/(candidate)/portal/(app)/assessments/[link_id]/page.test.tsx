@@ -12,7 +12,12 @@ import { ApiError } from "@/lib/api";
 import type { ProctoringBridge } from "@/lib/assessment/contracts";
 import AssessmentPage from "./page";
 
-const { apiGet, apiPost, apiDelete } = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn(), apiDelete: vi.fn() }));
+const { apiGet, apiPost, apiPut, apiDelete } = vi.hoisted(() => ({
+  apiGet: vi.fn(),
+  apiPost: vi.fn(),
+  apiPut: vi.fn(),
+  apiDelete: vi.fn(),
+}));
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({ link_id: "link-1" }),
@@ -48,13 +53,28 @@ vi.mock("@/components/assessment/assessment-conversation", () => ({
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
-  return { ...actual, apiGet, apiPost, apiDelete };
+  return { ...actual, apiGet, apiPost, apiPut, apiDelete };
 });
 
 const CONSENT = "/api/v2/assessments/conversations/links/link-1/consent";
 const JOIN_STAY = "/api/v2/assessments/conversations/links/link-1/join-stay";
 const READINESS = "/api/v2/assessments/conversations/links/link-1/readiness";
 const PROJECTS = "/portal/me/projects";
+const KEEP = "/portal/me/retention-periods";
+
+function keep(period: string | null) {
+  return {
+    question:
+      "If you do not become an employee of this company, how long may it keep your V-HINT report, interview answers and background verification?",
+    note: "The period starts on the day the job closes.",
+    options: [
+      { value: "none", label: "Do not keep" },
+      { value: "3_months", label: "3 months" },
+      { value: "6_months", label: "6 months" },
+    ],
+    applications: [{ link_id: "link-1", job_title: "Engineer", company_name: "Northwind", period, decided_at: null }],
+  };
+}
 
 const readiness = (state: string, message: string | null = null) => ({ state, message });
 
@@ -69,6 +89,7 @@ function answers(given: Record<string, unknown>) {
     [CONSENT]: consentState(true),
     [JOIN_STAY]: { intro: "Intro line.", questions: [], answers: {}, finished: true, due: false },
     [READINESS]: readiness("ready"),
+    [KEEP]: keep("3_months"),
     ...given,
   };
   apiGet.mockImplementation(async (path: string) => {
@@ -113,6 +134,7 @@ beforeEach(() => {
   window.localStorage.clear();
   apiGet.mockReset();
   apiPost.mockReset();
+  apiPut.mockReset();
   apiDelete.mockReset();
 });
 afterEach(() => {
@@ -281,6 +303,30 @@ describe("the assessment page", () => {
   it("does not block the interview when the questions cannot be loaded", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     answers({ [JOIN_STAY]: new Error("down") });
+    render(<AssessmentPage />);
+    await screen.findByTestId("proctoring-shell");
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("asks how long the company may keep the records, nothing chosen, before the interview", async () => {
+    answers({ [KEEP]: keep(null) });
+    apiPut.mockResolvedValue(keep("none"));
+    render(<AssessmentPage />);
+    await screen.findByText(/how long may it keep your V-HINT report/);
+    expect(screen.getByText("The period starts on the day the job closes.")).toBeTruthy();
+    expect(screen.queryByTestId("proctoring-shell")).toBeNull();
+    const next = screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement;
+    expect(next.disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText("Do not keep"));
+    fireEvent.click(next);
+    await screen.findByTestId("proctoring-shell");
+    expect(apiPut).toHaveBeenCalledWith("/portal/me/retention-periods/link-1", { period: "none" });
+  });
+
+  it("does not block the interview when the keep question cannot be loaded", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    answers({ [KEEP]: new Error("down") });
     render(<AssessmentPage />);
     await screen.findByTestId("proctoring-shell");
     expect(warn).toHaveBeenCalled();
