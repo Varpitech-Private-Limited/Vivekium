@@ -90,6 +90,17 @@ _SEAL_LINE = "email_delivery_check sealed"
 OPERATOR_KEY_SHA256 = "14d18415a632e47afd039981a13a1866c5876c0e8b4049f200031349e4720a26"
 
 
+#: What each invocation reports; the workflow asks for each in turn.
+REPORT_SECTIONS: dict[str, tuple[str, ...]] = {
+    "health": ("provider", "failover", "mailboxes", "outbox_3d", "jobs_3d"),
+    "links": ("links",),
+    "emails": ("emails",),
+    "minted": ("minted",),
+}
+#: Rows per invocation for the sections that page.
+PER_PAGE: dict[str, int] = {"links": 3, "emails": 4}
+
+
 class UnknownOperatorKey(ValueError):
     """The report may be sealed only to the pinned operator key."""
 
@@ -128,12 +139,18 @@ def seal(report: dict, public_key_pem: str) -> str:
     rls_reason="read-only diagnostic across tenants for named addresses; the report is sealed to the caller's key",
     summary="Report the email log for named candidates, the outbox health, and mint their assessment link",
 )
-def email_delivery_check(email_sha256: list[str], mint_sha256: list[str], public_key_pem: str) -> dict:
+def email_delivery_check(
+    email_sha256: list[str], mint_sha256: list[str], public_key_pem: str, section: str, page: int = 0
+) -> dict:
     """What happened to the emails sent to the addresses whose SHA-256 (of the
     trimmed, lowercased address) is given. Writes nothing. For an address in
     `mint_sha256` with an open invitation, a fresh signed assessment link is
     minted through the one builder, exactly as the invitation email builds it.
-    The workflow invokes it directly (`.github/workflows/email-check.yml`)."""
+    The workflow invokes it directly (`.github/workflows/email-check.yml`), once
+    per section (and per page of emails): the workflow reads only the last 4 KB
+    of the log, so each invocation seals one small report on one line."""
+    if section not in REPORT_SECTIONS:
+        raise ValueError(f"unknown section {section!r}")
     from app.services import assessment_invite
     from app.workers.runtime import worker_session
 
@@ -161,10 +178,9 @@ def email_delivery_check(email_sha256: list[str], mint_sha256: list[str], public
             link_ids = [row["link_id"] for row in links]
             emails = (await session.execute(text(
                 "SELECT e.job_candidate_link_id AS link_id, e.email_type, e.recipient_email, e.status, "
-                "       e.transport, e.from_email, e.from_source, e.mailbox_connection_id, e.error, "
-                "       e.attempt_count, e.created_at, e.claimed_at, e.sent_at, e.delivered_at, "
-                "       e.bounced_at, e.complained_at, e.failed_at, "
-                "       (e.provider_message_id IS NOT NULL) AS has_provider_id "
+                "       e.transport, e.from_email, e.mailbox_connection_id, left(e.error, 300) AS error, "
+                "       e.attempt_count, e.created_at, e.sent_at, e.delivered_at, "
+                "       e.bounced_at, e.complained_at, e.failed_at "
                 "FROM email_log e WHERE e.job_candidate_link_id = ANY(:ids) "
                 "   OR encode(sha256(convert_to(lower(trim(e.recipient_email)), 'UTF8')), 'hex') = ANY(:h) "
                 "ORDER BY e.created_at LIMIT 30"
@@ -207,10 +223,14 @@ def email_delivery_check(email_sha256: list[str], mint_sha256: list[str], public
             "minted": minted,
         }
 
-    report = _run(_report())
+    full = _run(_report())
+    report = {key: full[key] for key in REPORT_SECTIONS[section]}
+    more = 0
+    if section in PER_PAGE:
+        size, rows = PER_PAGE[section], full[section]
+        report[section] = rows[page * size:(page + 1) * size]
+        more = int(len(rows) > (page + 1) * size)
     blob = seal(report, public_key_pem)
-    # Lines short enough for the log tail the workflow reads; ciphertext only.
-    for n, start in enumerate(range(0, len(blob), 800)):
-        logger.info("%s part=%d %s", _SEAL_LINE, n, blob[start:start + 800])
-    logger.info("%s parts=%d", _SEAL_LINE, -(-len(blob) // 800))
-    return {"links": len(report["links"]), "emails": len(report["emails"])}
+    # One line, ciphertext only, inside the 4 KB log tail the workflow reads.
+    logger.info("%s section=%s page=%d more=%d %s", _SEAL_LINE, section, page, more, blob)
+    return {"section": section, "page": page}
