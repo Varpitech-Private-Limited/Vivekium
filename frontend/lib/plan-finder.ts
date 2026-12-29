@@ -128,8 +128,3 @@ export function findPlan(plans: FinderPlan[], needs: HiringNeed[], trialAvailabl
   }
   return { creditsNeeded: needed, kind: "between", options: [option([lower], needed), option([upper], needed)] };
 }
-
-/** Reports a number of credits allows at one level, rounded down. */
-export function reportsFor(credits: number, level: JobLevel): number {
-  return Math.floor(whole(credits) / LEVEL_CREDITS[level]);
-}
