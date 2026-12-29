@@ -223,6 +223,11 @@ Build document 2026-12-27, section 10 (`services/job_candidates.py`).
   invited can finish work the client has already been charged for.
 - **No reopen.** RBAC 22 asks for a controlled revision mechanism, and
   reopening would restart a window candidates have been told is over.
+- **Thirty days later the assessment records go** (B1, 2026-12-29): the
+  V-HINT report, the questions, answers and transcript, and the results in
+  the candidate list columns. The profile and resume, compensation details
+  and background verification stay until the candidate deletes the account
+  ([V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md), Removal).
 - **Everyone still waiting is told**, through the Updates feed, in one
   statement. Sourced, rejected and joined rows are excluded: a closure notice
   after a rejection reads as a second rejection.
