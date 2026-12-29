@@ -60,9 +60,23 @@ jobs:
           [[ "$HASHES" =~ ^[0-9a-f,]+$ ]] || { echo "::error::email_sha256 must be hex digests"; exit 1; }
           [[ -z "$MINT" || "$MINT" =~ ^[0-9a-f,]+$ ]] || { echo "::error::mint_sha256 must be hex digests"; exit 1; }
           pem="$(cat ops/email-check.pub)"
-          jq -n --arg h "$HASHES" --arg m "$MINT" --arg pem "$pem" '{Records: [{messageId: "email-check", body: ({run_id: "", task: "pickready.email_delivery_check", args: [($h | split(",") | map(select(length > 0))), ($m | split(",") | map(select(length > 0))), $pem], kwargs: {}} | tojson)}]}' > event.json
-          aws lambda invoke --function-name vivekium-worker-long --qualifier live \
-            --cli-read-timeout 300 --log-type Tail --cli-binary-format raw-in-base64-out \
-            --payload fileb://event.json out.json > meta.json
-          jq -r '.LogResult // empty' meta.json | base64 -d | grep -oE 'email_delivery_check sealed part[s]?=[0-9]+( [A-Za-z0-9+/=]{2,})?' || echo "no report line"
-          [ "$(jq -c '.batchItemFailures' out.json)" = "[]" ]
+          # One invocation per section (and page of emails): the log tail it
+          # returns is the last 4 KB, so each report is small and on one line.
+          ask() { # section page
+            jq -n --arg h "$HASHES" --arg m "$MINT" --arg pem "$pem" --arg s "$1" --argjson p "$2" '{Records: [{messageId: "email-check", body: ({run_id: "", task: "pickready.email_delivery_check", args: [($h | split(",") | map(select(length > 0))), ($m | split(",") | map(select(length > 0))), $pem, $s, $p], kwargs: {}} | tojson)}]}' > event.json
+            aws lambda invoke --function-name vivekium-worker-long --qualifier live \
+              --cli-read-timeout 300 --log-type Tail --cli-binary-format raw-in-base64-out \
+              --payload fileb://event.json out.json > meta.json
+            jq -r '.LogResult // empty' meta.json | base64 -d | grep -oE 'email_delivery_check sealed section=[a-z]+ page=[0-9]+ more=[01] [A-Za-z0-9+/=]+' > line.txt || echo "no report line for $1 page $2"
+            cat line.txt
+            [ "$(jq -c '.batchItemFailures' out.json)" = "[]" ]
+          }
+          for section in health minted; do ask "$section" 0; done
+          for section in links emails; do
+            page=0
+            while :; do
+              ask "$section" "$page"
+              grep -q 'more=1' line.txt || break
+              page=$((page + 1)); [ "$page" -lt 10 ] || break
+            done
+          done
