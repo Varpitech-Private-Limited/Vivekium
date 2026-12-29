@@ -276,7 +276,8 @@ describe("the chat", () => {
     server([interview({ status: "completed" })]);
     mount(bridge);
     await screen.findByText("Interview complete");
-    expect(bridge.onConversationEnded).toHaveBeenCalledWith("completed");
+    // The bridge is told in an effect after the words render.
+    await waitFor(() => expect(bridge.onConversationEnded).toHaveBeenCalledWith("completed"));
     expect(screen.queryByLabelText("Your answer")).toBeNull();
     cleanup();
 
