@@ -110,9 +110,46 @@ def test_send_again_is_offered_only_for_an_email_not_delivered() -> None:
     started = job_candidates._row_payload(
         {**base, "invitation_email_status": "failed", "started_at": INVITED}, view
     )
+    moved_on = job_candidates._row_payload(
+        {**base, "invitation_email_status": "failed", "status": "shortlisted"}, view
+    )
+    closed = job_candidates._row_payload(
+        {**base, "invitation_email_status": "failed", "job_closed_at": INVITED}, view
+    )
+    assert moved_on["can_send_again"] is False
+    assert closed["can_send_again"] is False
     assert (failed["progress"], failed["can_send_again"]) == ("Email not delivered", True)
     assert (sent["progress"], sent["can_send_again"]) == ("Invitation sent 28 Dec 2026", False)
     assert started["can_send_again"] is False
+
+
+@pytest.mark.parametrize(
+    "stage, archived, job, refusal",
+    [
+        ("assessment_invited", None, {}, None),
+        ("shortlisted", None, {}, "MOVED_ON_DETAIL"),
+        ("applied", None, {}, "MOVED_ON_DETAIL"),
+        ("assessment_invited", INVITED, {}, "ARCHIVED_DETAIL"),
+        ("assessment_invited", None, {"closed_at": INVITED}, "CLOSED_DETAIL"),
+        ("assessment_invited", None,
+         {"ratified_at": INVITED, "posting_start_date": INVITED, "held_at": NOW},
+         "INVITE_ON_HOLD_DETAIL"),
+        ("assessment_invited", None,
+         {"ratified_at": INVITED, "posting_start_date": NOW - timedelta(days=40)},
+         "INVITE_OVER_DETAIL"),
+        ("assessment_invited", None,
+         {"ratified_at": INVITED, "posting_start_date": INVITED}, None),
+    ],
+)
+def test_send_again_has_the_first_sends_stage_and_job_conditions(stage, archived, job, refusal) -> None:
+    from app.services import assessment_invitations, job_posting
+
+    expected = None if refusal is None else getattr(
+        assessment_invitations, refusal, None
+    ) or getattr(job_posting, refusal)
+    assert assessment_invitations.send_again_refusal(
+        stage=stage, archived_at=archived, job=job, now=NOW
+    ) == expected
 
 
 def test_the_under_process_states_are_every_invited_unfinished_one() -> None:

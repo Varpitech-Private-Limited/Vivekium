@@ -200,6 +200,12 @@ EMAIL_SENDING: frozenset[str] = frozenset({"queued", "processing"})
 #: A send still not accepted after this long did not happen; nor did one with
 #: no email row this long after the invitation (the worker drafts the row).
 EMAIL_STUCK_AFTER = timedelta(minutes=30)
+#: The moment `invitation_email_state` counts from, over an `email_log` alias:
+#: when a `processing` row was claimed, else when the row was queued.
+EMAIL_SINCE_SQL = (
+    "CASE WHEN {e}.status = 'processing' THEN COALESCE({e}.claimed_at, {e}.created_at) "
+    "ELSE {e}.created_at END"
+)
 
 
 def invitation_email_state(
@@ -210,7 +216,8 @@ def invitation_email_state(
     now: datetime,
 ) -> str:
     """STATE_INVITED (accepted), STATE_SENDING or STATE_NOT_DELIVERED for the
-    latest assessment email of an invited application. Pure. The one reading,
+    latest assessment email of an invited application; `queued_at` is the
+    row's `EMAIL_SINCE_SQL`. Pure. The one reading,
     used by the list's words and by `assessment_invitations.resend_invitation`.
     Bounced, complaint and failed are not delivered."""
     if status in EMAIL_ACCEPTED:
@@ -357,9 +364,9 @@ _SESSION_JOIN = """
 """
 
 #: The application's latest assessment email (`invitation_email_state`).
-_INVITATION_EMAIL_JOIN = """
+_INVITATION_EMAIL_JOIN = f"""
     LEFT JOIN LATERAL (
-        SELECT e.status, e.created_at, e.sent_at
+        SELECT e.status, {EMAIL_SINCE_SQL.format(e='e')} AS since, e.sent_at
           FROM email_log e
          WHERE e.job_candidate_link_id = l.id
            AND e.email_type = 'assessment_invitation'
@@ -553,8 +560,13 @@ async def ranked_candidates(
                          WHERE fsr.job_candidate_link_id = l.id
                     )                       AS graded,
                     (j.closed_at IS NOT NULL OR j.posting_end_date < now()) AS window_over,
+                    j.closed_at             AS job_closed_at,
+                    j.held_at               AS job_held_at,
+                    j.ratified_at           AS job_ratified_at,
+                    j.posting_start_date    AS job_posting_start_date,
+                    j.posting_end_date      AS job_posting_end_date,
                     inv.status              AS invitation_email_status,
-                    inv.created_at          AS invitation_email_queued_at,
+                    inv.since               AS invitation_email_queued_at,
                     inv.sent_at             AS invitation_email_sent_at,
                     vs.pay_max_inr          AS pay_max_inr,
                     vs.pay_limit_inr        AS pay_limit_inr,
@@ -631,6 +643,7 @@ def _row_payload(
     and nothing else (the schema forbids extras). Words only."""
     from app.models.candidate import SOURCE_TYPE_APPLIED, source_type_label
     from app.services import (
+        assessment_invitations,
         candidate_profile_form,
         hiring_pipeline,
         recruiter_columns,
@@ -714,10 +727,19 @@ def _row_payload(
         "can_send_assessment": row.get("invited_at") is None
         and status in (hiring_pipeline.APPLIED, hiring_pipeline.SOURCED)
         and row.get("evaluation_cycle_id") is not None,
-        # The assessment email did not reach the email service and they have
-        # not started: send it again, to the same or a corrected address
-        # (`assessment_invitations.resend_invitation`).
-        "can_send_again": state == STATE_NOT_DELIVERED,
+        # The assessment email did not reach the email service, they have not
+        # started, and it may still be sent: send it again, to the same or a
+        # corrected address (`assessment_invitations.resend_invitation`).
+        "can_send_again": state == STATE_NOT_DELIVERED
+        and assessment_invitations.send_again_refusal(
+            stage=status,
+            archived_at=row.get("archived_at"),
+            job={
+                name: row.get(f"job_{name}")
+                for name in ("closed_at", "held_at", "ratified_at",
+                             "posting_start_date", "posting_end_date")
+            },
+        ) is None,
         # An earlier job's report is compared only when the details match.
         "can_compare": finished or (earlier_grade is not None and same_details),
         "status": status,

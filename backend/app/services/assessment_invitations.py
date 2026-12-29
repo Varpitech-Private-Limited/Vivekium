@@ -53,6 +53,7 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass, field
+from typing import Any
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
@@ -459,6 +460,14 @@ SENDING_DETAIL = (
 STARTED_DETAIL = "This candidate has already started the assessment."
 NOT_OURS_DETAIL = "This candidate's application could not be changed by your company."
 NOT_SENT_AGAIN_DETAIL = "There is no email address to send the assessment email to."
+PROCESSING_DETAIL = "The email is being sent. Try again in a few minutes."
+MOVED_ON_DETAIL = (
+    "This candidate's application has moved on from the assessment invitation, so "
+    "the email cannot be sent again."
+)
+ARCHIVED_DETAIL = "This candidate's application is archived, so the email cannot be sent again."
+#: `email_log.error` on an earlier send a later one replaced; `claim` skips it.
+SUPERSEDED_ERROR = "superseded by a later send"
 TOO_SOON_DETAIL = (
     "The assessment email to this candidate was sent less than 10 minutes ago. "
     "Wait a few minutes before sending it again."
@@ -466,6 +475,22 @@ TOO_SOON_DETAIL = (
 
 #: At most one send of the assessment email per application in this long.
 RESEND_INTERVAL = timedelta(minutes=10)
+
+
+def send_again_refusal(
+    *, stage: str | None, archived_at: datetime | None, job: dict[str, Any], now: datetime | None = None
+) -> str | None:
+    """Why the assessment email may not be sent again for this application, or
+    None: the same stage and job conditions as the first send. `job` carries
+    `closed_at`, `held_at`, `ratified_at` and the posting dates. Pure; the row's
+    `can_send_again` and `resend_invitation` both ask it."""
+    if pipeline.normalize(stage) != pipeline.ASSESSMENT_INVITED:
+        return MOVED_ON_DETAIL
+    if archived_at is not None:
+        return ARCHIVED_DETAIL
+    if job.get("closed_at") is not None:
+        return CLOSED_DETAIL
+    return job_posting.invitation_refusal(job, now)
 
 
 async def resend_invitation(
@@ -484,8 +509,15 @@ async def resend_invitation(
     and the owner's order of 2026-12-30: "Email not delivered" can be sent
     again. Allowed only when the latest assessment email reads not delivered
     (`job_candidates.invitation_email_state`: bounced, complaint, failed,
-    stuck, or never written), the candidate has not started, and the last
-    send was at least `RESEND_INTERVAL` ago.
+    stuck, or never written), the candidate has not started, the stage and job
+    still allow a send (`send_again_refusal`), and the last send was at least
+    `RESEND_INTERVAL` ago.
+
+    THE EARLIER SEND IS RETIRED FIRST. Every `queued` assessment email of the
+    application, and any stuck in `processing` past `EMAIL_STUCK_AFTER`, is
+    marked failed (`SUPERSEDED_ERROR`) in this transaction, so
+    `email_outbox.claim` can never take it and the candidate gets one email.
+    One still being sent refuses the send again.
 
     WHERE A CORRECTION IS KEPT. A candidate record this company owns and
     nobody signs in to (`tenant_id` = this tenant, `user_id` NULL) is corrected
@@ -506,14 +538,20 @@ async def resend_invitation(
             text(
                 "SELECT l.tenant_id, l.candidate_id, c.email, c.user_id, "
                 "       c.tenant_id AS candidate_tenant_id, l.assessment_email, "
+                "       l.status AS stage, l.archived_at, "
+                "       j.closed_at, j.held_at, j.ratified_at, "
+                "       j.posting_start_date, j.posting_end_date, "
                 "       ac.invitation_sent_at, ac.started_at, "
                 "       last.status AS last_status, last.created_at AS last_queued_at, "
+                "       last.since AS last_since, "
                 "       (SELECT count(*) FROM email_log e "
                 "         WHERE e.job_candidate_link_id = l.id AND e.email_type = :type) AS sent "
                 "FROM job_candidate_links l "
                 "JOIN candidates c ON c.id = l.candidate_id "
+                "JOIN jobs j ON j.id = l.job_id "
                 "LEFT JOIN assessment_conversations ac ON ac.job_candidate_link_id = l.id "
-                "LEFT JOIN LATERAL (SELECT e.status, e.created_at FROM email_log e "
+                "LEFT JOIN LATERAL (SELECT e.status, e.created_at, "
+                f"   {job_candidates.EMAIL_SINCE_SQL.format(e='e')} AS since FROM email_log e "
                 "   WHERE e.job_candidate_link_id = l.id AND e.email_type = :type "
                 "   ORDER BY e.created_at DESC, e.id DESC LIMIT 1) last ON TRUE "
                 "WHERE l.id = :lid FOR UPDATE OF l, c"
@@ -527,16 +565,30 @@ async def resend_invitation(
         raise InvitationRefused(409, NOT_SENT_DETAIL)
     if row["started_at"] is not None:
         raise InvitationRefused(409, STARTED_DETAIL)
+    refused = send_again_refusal(
+        stage=row["stage"],
+        archived_at=row["archived_at"],
+        job={
+            name: row[name]
+            for name in ("closed_at", "held_at", "ratified_at",
+                         "posting_start_date", "posting_end_date")
+        },
+        now=now,
+    )
+    if refused is not None:
+        raise InvitationRefused(409, refused)
     state = job_candidates.invitation_email_state(
         status=row["last_status"],
-        queued_at=row["last_queued_at"],
+        queued_at=row["last_since"],
         invited_at=row["invitation_sent_at"],
         now=now,
     )
     if state == job_candidates.STATE_INVITED:
         raise InvitationRefused(409, REACHED_DETAIL)
     if state == job_candidates.STATE_SENDING:
-        raise InvitationRefused(409, SENDING_DETAIL)
+        raise InvitationRefused(
+            409, PROCESSING_DETAIL if row["last_status"] == "processing" else SENDING_DETAIL
+        )
     if row["last_queued_at"] is not None and now - row["last_queued_at"] < RESEND_INTERVAL:
         raise InvitationRefused(429, TOO_SOON_DETAIL)
     address = email.strip()
@@ -563,6 +615,30 @@ async def resend_invitation(
         if changed.rowcount != 1:  # type: ignore[attr-defined]
             # Never send to the old address under the pretence of a correction.
             raise InvitationRefused(409, NOT_OURS_DETAIL)
+    stuck_before = now - job_candidates.EMAIL_STUCK_AFTER
+    since = job_candidates.EMAIL_SINCE_SQL.format(e="email_log")
+    await session.execute(
+        text(
+            "UPDATE email_log SET status = 'failed', error = :error, failed_at = now() "
+            "WHERE job_candidate_link_id = :lid AND email_type = :type "
+            f"  AND (status = 'queued' OR (status = 'processing' AND {since} < :stuck))"
+        ),
+        {"error": SUPERSEDED_ERROR, "lid": str(link_id),
+         "type": EMAIL_TYPE_ASSESSMENT_INVITATION, "stuck": stuck_before},
+    )
+    # Read AFTER the update: a claim that won the race to a queued row is
+    # visible now, and a send in flight is never doubled.
+    in_flight = (
+        await session.execute(
+            text(
+                "SELECT 1 FROM email_log WHERE job_candidate_link_id = :lid "
+                "AND email_type = :type AND status = 'processing' LIMIT 1"
+            ),
+            {"lid": str(link_id), "type": EMAIL_TYPE_ASSESSMENT_INVITATION},
+        )
+    ).first()
+    if in_flight is not None:
+        raise InvitationRefused(409, PROCESSING_DETAIL)
     queued = await email_outbox.queue_transition_email(
         session,
         link_id=link_id,
