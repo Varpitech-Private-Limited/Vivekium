@@ -293,7 +293,8 @@ async def job_closure_erasure(
       LINK id and which no foreign key reaches, the same orphan-vector trap
       `cascade_erasure` exists for.
 
-    * the download-request mail (V-21), which names the report.
+    * the download-request mail (V-21), which names the report, and the BGV
+      reply notices and summary, which are mail to the company.
     * the job's Join and Stay answers (V-57); the section inside each analysis
       goes with the report.
     * the results shown in the job's candidate list columns: the V-HINT and
@@ -302,7 +303,7 @@ async def job_closure_erasure(
 
     WHAT IT DELIBERATELY KEEPS. Until the candidate deletes the account (B1,
     2026-12-29): background verification (the job's BGV runs, their
-    verifications and threads, and the BGV mail stay in the candidate's
+    verifications and threads, and the requests to previous employers stay in the candidate's
     account; the company's read of them for a closed job stays refused by
     `job_assessment_retention.require_readable`), the profile and resume, and
     the compensation details on the application (`validation_json`). Also the
@@ -373,12 +374,13 @@ async def job_closure_erasure(
         {"job_id": str(job_id)},
     )
 
-    # The download-request mail names the report. BGV runs and BGV mail are
-    # kept until the candidate deletes the account (B1, 2026-12-29).
+    # The download-request mail names the report; the BGV notices are mail to
+    # the company. BGV runs and the requests to previous employers are kept
+    # until the candidate deletes the account (B1, 2026-12-29).
     await session.execute(
         text(
             "DELETE FROM email_log WHERE job_id = :job_id "
-            "AND email_type = 'report_access_request'"
+            "AND email_type IN ('report_access_request', 'bgv_notice')"
         ),
         {"job_id": str(job_id)},
     )
