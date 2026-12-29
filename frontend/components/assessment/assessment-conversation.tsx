@@ -35,10 +35,10 @@ import * as React from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowUp, CheckCircle2, Loader2, Trash2 } from "lucide-react";
 
-import { BrandLoader, VivekiumAiThinking } from "@/components/brand";
+import { BrandLoader } from "@/components/brand";
 import { PageHeader } from "@/components/app-shell";
 import { AutosaveIndicator } from "@/components/assessment/autosave-indicator";
-import { CandidateMessage } from "@/components/assessment/chat-message";
+import { AssistantMessage, CandidateMessage } from "@/components/assessment/chat-message";
 import { HistoryList } from "@/components/assessment/history-list";
 import { MicButton, type MicButtonHandle } from "@/components/assessment/mic-button";
 import { SessionClock } from "@/components/assessment/turn-timer";
@@ -473,12 +473,18 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
             </Card>
           ) : null}
 
-          {sending ? <VivekiumAiThinking size={30} className="text-base font-medium" /> : null}
+          {sending ? (
+            <AssistantMessage thinking>
+              <span role="status" className="vk-shimmer font-medium">Thinking</span>
+            </AssistantMessage>
+          ) : null}
 
           {waiting && !sending ? (
             <div data-testid="waiting">
-              <VivekiumAiThinking size={30} label={PREPARING} className="text-base font-medium" />
-              <p className="mt-2 text-sm">The clock is paused until it is ready.</p>
+              <AssistantMessage thinking>
+                <span role="status" className="vk-shimmer font-medium">{PREPARING}</span>
+                <p className="mt-2 text-sm">The clock is paused until it is ready.</p>
+              </AssistantMessage>
             </div>
           ) : null}
 

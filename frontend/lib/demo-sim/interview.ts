@@ -205,8 +205,6 @@ export function inspect(answer: string, question: InterviewQuestion): Label {
 
 /** The fixed sentences Vivekium AI says between questions. */
 export const SAYS = {
-  greeting:
-    "Hello, I am Vivekium AI. I will ask you about your work for this role, one question at a time, until what the job needs has been covered or the ninety minutes are over. Answer in your own words and send each answer when it is ready. An answer you send is final.",
   follow_up: "Could you explain that in more detail, with an example from your own work?",
   redirect: "That does not seem to answer the question. Could you answer the question as it was asked?",
   abusive: "Please keep your answers respectful. This has been recorded, and we will move on to the next question.",

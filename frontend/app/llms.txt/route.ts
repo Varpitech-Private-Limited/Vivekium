@@ -33,7 +33,7 @@ import sitemap from "../sitemap";
  */
 const NOTES: Record<string, string> = {
   "/": "Home page: what Vivekium does, how it works in five steps, a sample V-HINT Analysis and the questions leaders ask.",
-  "/why": "Why and How: what changes for each role in the team, how it works in five steps, and every grade from Entry Level to CXO.",
+  "/why": "Why and How: what changes for each role in the team, how it works in five steps, and every level from Entry Level to CXO.",
   "/report": "V-HINT Analysis: a sample report, what the report reads, and how the candidate agrees while the company keeps control.",
   "/humalligence": "Humalligence Lab: how the Lab works, and Vivekium, the first product from the Lab.",
   "/pricing": "Plans and Pricing: plans from 20 to 550 credits, every feature in every plan, and how credits are used.",
