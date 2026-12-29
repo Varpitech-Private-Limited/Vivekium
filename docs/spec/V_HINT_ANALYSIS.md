@@ -81,7 +81,7 @@ The grade word and its proof level on every block; colour never carries meaning 
 
 ## 9. Facts compared in code
 
-Pay, notice, work mode and location are compared with the job's requirement by `services/vhint/facts.py` and shown as words in Expects and offers ("Meets the need" or "Please discuss"). **No model receives pay** (A-09): the Pay row is written by code and never sent.
+Pay, notice, work mode and location are compared with the job's requirement by `services/vhint/facts.py` and shown as words in Expects and offers ("Meets the need" or "Please discuss"). **No model receives pay** (A-09): the Pay row is written by code and never sent. Expected pay is read where the Candidates list reads it (`candidate_profile_form.profile_facts`): the application's answer, then the profile form, then the expected pay the resume states. The resume's statement ("Expected pay", "Expected CTC", "Expected salary", "Expectation") is read by code once at parse time (`recruiter_columns.stated_expected_pay`); a current CTC alone is not an expectation. Every amount is read by one parser (`recruiter_columns.parse_ctc_rupees`): rupees, lakh, LPA and crore, so "Rs 1.15 crore" is 1,15,00,000 and is above a 25 lakh range. A resume parsed before 2026-12-30 carries no stored statement until `python -m app.scripts.backfill_resume_expected_pay --apply` is run (a dry run without `--apply`; idempotent, no model call).
 
 ## 10. The hiring team's decision
 

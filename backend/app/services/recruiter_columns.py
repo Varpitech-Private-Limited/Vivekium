@@ -6,6 +6,9 @@
 * Compensation   - the Candidates list's column (build document 2026-12-27,
                    section 10): expected pay against the job's budget and the
                    limit the company sets above it
+* Expected pay   - the amount parser every pay word reads (`parse_ctc_rupees`)
+                   and the resume's own statement of expected pay, read by
+                   code at parse time (`stated_expected_pay`)
 
 EVERY FUNCTION RETURNS A WORD OR None. Nothing here guesses, rounds a guess, or
 substitutes a default, because each of these words sits beside a hiring
@@ -24,17 +27,19 @@ CTC_WITHIN = "Within range"
 CTC_ABOVE = "Above range"
 CTC_BELOW = "Below range"
 
-#: One lakh, the unit "4 LPA" and "12L" are stated in.
+#: One lakh, the unit "4 LPA" and "12L" are stated in; one crore, "1.15 Cr".
 _LAKH = 100_000
+_CRORE = 10_000_000
 
 #: A number with optional Indian digit grouping, optionally followed by a
-#: lakh/LPA marker. `4,00,000`, `400000`, `4 LPA`, `4.5lpa`, `12L`, `12 lakhs`.
+#: crore or lakh/LPA marker. `4,00,000`, `400000`, `4 LPA`, `4.5lpa`, `12L`,
+#: `12 lakhs`, `1.15 crore`, `1.15 Cr.`, `1,15,00,000`.
 _CTC_PATTERN = re.compile(
     # The comma-grouped alternative REQUIRES a comma (`+`, not `*`): with `*`
     # it also matched the first three digits of a plain "400000" and read four
     # lakh as four hundred.
     r"(?P<number>\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
-    r"\s*(?P<unit>lpa|lakhs?|lacs?|l\b)?",
+    r"\s*(?P<unit>crores?|cr\b|lpa|lakhs?|lacs?|l\b)?",
     re.IGNORECASE,
 )
 
@@ -46,7 +51,8 @@ def parse_ctc_rupees(raw: Any) -> int | None:
     field is never scored), so "4 LPA", "4,00,000" and "400000" are all real
     answers. The heuristic for a bare number: anything under 1000 is read as
     lakhs, because nobody's annual CTC is 12 rupees and nobody writes
-    12,00,000 as "12" meaning rupees.
+    12,00,000 as "12" meaning rupees. A crore marker ("1.15 crore", "1.15 Cr")
+    is read as crores: before it was, "1.15 crore" read as 1.15 lakh.
     """
     if raw is None:
         return None
@@ -63,9 +69,47 @@ def parse_ctc_rupees(raw: Any) -> int | None:
     if value <= 0:
         return None
     unit = (match.group("unit") or "").lower()
-    if unit or value < 1000:
+    if unit.startswith("cr"):
+        value *= _CRORE
+    elif unit or value < 1000:
         value *= _LAKH
-    return int(value)
+    return int(round(value))  # 1.15 * one crore is 11499999.99... in floats
+
+
+#: Where `resume_parsing` stores what `stated_expected_pay` read, on the
+#: profile's `parsed_fields_json`. Written by code, never by the model. The
+#: name carries "pay", so `compensation_guard.strip_keys` drops it from any
+#: structured data a prompt builder is handed.
+RESUME_EXPECTED_PAY_KEY = "stated_expected_pay"
+
+#: A resume's own statement of the pay it expects: a label, then an amount on
+#: the same line. "Current CTC" is not a label here: it is not what they expect.
+_EXPECTED_PAY = re.compile(
+    r"(?<![a-z])(?:"
+    r"expected\s+(?:pay|ctc|c\.\s?t\.\s?c\.?|salary|compensation|package|remuneration)"
+    r"|(?:salary|pay|ctc|compensation)\s+expectations?"
+    r"|expectations?"
+    r")(?![a-z])"
+    r"[^\S\n]*(?:\([^)\n]{0,30}\))?[^\w\n\u20b9]{0,4}(?:(?:is|of|would\s+be)[^\S\n]+)?"
+    r"(?P<amount>(?:(?:rs\.?|inr)[^\S\n]*|\u20b9[^\S\n]*)?\d[\d,]*(?:\.\d+)?"
+    r"(?:[^\S\n]*(?:-|to)[^\S\n]*\d[\d,]*(?:\.\d+)?)?"
+    r"(?:[^\S\n]*(?:crores?|cr\b\.?|lakhs?|lacs?|lpa|l\b))?"
+    r"(?:[^\S\n]*(?:per\s+annum|p\.\s?a\.?|per\s+year|annually))?)",
+    re.IGNORECASE,
+)
+
+
+def stated_expected_pay(resume_text: Any) -> str | None:
+    """The expected pay a resume states, as written ("Rs 1.15 crore"), or None.
+
+    Deterministic, no model call: pay never reaches a model, so the resume is
+    read here, by code, once at parse time. Only an expectation counts; a
+    resume that states its current CTC alone states no expected pay.
+    """
+    if not resume_text:
+        return None
+    match = _EXPECTED_PAY.search(str(resume_text))
+    return match.group("amount").strip() if match else None
 
 
 def ctc_match(expected_ctc: Any, compensation: Any) -> str | None:
