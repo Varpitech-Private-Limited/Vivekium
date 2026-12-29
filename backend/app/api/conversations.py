@@ -72,8 +72,11 @@ from app.workers.dispatch import dispatch_after_commit
 
 router = APIRouter()
 
-#: Long enough to click, short enough that a copied link is not a lasting grant.
-ATTACHMENT_URL_TTL_SECONDS = 300
+#: Long enough for the browser to start the download it was asked for, and no
+#: longer: the link is a bearer grant to one object. A file of up to 25 MB is
+#: too large for the API function's buffered answer, so it comes from storage
+#: on this link rather than streamed through the session-checked route.
+ATTACHMENT_URL_TTL_SECONDS = 60
 
 #: A page of history. Matched to what a chat pane renders in one scroll.
 DEFAULT_PAGE = 50
@@ -638,7 +641,7 @@ async def attachment_url(
 
     The object key never crosses the API boundary. A client holds an id and asks
     for a URL each time, so a bucket name is never something a browser knows and
-    a copied link stops working in five minutes.
+    a copied link stops working within a minute.
     """
     row = (
         (

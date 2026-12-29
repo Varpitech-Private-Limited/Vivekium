@@ -90,6 +90,16 @@ describe("resumeTabUrl", () => {
     expect(url?.startsWith("/api/")).toBe(true);
   });
 
+  it("carries no token in the address", () => {
+    // The tab is authenticated by the session cookie through the same-origin
+    // proxy; the address names the profile and nothing else.
+    for (const resumeMimeType of ["application/pdf", DOCX]) {
+      const url = resumeTabUrl({ profileId: PROFILE_ID, resumeMimeType });
+      expect(url).not.toContain("?");
+      expect(url).not.toMatch(/token/i);
+    }
+  });
+
   it("has nothing to open without a profile", () => {
     // The row that has no resume. The caller renders a disabled control
     // rather than an href that 404s.

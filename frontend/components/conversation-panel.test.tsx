@@ -182,3 +182,37 @@ describe("ConversationPanel failed polls", () => {
     expect(await callsAfterFailure(404)).toBe(0);
   });
 });
+
+describe("ConversationPanel attachments", () => {
+  it("saves a file in place, never opening its link in a tab", async () => {
+    const link = "https://storage.example/obj?X-Amz-Signature=abc";
+    conversations.attachmentUrl.mockResolvedValueOnce({ url: link, expires_in: 60 });
+    conversations.listMessages.mockReset().mockResolvedValue([
+      {
+        ...message("m-1", "Sent a file: offer.pdf"),
+        attachments: [{ id: "a-1", filename: "offer.pdf", content_type: "application/pdf", size_bytes: 10 }],
+      },
+    ]);
+    const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+    const clicked: HTMLAnchorElement[] = [];
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        clicked.push(this);
+      });
+
+    render(<ConversationPanel conversationId="conv-1" />);
+    const button = await screen.findByRole("button", { name: /offer\.pdf/ });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+
+    await waitFor(() => expect(clicked).toHaveLength(1));
+    expect(opened).not.toHaveBeenCalled();
+    expect(clicked[0].href).toBe(link);
+    expect(clicked[0].download).toBe("offer.pdf");
+    expect(clicked[0].isConnected).toBe(false);
+    opened.mockRestore();
+    click.mockRestore();
+  });
+});

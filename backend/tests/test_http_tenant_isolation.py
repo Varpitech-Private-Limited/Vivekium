@@ -508,21 +508,26 @@ def test_a_self_registered_candidate_with_no_link_here_reads_as_missing(
 
 
 def test_another_tenants_resume_file_is_not_served(
-    client: Caller, world: World
+    client: Caller, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A download route is where an isolation bug becomes a file on a laptop.
 
-    `follow_redirects=False` is load bearing: the authorized path answers 307
-    to itself carrying a freshly issued access token, and following it would
-    make the assertion about the second request rather than the first.
+    `follow_redirects=False` keeps the assertion about this one request: the
+    route answers the file itself, never a redirect to a tokenised address.
     """
+
+    async def stored(_profile):  # A double for S3, not for a decision.
+        return b"%PDF-1.4"
+
+    monkeypatch.setattr("app.api.candidates.fetch_resume_bytes", stored)
     for mine, theirs in _both_directions(world):
         client.acting_for(mine)
         own = client.http.get(
             f"{V1}/candidates/profiles/{mine.profile}/resume-file",
             follow_redirects=False,
         )
-        assert own.status_code == 307, own.text
+        assert own.status_code == 200, own.text
+        assert own.headers["Referrer-Policy"] == "no-referrer"
 
         refused = client.http.get(
             f"{V1}/candidates/profiles/{theirs.profile}/resume-file",

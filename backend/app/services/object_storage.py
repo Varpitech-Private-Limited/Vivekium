@@ -338,7 +338,7 @@ def delete(key: str) -> None:
 def presigned_get_url(key: str, *, ttl_seconds: int, filename: str | None = None) -> str:
     """A short-lived URL a browser may follow.
 
-    NOT how the product currently serves resumes -- `services/resume_access`
+    NOT how the product currently serves resumes -- `api/candidates.resume_file`
     streams them through an authenticated, tenant-scoped, capability-checked
     endpoint, and that stays the boundary because a presigned URL is a bearer
     token that leaves no audit trail once it is copied out of a page. This
