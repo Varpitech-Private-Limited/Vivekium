@@ -44,7 +44,7 @@ export function PlanFinder({
   return (
     <div className="space-y-4" data-testid="plan-finder">
       <div className="tb overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="finder w-full text-sm">
           <thead>
             <tr>
               <th className="py-2 text-left">Job level</th>
