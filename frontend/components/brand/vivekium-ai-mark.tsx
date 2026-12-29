@@ -1,3 +1,4 @@
+import { ASSISTANT_NAME } from "@/lib/assistant";
 import { cn } from "@/lib/utils";
 
 import { LogoGlyph } from "./logo";
@@ -47,7 +48,7 @@ export function VivekiumAiMark({
 
 /** The rotating mark beside a sentence, for any place Vivekium AI is working. */
 export function VivekiumAiThinking({
-  label = "Vivekium AI is thinking",
+  label = `${ASSISTANT_NAME} is thinking`,
   size = 20,
   className,
 }: {

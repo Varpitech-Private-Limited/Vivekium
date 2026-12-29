@@ -29,6 +29,7 @@ import { apiGet } from "@/lib/api";
 import { billingOverview } from "@/lib/shell-events";
 import type { BillingOverview } from "@/lib/types";
 import { AppShell, type NavItem } from "@/components/app-shell";
+import { MondayReminder } from "@/components/monday-reminder";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -179,6 +180,7 @@ export default function OrgLayout({
 
   return (
     <AppShell title="Company Workspace" nav={nav} searchRecords>
+      <MondayReminder />
       <CreditStatusAlert />
       {children}
     </AppShell>

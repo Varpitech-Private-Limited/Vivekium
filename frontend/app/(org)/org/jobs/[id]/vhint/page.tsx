@@ -12,7 +12,7 @@ export default function VHintJobPage() {
     <div className="mx-auto max-w-3xl">
       <PageHeader
         title="V-HINT Analysis"
-        description="Set and lock the job's grade and outcomes, then read each candidate's analysis."
+        description="Set and lock the job's level and outcomes, then read each candidate's analysis."
         actions={
           <Link className="text-sm underline" href={`/org/jobs/${id}`}>
             Back to the job

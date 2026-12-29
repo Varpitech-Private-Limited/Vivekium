@@ -16,6 +16,7 @@ import * as React from "react";
 import { AssistantMessage, CandidateMessage } from "@/components/assessment/chat-message";
 import { CodeToRead } from "@/components/assessment/code-to-read";
 import type { InterviewMessage } from "@/lib/assessment/contracts";
+import { ASSISTANT_GREETING } from "@/lib/assistant";
 
 /** A question waiting for Ready arrives with no words: it opens on Ready. */
 export const AWAITING_READY = "Your next question is ready. It opens when you press Ready, and its time starts then.";
@@ -24,6 +25,11 @@ export function HistoryList({ messages }: { messages: InterviewMessage[] }) {
   if (messages.length === 0) return null;
   return (
     <ol className="space-y-6" aria-label="The interview so far" data-testid="history-list">
+      <li data-kind="greeting" data-speaker="ai">
+        <AssistantMessage>
+          <p>{ASSISTANT_GREETING}</p>
+        </AssistantMessage>
+      </li>
       {messages.map((message, index) => (
         <li key={index} data-kind={message.kind} data-speaker={message.speaker}>
           {message.speaker === "candidate" ? (

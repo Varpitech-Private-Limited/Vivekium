@@ -296,7 +296,6 @@ route("POST", `${LINKS}/start`, ({ params }) =>
     // Extra time the employer allowed before the start lengthens the one clock.
     started.deadlineAt = new Date(Date.now() + (MINUTES + (application.assessment.extraMinutes ?? 0)) * 60_000).toISOString();
     application.assessment.status = "in progress";
-    ai(started, "notice", SAYS.greeting);
     nextQuestion(started);
     return view(draft, application);
   }),

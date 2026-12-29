@@ -176,7 +176,7 @@ describe("before the clock", () => {
     expect(out.progress_label).toMatch(/^Must-have needs: 0 of [1-9]\d* covered/);
     expect(out.messages[0].text).not.toMatch(/fifteen|twenty-five|\d+ questions/);
     expect(out.clock).toMatchObject({ remaining_seconds: 5400, paused: false });
-    expect(out.messages.map((message) => message.kind)).toEqual(["notice", "question"]);
+    expect(out.messages.map((message) => message.kind)).toEqual(["question"]);
     expect((await call<{ state: string }>("GET", `${LINKS}/readiness`)).body.state).toBe("in_progress");
   });
 
