@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.services import candidate_profile_form, hiring_pipeline, job_candidates
+from app.services import candidate_profile_form, hiring_pipeline, job_candidates, recruiter_columns
 from app.services import lifecycle_email
 from app.models.email_log import EMAIL_TYPE_ASSESSMENT_INVITATION
 
@@ -201,7 +201,9 @@ def test_the_application_answer_wins_then_the_profile_form() -> None:
                      "education": "MBA, IIM"}
 
 
-def test_the_resume_fills_what_the_form_did_not_say_except_pay() -> None:
+def test_the_resume_fills_what_the_form_did_not_say() -> None:
+    """Pay from the resume is only what code read at parse time
+    (`stated_expected_pay`), never a key the extraction model returned."""
     facts = candidate_profile_form.profile_facts(
         None, None,
         {"education": [{"degree": "B.Tech", "institution": "NIT"}], "notice_period": "60 days",
@@ -209,6 +211,20 @@ def test_the_resume_fills_what_the_form_did_not_say_except_pay() -> None:
     )
     assert facts == {"expected_pay": None, "notice_period": "60 days",
                      "education": "B.Tech, NIT"}
+    read = candidate_profile_form.profile_facts(
+        None, None, {recruiter_columns.RESUME_EXPECTED_PAY_KEY: "Rs 1.15 crore"}
+    )
+    assert read["expected_pay"] == "Rs 1.15 crore"
+
+
+def test_a_form_answer_wins_over_the_resume_pay() -> None:
+    resume = {recruiter_columns.RESUME_EXPECTED_PAY_KEY: "Rs 1.15 crore"}
+    assert candidate_profile_form.profile_facts(
+        {"expected_ctc": "20 LPA"}, {"expected_ctc": "18 LPA"}, resume
+    )["expected_pay"] == "20 LPA"
+    assert candidate_profile_form.profile_facts(
+        {}, {"expected_ctc": "18 LPA"}, resume
+    )["expected_pay"] == "18 LPA"
 
 
 # ── Decisions (section 10, Action) ───────────────────────────────────────────

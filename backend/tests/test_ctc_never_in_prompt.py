@@ -43,7 +43,7 @@ import pytest
 from sqlalchemy import text
 
 from app.core.db import superadmin_scope
-from app.services import compensation_guard, llm_router
+from app.services import compensation_guard, llm_router, recruiter_columns
 from app.services.safety import screen
 from tests import skills_fixtures as fx
 
@@ -463,7 +463,11 @@ async def _seed_yukti_world() -> tuple[fx.World, uuid.UUID]:
                     ),
                     {
                         "p": profile, "c": candidate, "t": w.tenant, "r": RESUME_WITH_PAY,
-                        "pf": json.dumps({"current_ctc": SENTINEL, "salary": AMOUNT, "skills": ["Kafka"]}),
+                        "pf": json.dumps({
+                            "current_ctc": SENTINEL, "salary": AMOUNT, "skills": ["Kafka"],
+                            # What the parse reads by code (`stated_expected_pay`).
+                            recruiter_columns.RESUME_EXPECTED_PAY_KEY: SENTINEL,
+                        }),
                     },
                 )
                 await session.execute(

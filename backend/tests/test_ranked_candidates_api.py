@@ -164,6 +164,23 @@ def test_pay_notice_and_education_read_from_the_form_then_the_resume(client, ten
     assert resume_row["expected_pay"] is None
 
 
+def test_an_uploaded_resume_states_its_expected_pay_in_crore(client, tenant_a) -> None:
+    """The owner's report: two Data Bank uploads stating "Rs 1.15 crore" read
+    "Not stated" and "Matching". The resume's own statement (read by code at
+    parse time) is shown, and 1.15 crore is above a 25 lakh budget."""
+    from app.services.recruiter_columns import RESUME_EXPECTED_PAY_KEY
+
+    set_pay(tenant_a, pay_max=2_500_000, pay_limit=3_000_000)
+    uploaded = add_link(
+        tenant_a, name="Uploaded", parsed_fields={RESUME_EXPECTED_PAY_KEY: "Rs 1.15 crore"},
+    )
+    typed = add_link(tenant_a, name="Typed", validation={"expected_ctc": "Rs 1.15 crore"})
+    page = _page(client, tenant_a)
+    assert _row(page, uploaded)["expected_pay"] == "Rs 1.15 crore"
+    assert _row(page, uploaded)["compensation_label"] == "Not matching"
+    assert _row(page, typed)["compensation_label"] == "Not matching"
+
+
 # ── Where an unfinished candidate stands ─────────────────────────────────────
 
 

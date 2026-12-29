@@ -240,3 +240,33 @@ def test_an_email_is_found_in_time_that_grows_with_the_text() -> None:
 ])
 def test_an_email_is_read_whole_or_not_at_all(text, found) -> None:
     assert resume_parsing.extract_email(text) == found
+
+
+@pytest.mark.asyncio
+async def test_the_parse_stores_the_expected_pay_the_resume_states(monkeypatch):
+    """Read by code beside the model's fields; the model never returns pay."""
+    from app.services import recruiter_columns
+
+    profile = SimpleNamespace(
+        id=uuid.uuid4(), candidate_id=uuid.uuid4(),
+        resume_text="Kafka\nCurrent CTC: 60 LPA\nExpected pay: Rs 1.15 crore",
+        parsed_fields_json=None, embedding=None,
+    )
+
+    class _Session:
+        async def get(self, _model, _profile_id):
+            return profile
+
+        async def commit(self):
+            return None
+
+    async def _fields(*_args, **_kwargs):
+        return dict(resume_parsing._EMPTY_PARSED_FIELDS)
+
+    async def _embed(texts):
+        return [[0.25] * 1024]
+
+    monkeypatch.setattr(resume_parsing, "extract_structured_fields", _fields)
+    monkeypatch.setattr(resume_parsing, "embed", _embed)
+    await resume_parsing.parse_resume(_Session(), uuid.uuid4())
+    assert profile.parsed_fields_json[recruiter_columns.RESUME_EXPECTED_PAY_KEY] == "Rs 1.15 crore"

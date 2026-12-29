@@ -144,10 +144,12 @@ async def _prepare(ctx: Context) -> None:
     rows = (
         await _run(
             ctx,
-            f"{_with(ctx, set())} SELECT l.id, c.profile_form_json, l.validation_json, vs.pay_max_inr, "
+            f"{_with(ctx, set())} SELECT l.id, c.profile_form_json, l.validation_json, "
+            "pr.parsed_fields_json, vs.pay_max_inr, "
             "vs.pay_limit_inr, (f.job_candidate_link_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM vhint_analyses va "
             "WHERE va.job_candidate_link_id = l.id)) AS unreported "
             "FROM job_candidate_links l JOIN sj ON sj.job_id = l.job_id JOIN candidates c ON c.id = l.candidate_id "
+            "LEFT JOIN profiles pr ON pr.id = l.profile_id "
             "LEFT JOIN job_vhint_settings vs ON vs.job_id = l.job_id "
             "LEFT JOIN functional_skills_reports f ON f.job_candidate_link_id = l.id WHERE l.archived_at IS NULL",
         )
@@ -156,7 +158,9 @@ async def _prepare(ctx: Context) -> None:
     failed = list(await gate.given_up(ctx.session, unreported)) if unreported else []
     words = {
         row["id"]: recruiter_columns.compensation_word(
-            candidate_profile_form.profile_facts(row["validation_json"], row["profile_form_json"], None)[
+            candidate_profile_form.profile_facts(
+                row["validation_json"], row["profile_form_json"], row["parsed_fields_json"]
+            )[
                 "expected_pay"
             ],
             row["pay_max_inr"], row["pay_limit_inr"],

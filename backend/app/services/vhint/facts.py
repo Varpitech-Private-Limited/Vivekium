@@ -19,6 +19,7 @@ import re
 from typing import Any
 
 from app.services import application_validation as av
+from app.services import candidate_profile_form, recruiter_columns
 
 WITHIN_RANGE = "Within range"
 ABOVE_RANGE = "Above range"
@@ -33,13 +34,6 @@ CANNOT_COMPARE = "Could not compare"
 YES = "Yes"
 NO = "No"
 
-_AMOUNT = re.compile(
-    r"(\d[\d,]*(?:\.\d+)?)\s*(lpa|lakhs?|lacs?|l\b|crores?|cr\b)?", re.IGNORECASE
-)
-_MULTIPLIER = {"l": 100_000, "lpa": 100_000, "lakh": 100_000, "lakhs": 100_000,
-               "lac": 100_000, "lacs": 100_000, "cr": 10_000_000,
-               "crore": 10_000_000, "crores": 10_000_000}
-
 #: Profile-form work mode options to the job's work modes.
 _WORK_MODE = {
     "work from office (wfo)": "Work from office",
@@ -47,24 +41,6 @@ _WORK_MODE = {
     "hybrid (combination of wfo and wfh)": "Hybrid",
 }
 _ANY_WORK_MODE = "as per requirement"
-
-
-def parse_inr(value: Any) -> int | None:
-    """An annual amount in rupees from what a candidate typed, or None.
-
-    Accepts "4,00,000", "400000", "Rs. 4,00,000", "4 LPA", "4.5 lakh" and
-    "1.2 cr". Anything else is None, never a guess.
-    """
-    if value is None or isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        return int(value) if value >= 0 else None
-    match = _AMOUNT.search(str(value))
-    if match is None:
-        return None
-    number = float(match.group(1).replace(",", ""))
-    unit = (match.group(2) or "").lower()
-    return int(round(number * _MULTIPLIER.get(unit, 1)))
 
 
 def parse_notice_days(value: Any) -> int | None:
@@ -91,7 +67,7 @@ def _pay_fact(value: Any, low: int | None, high: int | None) -> dict[str, str]:
         return {"value": stated, "vs_requirement": NOT_SET}
     if stated == NOT_ANSWERED:
         return {"value": stated, "vs_requirement": NOT_ANSWERED}
-    amount = parse_inr(value)
+    amount = recruiter_columns.parse_ctc_rupees(value)
     if amount is None:
         return {"value": stated, "vs_requirement": CANNOT_COMPARE}
     if high is not None and amount > high:
@@ -160,12 +136,18 @@ def compute(
     joining_window_days: int | None,
     work_mode: str | None,
     work_location: str | None,
+    parsed_fields: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """The facts block of the report. Every comparison word is from this module."""
+    """The facts block of the report. Every comparison word is from this module.
+
+    Expected pay is read where the Candidates list reads it
+    (`candidate_profile_form.profile_facts`): the application, then the
+    profile form, then what the resume states."""
     application = application or {}
     profile = profile or {}
+    expected = candidate_profile_form.profile_facts(application, profile, parsed_fields)["expected_pay"]
     return {
-        "expected_pay": _pay_fact(application.get("expected_ctc"), pay_min_inr, pay_max_inr),
+        "expected_pay": _pay_fact(expected, pay_min_inr, pay_max_inr),
         "notice": _notice_fact(application.get("notice_period"), joining_window_days),
         "work_mode_location": _work_fact(profile.get("work_mode"), work_mode, work_location),
         "current_pay": _stated(application.get("current_ctc")),

@@ -25,6 +25,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from app.services import application_validation
+from app.services.recruiter_columns import RESUME_EXPECTED_PAY_KEY
 
 FieldType = Literal[
     "text", "textarea", "date", "radio", "checkbox_group", "checkbox", "education_table"
@@ -436,8 +437,12 @@ def profile_facts(application: Any, answers: Any, parsed_fields: Any) -> dict[st
     Build document 2026-12-27, item 9: read from the form first (the
     application's answers, then the profile form), then from the resume. None
     only when none of them states it, so a fact the candidate gave never reads
-    "Not stated". Pay is never read from a resume: the parse redacts it.
+    "Not stated". The resume's expected pay is the one code read at parse time
+    (`recruiter_columns.stated_expected_pay`, stored under
+    `RESUME_EXPECTED_PAY_KEY`), never anything the extraction model returned:
+    the model reads a redacted resume and has no pay field.
     """
+
     application = application if isinstance(application, dict) else {}
     answers = answers if isinstance(answers, dict) else {}
     parsed = parsed_fields if isinstance(parsed_fields, dict) else {}
@@ -460,7 +465,7 @@ def profile_facts(application: Any, answers: Any, parsed_fields: Any) -> dict[st
         None,
     )
     return {
-        "expected_pay": form("expected_ctc"),
+        "expected_pay": form("expected_ctc") or _stated(parsed.get(RESUME_EXPECTED_PAY_KEY)),
         "notice_period": form("notice_period") or _stated(parsed.get("notice_period")),
         "education": from_form or from_resume,
     }

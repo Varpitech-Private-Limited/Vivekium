@@ -247,6 +247,7 @@ EXPECTED_QUEUE = {
     "pickready.release_check": Queue.DATA_DUTIES,
     "pickready.ai_release_check": Queue.DATA_DUTIES,
     "pickready.email_delivery_check": Queue.DATA_DUTIES,
+    "pickready.backfill_resume_expected_pay": Queue.DATA_DUTIES,
 }
 
 
