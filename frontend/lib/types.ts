@@ -1240,6 +1240,8 @@ export interface AssessmentConsentTerms {
   statements: string[];
   /** The sentence beside the checkbox, verbatim. */
   checkbox_label: string;
+  /** The separate voice tick, verbatim, never ticked in advance (owner, 2026-12-30). */
+  voice_checkbox_label: string;
   consent_version: string;
   privacy_policy_version: string;
   terms_version: string;

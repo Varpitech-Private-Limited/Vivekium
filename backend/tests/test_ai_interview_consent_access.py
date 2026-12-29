@@ -41,10 +41,9 @@ def test_the_start_screen_is_the_build_documents_text_with_the_audio_consent() -
     assert len(terms.statements) == 8
     assert assessment_consent.SHARING_TEXT in terms.statements
     assert "Please keep 90 minutes free. Many conversations can end earlier." in terms.statements
-    assert (
-        "You may speak or type. If you speak, your voice is changed into text and then "
-        "deleted automatically." in terms.statements
-    )
+    # The voice consent is its own tick since 2026-12-30 (owner).
+    assert "You may speak or type." in terms.statements
+    assert not any("voice" in line for line in terms.statements)
     # The second-voice check is dropped (register W-129).
     assert terms.statements[-1] == (
         "Please answer in your own words, on one device, and stay on this screen. We note if "

@@ -79,7 +79,7 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
         assert body["consent"]["checkbox_label"] == CHECKBOX_LABEL
         assert "mode" not in body and "modes" not in body
         assert set(body["consent"]) == {
-            "text", "statements", "checkbox_label", "consent_version",
+            "text", "statements", "checkbox_label", "voice_checkbox_label", "consent_version",
             "privacy_policy_version", "terms_version",
         }
         assert unticked.status_code == 422
@@ -100,14 +100,14 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
         assert [
             (row.assessment_mode, row.consent_version, row.report_download) for row in consents
         ] == [("conversational", "2026-12-30.1", "consented")]
-        # No per-item Stage B list: the one catalogue row is the start
-        # screen's audio consent (owner, 2026-12-28), with its version.
+        # No per-item Stage B list, and the voice tick was not given: nothing
+        # is recorded in the catalogue (owner, 2026-12-30).
         stage_b = await cw.committed(
             factory,
             "SELECT item_key, item_version FROM candidate_consents WHERE candidate_id = :c",
             c=str(candidate.candidate_id),
         )
-        assert [tuple(row) for row in stage_b] == [("assessment_audio", 1)]
+        assert [tuple(row) for row in stage_b] == []
     finally:
         await cw.cleanup(factory, world)
 

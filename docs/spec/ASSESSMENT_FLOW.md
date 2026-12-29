@@ -65,6 +65,7 @@ After each answer the conversation agent says, for every sub-parameter the quest
 - AI and candidate messages, progress as "Must-have needs: 3 of 5 covered" per part (no topic named, nothing about how grades are given), the clock, a text box, a mic button and Send.
 - **Speak or type, Ready, then the time for the answer** (Final Build Document section 5). A new question arrives hidden; it opens when the candidate presses Ready (`POST .../ready`). Then the time to think, then the time to speak or to type, by kind (setting `INTERVIEW_TURN_SECONDS`): past experience 30 s / 2 min / 3 min, work situation and code reading 1 min / 3 min / 4.5 min, business or strategy 1.5 min / 4 min / 6 min, follow-up 15 s / 1.5 min / 2.25 min. When the time ends the screen sends what is in the box. The server keeps the same window (`answer_window`): an answer before Ready is a 409; one after think plus speak (spoken) or think plus type (typed or mixed) plus the grace takes the words saved in time, or "No answer was given before the time for this question ended."; a draft after the window is refused. An answer is final.
 - **Code to read** is drawn as a picture, not text: it cannot be selected, copied or searched, and the context menu is off.
+- **The mic is offered only after the voice tick** of the start screen (section 8). Without it the candidate types and continues: `voice_input_available` is false and `POST .../voice/stream` answers 409 "You did not agree to speaking your answers. Please type them."
 - **Mic on:** the words appear live while the candidate speaks. **Mic off:** the full text stays in the box to correct. Nothing sends itself. Speaking again appends. Typing without a mic always works.
 - **No model** summarises, rewrites or corrects the transcript.
 - **Amazon Transcribe streaming**, `en-IN`, region `ap-south-1`. The browser connects by WebSocket on a short lived URL the backend presigns, only for the candidate's own live interview: 6 streams a minute, 300 seconds a stream, 90 minutes of stream time per interview. A stream is open only while the mic is on and closes on mic off, on send, after 20 seconds of silence and at 300 seconds.
@@ -95,12 +96,16 @@ After each answer the conversation agent says, for every sub-parameter the quest
 
 ## 8. The start screen and consent
 
-The start screen of the Final Build Document (section 5), word for word (`assessment_consent_text`, consent version `2026-12-28.3`), then one checkbox (`assessment_consent.py`):
+The start screen of the Final Build Document (section 5), word for word (`assessment_consent_text`, consent version `2026-12-30.1`), then two checkboxes (`assessment_consent.py`), neither ticked in advance:
 
 "I agree, and the answers will be my own."
 
-- It says "Please keep 90 minutes free", that a spoken answer is changed into text and then deleted automatically (the audio consent, which the Terms of Service section 6 also states), and that leaving the screen and pasting text are noted. It names the Terms of Service and Privacy Policy under the checkbox.
-- The server refuses the start without the tick (422). The row stores the consent, terms and privacy versions; an earlier tick does not start a new interview. The tick also records the audio consent in the consent catalogue (`assessment_audio`, with its version and time), which the candidate's privacy page and the employer's candidate page show.
+"I agree that, if I speak, my voice will be changed into text and then deleted automatically. The text will be used as my answer for this job." (the voice consent, owner 2026-12-30)
+
+- It says "Please keep 90 minutes free", that the candidate may speak or type, and that leaving the screen and pasting text are noted. It names the Terms of Service and Privacy Policy under the checkboxes.
+- The server refuses the start without the first tick (422). The row stores the consent, terms and privacy versions; an earlier tick does not start a new interview.
+- **The voice tick** (`voice_agreed` on `POST .../consent`) is optional. Given, it is recorded in the consent catalogue (`assessment_audio`, version 2, the verbatim words, `candidate_consent_events.recorded_at` equal to this assessment's `assessment_consents.consented_at`), which the candidate's privacy page and the employer's candidate page show; `assessment_consent.voice_agreed` reads that act for this assessment only, so a tick for another job never carries over. Not given, the candidate types and continues and no voice stream is issued (section 5). Only the first acceptance carries it, as the screen is shown once.
+- **The company never hears or downloads the voice.** No route serves audio to anyone; the one route with audio in its path is the candidate's own upload of mic chunks (`tests/test_voice_consent.py`).
 - It covers the hiring team of this job viewing and downloading the report and the transcript ([V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 11).
 - **There is no withdraw control** in the assessment or the candidate interface. Withdrawal is through Vivekium support.
 - The text awaits legal review ([../product/LEGAL_PAGES.md](../product/LEGAL_PAGES.md) section 8).
@@ -128,7 +133,7 @@ All under `/api/v2/assessments/conversations/`, for the candidate who owns the a
 | `POST {conversation_id}/resume-code`, `.../resume-code/verify` | After a lost connection: email a new one-time code, then check it |
 | `GET {conversation_id}/voice-review`, `POST .../voice-review/lines/{line}`, `POST .../voice-review/done` | The read-only review of spoken text, "Heard wrongly" once per line, finishing early; the deletion sentence once recorded |
 | `PUT {conversation_id}/draft` | Saves the draft |
-| `POST {conversation_id}/voice/stream` | A presigned streaming URL, or 429 "Voice is busy. Type your answer or try the mic again shortly" |
+| `POST {conversation_id}/voice/stream` | A presigned streaming URL, 409 without the voice tick, or 429 "Voice is busy. Type your answer or try the mic again shortly" |
 | `POST {conversation_id}/voice/limit` | Records a refused stream (`voice_stream_limit_hit`) |
 
 No number other than the question position and the clock reaches the candidate. No grade, score or label reaches any candidate route.

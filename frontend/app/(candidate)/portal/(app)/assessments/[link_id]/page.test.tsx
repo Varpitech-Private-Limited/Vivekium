@@ -99,13 +99,17 @@ function answers(given: Record<string, unknown>) {
   });
 }
 
+const AGREE = "I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to the collection and AI analysis of my answers.";
+const VOICE = "I agree that, if I speak, my voice will be changed into text and then deleted automatically. The text will be used as my answer for this job.";
+
 function consentState(consented: boolean) {
   return {
     consented,
     consent: {
       text: "Consent text from the server.",
       statements: [],
-      checkbox_label: "I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to the collection and AI analysis of my answers.",
+      checkbox_label: AGREE,
+      voice_checkbox_label: VOICE,
       consent_version: "2026-12-21.2",
       privacy_policy_version: "v1",
       terms_version: "v1",
@@ -230,7 +234,7 @@ describe("the assessment page", () => {
       );
       render(<AssessmentPage />);
       await screen.findByText("Consent text from the server.");
-      fireEvent.click(screen.getByRole("checkbox"));
+      fireEvent.click(screen.getByRole("checkbox", { name: AGREE }));
       fireEvent.click(screen.getByRole("button", { name: "Continue" }));
       await screen.findByTestId("unsupported-browser");
       expect(screen.getByText("Use Chrome or Edge on a computer.")).toBeTruthy();
@@ -283,8 +287,9 @@ describe("the assessment page", () => {
     answers({ [CONSENT]: consentState(false) });
     render(<AssessmentPage />);
     await screen.findByText("Consent text from the server.");
-    // One tick is the whole consent, and it is the only thing read so far.
-    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    // One tick is the whole consent, beside the separate voice tick (owner,
+    // 2026-12-30), and it is the only thing read so far.
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
     expect(apiGet.mock.calls.map(([path]) => path)).toEqual([CONSENT]);
     expect(screen.queryByTestId("proctoring-shell")).toBeNull();
   });
@@ -337,7 +342,7 @@ describe("the assessment page", () => {
     apiPost.mockResolvedValue(consentState(true));
     render(<AssessmentPage />);
     await screen.findByText("Consent text from the server.");
-    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("checkbox", { name: AGREE }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   }
 
@@ -345,7 +350,7 @@ describe("the assessment page", () => {
     answers({ [CONSENT]: consentState(false), [PROJECTS]: { projects: [] } });
     await agree();
     await screen.findByRole("heading", { name: "Strengthen Your Application with Project Details" });
-    expect(apiPost).toHaveBeenCalledWith(CONSENT, { agreed: true });
+    expect(apiPost).toHaveBeenCalledWith(CONSENT, { agreed: true, voice_agreed: false });
     expect(apiGet.mock.calls.map(([path]) => path)).not.toContain(READINESS);
     expect(screen.getByRole("link", { name: "Add Projects" }).getAttribute("href")).toBe("/portal/profile#projects");
     expect(screen.getByText(/Download it as a ZIP file/)).toBeTruthy();

@@ -1577,11 +1577,13 @@ async def view(iv: Interview) -> dict[str, Any]:
                 pauses.PAUSE_GENERATION, pauses.PAUSE_WARNING
             ) else None,
         },
-        # Either speech provider on (voice_stream.is_available, not imported here).
+        # Either speech provider on (voice_stream.is_available, not imported
+        # here), and the voice tick of this assessment given (owner, 2026-12-30).
         "voice_input_available": bool(
             running
             and not iv.waiting
             and (get_settings().transcribe_streaming_enabled or get_settings().sarvam_enabled)
+            and await assessment_consent.voice_agreed(iv.session, conversation)
         ),
         "termination_message": termination,
     }

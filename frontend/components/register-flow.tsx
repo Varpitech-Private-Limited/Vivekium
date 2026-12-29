@@ -38,6 +38,12 @@ import {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** Shown once on sign-up, with no tick (owner, 2026-12-30). A company sees the
+ *  background verification only through the candidate's share to that company
+ *  (`bgv_share_consents`). */
+export const BGV_NOTICE =
+  "Your background verification stays in your account until you delete the account. A company can see it only with your consent.";
+
 export function RegisterFlow() {
   const router = useRouter();
   // From the router, not the address bar: the server renders this link too.
@@ -293,6 +299,7 @@ export function RegisterFlow() {
               )}
             </Button>
           </form>
+          <p className="text-sm text-muted-foreground">{BGV_NOTICE}</p>
         </div>
       )}
 

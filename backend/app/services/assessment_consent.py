@@ -8,11 +8,14 @@ beside the proctoring gate.
 ONE CONSENT SINCE 2026-09-24 (Appendix B section 1: one assessment mode). The
 start screen (Final Build Document section 5) shows `assessment_consent_text`
 and under it one tick, `CHECKBOX_LABEL`. The text says the answers are used
-only for this job and only by this employer (`SHARING_TEXT`) and carries the
-audio consent: a spoken answer is changed into text and the voice deleted.
-The audio consent is also recorded in the consent catalogue
-(`consent_catalog.ASSESSMENT_AUDIO_KEY`), with its version and time, so the
-candidate's privacy page and the employer's candidate page show it. No video
+only for this job and only by this employer (`SHARING_TEXT`).
+
+THE VOICE CONSENT IS ITS OWN TICK (owner, 2026-12-30), never ticked in
+advance: the words of `consent_catalog.ASSESSMENT_AUDIO_KEY`. Ticked, it is
+recorded in the consent catalogue with its version and verbatim words, stamped
+with the moment of this assessment's consent, so `voice_agreed` can tell it
+from the same tick given for another job. Not ticked, the candidate types: no
+voice stream is issued and the mic is not offered. No video
 is recorded (owner, 2026-12-28). Rows keep `assessment_mode = 'conversational'`,
 the one mode, so the column and its CHECK read every row ever written.
 Withdrawal is through Vivekium support, as the terms say; there is no withdraw
@@ -56,6 +59,8 @@ AGREEMENT_REQUIRED_DETAIL = (
 
 #: The one tick under the start screen (Final Build Document section 5). Exactly this.
 CHECKBOX_LABEL = "I agree, and the answers will be my own."
+#: The voice tick, the catalogue's words (owner, 2026-12-30).
+VOICE_CHECKBOX_LABEL = consent_catalog.ITEMS_BY_KEY[consent_catalog.ASSESSMENT_AUDIO_KEY].text
 #: Who sees the result (W-96, W-106): the start screen line that the row's
 #: sharing version and digest record.
 SHARING_TEXT = "Your answers will be used only for this job and only by this employer."
@@ -79,6 +84,8 @@ class ConsentTerms:
     #: The terms one statement each, in the order of `text`.
     statements: tuple[str, ...]
     checkbox_label: str
+    #: The separate voice tick, never ticked in advance.
+    voice_checkbox_label: str
     consent_version: str
     privacy_policy_version: str
     terms_version: str
@@ -96,6 +103,7 @@ def terms_for() -> ConsentTerms:
         text=text,
         statements=tuple(line.strip() for line in text.splitlines() if line.strip()),
         checkbox_label=CHECKBOX_LABEL,
+        voice_checkbox_label=VOICE_CHECKBOX_LABEL,
         consent_version=settings.assessment_consent_version,
         privacy_policy_version=settings.assessment_privacy_policy_version,
         terms_version=settings.assessment_terms_version,
@@ -125,6 +133,7 @@ def shown_terms(
         text=_EARLIER_UNKNOWN,
         statements=(),
         checkbox_label="",
+        voice_checkbox_label="",
         consent_version=consent.consent_version,
         privacy_policy_version=consent.privacy_policy_version,
         terms_version=consent.terms_version,
@@ -193,6 +202,7 @@ async def record_consent(
     *,
     candidate_id: uuid.UUID,
     agreed: bool,
+    voice_agreed: bool = False,
 ) -> AssessmentConsent:
     """Record the candidate's acceptance of the CURRENT terms.
 
@@ -210,8 +220,10 @@ async def record_consent(
     only: a row that is not the current consent (`is_current`: an earlier
     version, such as the tick of an assessment restarted in the AI interview
     format, or one withdrawn since) is updated in place to the terms the
-    candidate is agreeing to now. One row per conversation. The audio consent
-    is recorded in the consent catalogue in the same transaction.
+    candidate is agreeing to now. One row per conversation. The voice tick,
+    when given, is recorded in the consent catalogue in the same transaction,
+    stamped with the same moment (`voice_agreed`); only the first acceptance
+    carries it, as the screen is shown once.
 
     Only acceptance is recorded. A decline collects nothing and stores
     nothing; the caller simply does not start the assessment.
@@ -238,7 +250,8 @@ async def record_consent(
         assessment_mode=terms.assessment_mode,
         consent_status="granted",
     )
-    consent.consented_at = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
+    consent.consented_at = now
     consent.consent_version = terms.consent_version
     consent.privacy_policy_version = terms.privacy_policy_version
     consent.terms_version = terms.terms_version
@@ -247,9 +260,20 @@ async def record_consent(
     consent.report_download_digest = hashlib.sha256(terms.text.encode("utf-8")).hexdigest()
     consent.report_download_withdrawn_at = None
     session.add(consent)
-    await consent_catalog.record_items(
-        session, candidate_id=candidate_id, keys=(consent_catalog.ASSESSMENT_AUDIO_KEY,),
-        source=consent_catalog.SOURCE_ASSESSMENT,
-    )
+    if voice_agreed:
+        await consent_catalog.record_items(
+            session, candidate_id=candidate_id, keys=(consent_catalog.ASSESSMENT_AUDIO_KEY,),
+            source=consent_catalog.SOURCE_ASSESSMENT, now=now,
+        )
     await session.flush()
     return consent
+
+
+async def voice_agreed(session: AsyncSession, conversation: AssessmentConversation) -> bool:
+    """Whether the candidate ticked the voice consent for THIS assessment and
+    it still stands. Without it no voice stream is issued and the mic is not
+    offered; the candidate types."""
+    consent = await find_consent(session, conversation.id)
+    return consent is not None and await consent_catalog.accepted_at(
+        session, consent.candidate_id, consent_catalog.ASSESSMENT_AUDIO_KEY, consent.consented_at
+    )
