@@ -96,9 +96,9 @@ export function describeResumeUrl(url: string): ResumeDescriptor {
  *   everything else -> resume-file, which streams the bytes and lets the
  *           browser's own PDF and image viewers do their job.
  *
- * Both re-authorize, both mint a short-lived token on the redirect, and both
- * are same-origin, so the session cookie rides along exactly as it does for
- * the Download link beside them.
+ * Both re-authorize on every request and both are same-origin, so the session
+ * cookie is the only credential. The address carries no token: a remembered
+ * or copied link opens nothing without a session that may see the profile.
  *
  * Returns null when there is no profile to read through, which is the row
  * that has no resume: the caller renders a disabled control rather than an

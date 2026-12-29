@@ -101,7 +101,7 @@ def test_view_without_download(world: World) -> None:
     world.assign("recruiter", "recruiter", download_profiles=False, download_reports=False)
     assert world.status("recruiter", "GET", f"{API}/candidates/{world.candidate}/profile") == 200
     shown = f"{API}/candidates/profiles/{world.profile}/resume-file"
-    assert world.status("recruiter", "GET", shown) == 307
+    assert world.status("recruiter", "GET", shown) == 200
     assert world.status("recruiter", "GET", DOWNLOAD.format(world.profile)) == 403
     assert world.status("recruiter", "GET", f"{V2}/vhint/links/{world.link}/pdf") == 403
     # Readable, and simply not written yet: the answer says what it waits for.
@@ -111,13 +111,22 @@ def test_view_without_download(world: World) -> None:
     )
 
 
+def test_no_view_means_no_resume_in_a_tab(world: World) -> None:
+    """The tab the resume opens in is refused like the screen it came from.
+    The address carries no token, so nothing but this check stands between a
+    remembered link and the file."""
+    world.assign("recruiter", "recruiter", view_review_screen=False)
+    for reading in ("resume-file", "resume-preview"):
+        path = f"{API}/candidates/profiles/{world.profile}/{reading}"
+        assert world.status("recruiter", "GET", path) == 403, reading
+
+
 def test_a_download_is_audited_and_a_refused_one_is_not(world: World) -> None:
     world.assign("recruiter", "recruiter")
     world.assign("interviewer", "interview_manager")
     assert world.status("interviewer", "GET", DOWNLOAD.format(world.profile)) == 403
     assert world.audit("candidate_profile.downloaded") == []
-    first = world.call("recruiter", "GET", DOWNLOAD.format(world.profile))
-    assert world.status("recruiter", "GET", first.headers["location"]) == 200
+    assert world.status("recruiter", "GET", DOWNLOAD.format(world.profile)) == 200
     [row] = world.audit("candidate_profile.downloaded")
     assert (row["actor_user_id"], row["job_id"], row["candidate_id"]) == (
         world.people["recruiter"], world.job, world.candidate,

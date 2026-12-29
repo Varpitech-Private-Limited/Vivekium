@@ -193,5 +193,5 @@ route("GET", "/conversations/attachments/:id/url", ({ params }) => {
   if (!attachment) throw refuse(404, "Attachment not found");
   const blob = storedBlob(attachment.key);
   if (!blob) throw refuse(404, "This attachment is no longer available. Ask for it to be sent again.");
-  return { url: fileUrl(blob), expires_in: 300, issued_at: now() };
+  return { url: fileUrl(blob), expires_in: 60, issued_at: now() };
 });
