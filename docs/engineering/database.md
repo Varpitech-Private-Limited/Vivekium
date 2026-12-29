@@ -1,7 +1,7 @@
 # Database rules
 
 **Status:** current. **Reviewed:** 2026-12-22. Loaded on demand by `.claude/rules/database.md`.
-**Scope:** `backend/app/models/`, `backend/alembic/versions/` (head `0177_voice_deletion`; 0173 to 0181 were built in parallel and chained in merge order, so the file numbers are not the apply order; linear chain, `alembic heads` is one; `0127` was never used), RLS, grants.
+**Scope:** `backend/app/models/`, `backend/alembic/versions/` (head `0178_retention_consent`; 0173 to 0181 were built in parallel and chained in merge order, so the file numbers are not the apply order; linear chain, `alembic heads` is one; `0127` was never used), RLS, grants.
 
 ## Tenant isolation
 
@@ -26,7 +26,7 @@
 ## Design rules that have cost defects
 
 - **Derive, never store**, what depends on facts written at different times: posting status, profile age, BGV status, the rank key, who is "new". A stored copy needs a re-derivation nobody remembers.
-- **Insert-only where history matters.** `functional_skills_reports`, `report_dimensions`, `job_skill_snapshots`, `coding_question_keys`, leadership versions, `candidate_consent_events`, `bgv_contact_corrections` and `review_dispositions` refuse UPDATE (revoked grant plus trigger where noted). A foreign key onto an insert-only table is an UPDATE waiting for the day the parent is deleted: the trigger must name the referential action (0131 admits exactly one nested `ON DELETE SET NULL` of `locked_by_link_id`). Rotating the app credential (`app/scripts/provision_app_db_role.py`) re-grants on ALL TABLES and then re-revokes `INSERT_ONLY_REVOKES`; a migration that revokes from the app role adds its table there too, or `tests/test_insert_only_grants.py` fails (SVC-13, X-08).
+- **Insert-only where history matters.** `functional_skills_reports`, `report_dimensions`, `job_skill_snapshots`, `coding_question_keys`, leadership versions, `candidate_consent_events`, `retention_period_events`, `bgv_contact_corrections` and `review_dispositions` refuse UPDATE (revoked grant plus trigger where noted). A foreign key onto an insert-only table is an UPDATE waiting for the day the parent is deleted: the trigger must name the referential action (0131 admits exactly one nested `ON DELETE SET NULL` of `locked_by_link_id`). Rotating the app credential (`app/scripts/provision_app_db_role.py`) re-grants on ALL TABLES and then re-revokes `INSERT_ONLY_REVOKES`; a migration that revokes from the app role adds its table there too, or `tests/test_insert_only_grants.py` fails (SVC-13, X-08).
 - **Soft delete under a UNIQUE constraint is a 500 with a date on it.** Revive the soft-deleted row; never re-insert. Adding a name already present is idempotent; a rename onto an occupied name is a 409 naming it. Move checks the target bucket first.
 - **One row of any kind proves a generator landed.** "Emptied by a human" is not "never generated": ask the table without the `is_active` filter.
 - A CHECK constraint must match its one writer's vocabulary (the `evaluations.confidence` CHECK once refused `moderate`). A column whose default lands at INSERT is `None` before flush.

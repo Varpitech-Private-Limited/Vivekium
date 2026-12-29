@@ -78,6 +78,7 @@ from app.services import candidate_profile_form as profile_form
 from app.services import consent_catalog
 from app.services import consent_lifecycle
 from app.services import consent_renewal
+from app.services import retention_period
 from app.services import deletion_requests
 from app.services import employer_pages
 from app.services import erasure
@@ -880,6 +881,60 @@ async def set_retention_consents(
             metadata={"fields": changed},
         )
     return _retention_consents_out(candidate)
+
+
+# ── How long the company may keep the records (owner 2026-12-29, B2) ────────
+#
+# One answer per application, asked before the assessment starts and changed
+# here at any time (`services/retention_period.py`). Every answer is appended,
+# so the first consent and every change stay on record.
+
+
+class RetentionPeriodIn(BaseModel):
+    period: Literal["none", "3_months", "6_months"]
+
+
+@router.get("/me/retention-periods")
+async def get_retention_periods(
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
+) -> dict[str, Any]:
+    """The question, its options and the answer on each of the candidate's
+    applications. Nothing is chosen in advance: an unanswered one is null."""
+    candidate = await candidate_identity.require_candidate(session, user.user_id)
+    return await retention_period.for_candidate(session, candidate.id)
+
+
+@router.put("/me/retention-periods/{link_id}")
+async def set_retention_period(
+    link_id: uuid.UUID,
+    body: RetentionPeriodIn,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
+) -> dict[str, Any]:
+    """Record or change the answer on one of the candidate's own applications.
+    Another person's application, or a databank entry, is a 404."""
+    candidate = await candidate_identity.require_candidate(session, user.user_id)
+    link = await session.get(JobCandidateLink, link_id)
+    if link is None or link.candidate_id != candidate.id or link.status == hiring_pipeline.SOURCED:
+        raise HTTPException(status_code=404, detail="Application not found")
+    await retention_period.record_answer(
+        session,
+        tenant_id=link.tenant_id,
+        link_id=link.id,
+        candidate_id=candidate.id,
+        period=body.period,
+    )
+    await audit(
+        session,
+        tenant_id=link.tenant_id,
+        actor_user_id=user.user_id,
+        action="candidate_retention_period_saved",
+        target_type="job_candidate_link",
+        target_id=link.id,
+        metadata={"period": body.period},
+    )
+    return await retention_period.for_candidate(session, candidate.id)
 
 
 class ConsentDecisionIn(BaseModel):

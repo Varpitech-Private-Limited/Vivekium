@@ -697,6 +697,9 @@ export interface RankedCandidate {
   progress_state: ProgressState;
   /** The exact words for an unfinished candidate; null once finished. */
   progress: string | null;
+  /** Under the V-HINT status: Consent pending, Consent given, Delete by (date),
+   *  Employee record or Not asked. The server's words. */
+  consent_label: string;
   can_send_assessment: boolean;
   /** Email not delivered and not started: send it again (same or corrected address). */
   can_send_again: boolean;
@@ -1379,4 +1382,22 @@ export interface CreditHint {
   reports_allowed: number;
   unlimited: boolean;
   levels: { level: string; credits_per_report: number }[];
+}
+
+/** How long a company may keep the records (owner, 2026-12-29): the question,
+ *  its options and the answer on each application. Mirrors
+ *  `services/retention_period.for_candidate`. Null: not answered yet. */
+export type RetentionPeriodValue = "none" | "3_months" | "6_months";
+
+export interface RetentionPeriods {
+  question: string;
+  note: string;
+  options: { value: RetentionPeriodValue; label: string }[];
+  applications: {
+    link_id: string;
+    job_title: string;
+    company_name: string | null;
+    period: RetentionPeriodValue | null;
+    decided_at: string | null;
+  }[];
 }

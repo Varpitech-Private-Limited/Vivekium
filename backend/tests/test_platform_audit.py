@@ -284,6 +284,8 @@ _CONTENT_COLUMNS: tuple[tuple[str, str], ...] = (
     # The consent record stores the VERBATIM sentence shown (migration 0117),
     # which is precisely the "consent text" the brief names first.
     ("candidate_consent_events", "consent_text"),
+    # The keep-period question, stored verbatim with each answer (0178).
+    ("retention_period_events", "question"),
 )
 
 #: jsonb documents rendered as copy. Cast to text and swept whole: the keys
