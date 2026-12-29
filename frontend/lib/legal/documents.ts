@@ -22,7 +22,7 @@ export const TERMS_OF_SERVICE: LegalDocument = {
   path: "/terms",
   heading: "Terms & Conditions",
   lead: "Terms governing access to and use of Vivekium and related Varpitech services.",
-  effective: "Effective date: 28 December 2026",
+  effective: "Effective date: 30 December 2026",
   preamble: "These Terms and Conditions (\"Terms\") govern your access to and use of www.vivekium.com, Vivekium applications and related services (collectively, the \"Platform\") operated by VARPITECH PRIVATE LIMITED (\"Varpitech\", \"we\", \"us\" or \"our\"). By accessing or using the Platform, you agree to these Terms and our Privacy Policy. If you do not agree, do not use the Platform.",
   sections: [
     ["1. About Varpitech and the Platform", [
@@ -44,6 +44,10 @@ export const TERMS_OF_SERVICE: LegalDocument = {
         "reviewing reports and outputs in context and making independent, fair and legally compliant employment decisions; and",
         "complying with applicable employment, privacy, anti-discrimination, data-protection and other laws.",
       ],
+      "Assessment records downloaded by the client. This covers the records created through the Platform: the V-HINT report, interview transcript, background verification records and any other assessment record that the Platform may create. The client organisation may download them only to make the hiring decision for that job.",
+      "If the candidate becomes an employee, the client organisation may keep these records as part of its employee records. If the candidate does not become an employee, for any reason, it may keep them only for the period the candidate has chosen. If the candidate has not agreed to any period, it must delete them once the hiring decision for that job is complete. A longer period applies only where a law requires it.",
+      "Resumes uploaded by the client organisation are its own records, and it is responsible for them.",
+      "If the client organisation keeps, shares or uses these records in any other way, it is solely responsible and liable under the Digital Personal Data Protection Act, 2023 and other applicable laws, and will bear any claim, penalty, loss or cost that results. To the extent the law allows, Varpitech is not liable for records kept outside the Platform by the client organisation.",
     ]],
     ["5. Candidate responsibilities", [
       "Candidates must provide information that is accurate and not misleading, must not submit information belonging to another person without authority, and must not upload unlawful, infringing or malicious material. Candidates should review any notices presented when submitting information or participating in a Platform activity. Questions about the hiring process or an employer's use of candidate information may also be directed to the relevant client organisation.",
@@ -136,7 +140,7 @@ export const PRIVACY_POLICY: LegalDocument = {
   path: "/privacy",
   heading: "Privacy Policy",
   lead: "How Varpitech handles personal data when you visit Vivekium, use its services or interact with us.",
-  effective: "Effective date: 28 December 2026",
+  effective: "Effective date: 30 December 2026",
   preamble: "This Privacy Policy explains how VARPITECH PRIVATE LIMITED (\"Varpitech\", \"we\", \"us\" or \"our\") collects, uses, shares and protects personal data through www.vivekium.com, Vivekium applications and related services (collectively, the \"Platform\"). By using the Platform, you acknowledge this Policy. Where consent is required by applicable law, we will seek it in the manner required by law.",
   sections: [
     ["1. Personal data we may collect", [
@@ -173,7 +177,7 @@ export const PRIVACY_POLICY: LegalDocument = {
     ["4. AI processing and V-HINT Analysis", [
       "Vivekium uses applied artificial intelligence and related technologies to process information provided in the Platform and generate structured analysis, summaries, indicators and reports, including V-HINT Analysis where applicable. Outputs are generated from the information and context available to the Platform and may be incomplete, inaccurate or require human interpretation. They are decision-support information, not a guarantee of a person's future performance, joining, tenure or suitability.",
       "Authorised client users remain responsible for reviewing outputs, considering relevant context, ensuring fair and lawful use, and making employment or business decisions. Personal data should be submitted only where the submitting party has the necessary authority, notices and lawful basis. Where a feature involves speech-to-text, external verification or another additional processing activity, the relevant notice and consent or authorisation will be provided as required by law and the feature's actual configuration.",
-      "In an assessment, Vivekium AI interviews the candidate in text and AI analyses the answers to prepare a V-HINT Analysis that is used to assess and rank the candidate for that job. The hiring team for that job may view and download the report and the interview transcript.",
+      "In an assessment, Vivekium AI interviews the candidate in text and AI analyses the answers to prepare a V-HINT Analysis that is used to assess the candidate for that job. The hiring team for that job may view and download the report and the interview transcript.",
     ]],
     ["5. Consent and legal basis", [
       "We process personal data on the basis of consent where required, to provide services or take steps requested by you, to comply with legal obligations, and on other lawful grounds available under applicable law. Where we rely on consent, you may withdraw it by contacting us. Withdrawal does not affect processing lawfully carried out before withdrawal and may affect our ability to provide a feature or service that depends on the data.",
@@ -196,13 +200,16 @@ export const PRIVACY_POLICY: LegalDocument = {
       [
         "Voice: speech given through the microphone is sent to Vivekium's speech recognition providers (Sarvam AI in India, and Amazon Web Services as a backup) to be changed into text. The voice is then deleted automatically, and the text is kept as the answer.",
         "Earlier recordings: no video is recorded. A recording kept from an assessment taken before 25 December 2026 is deleted when the job it was made for closes.",
-        "Other assessment data for a job: the answers, the interview transcript, the V-HINT Analysis and the background verification records are deleted 30 days after the job closes. During those 30 days the client organisation's hiring team can open them only through the assessment dispute process, except that a V-HINT Analysis the candidate has allowed the employer to download can still be downloaded.",
+        "Other assessment data for a job: the answers, the interview transcript and the V-HINT Analysis are deleted 30 days after the job closes. Background verification stays in the candidate's account until the candidate deletes the account. During those 30 days the client organisation's hiring team can open them only through the assessment dispute process, except that a V-HINT Analysis the candidate has allowed the employer to download can still be downloaded.",
         "Records that remain after a job closes: the application and its stages, the candidate's consent records and the client organisation's billing entries.",
         "Candidate profile: the profile, resume and applications have no fixed end date. They are kept until the candidate deletes the profile or we act on a deletion request.",
       ],
-      "The same employer may keep a candidate's V-HINT Analysis and photo only where the candidate has agreed.",
+      "If the candidate becomes an employee, the client organisation may keep the V-HINT Analysis, interview transcript and background verification records. If not, it may keep them only for the period the candidate has chosen, or as a law requires, and must then delete them.",
       "When a candidate deletes their profile, we delete the profile, resume, applications, assessment data, earlier recordings, background verification records and candidate sign-in. Stored files are deleted shortly after the profile. We keep a record that the deletion took place, audit records of actions on the Platform, billing entries that do not name the candidate, and a log of emails sent with the address and content removed. If the same address is also used to sign in for a client organisation, that sign-in is kept. Copies that a client organisation has already downloaded are not removed by the deletion.",
       "Deleted data can remain in backups for a time. Automatic database backups are kept for 7 days, and earlier versions of stored files for 30 days. Database snapshots taken before some system updates are kept until newer ones replace them, so they have no fixed number of days.",
+      "Records kept by the hiring company. Vivekium is a platform between the candidate and the hiring company. The hiring company makes the hiring decision, and it decides what to download from the Platform.",
+      "The hiring company may keep a candidate's V-HINT report, interview answers, background verification and any other assessment record only as the candidate has agreed in the consent. If the candidate becomes an employee, the company may keep them as part of its employee records.",
+      "If the hiring company keeps, shares or uses any record beyond that consent, the hiring company is responsible for it, and not Vivekium. Vivekium is responsible for protecting the records while they are on the Platform, and for deleting them as this Policy says.",
     ]],
     ["8. Security", [
       "We use reasonable technical, organisational and access-control measures designed to protect personal data against unauthorised access, loss, misuse, alteration or disclosure. No internet transmission or storage system can be guaranteed to be completely secure. We will address and notify affected persons and authorities of personal data breaches where and as required by applicable law.",

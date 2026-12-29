@@ -790,9 +790,9 @@ class Settings(BaseSettings):
     # wording is CONFIGURABLE, never hardcoded in a handler (spec 3.2), and the
     # versions below are stamped onto every consent row so a dispute is
     # settled by which wording was accepted, with no em dash.
-    assessment_consent_version: str = "2026-12-28.3"
-    assessment_privacy_policy_version: str = "2026-12-28"
-    assessment_terms_version: str = "2026-12-28.2"
+    assessment_consent_version: str = "2026-12-30.1"
+    assessment_privacy_policy_version: str = "2026-12-30"
+    assessment_terms_version: str = "2026-12-30"
     #: The start screen (Final Build Document section 5, "Start screen"), word
     #: for word: paragraphs split by a blank line, shown above the one tick
     #: (`assessment_consent.CHECKBOX_LABEL`). Its second paragraph carries the

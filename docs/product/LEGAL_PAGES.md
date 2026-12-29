@@ -108,3 +108,17 @@ In a separate commit for the company's lawyer, who has not reviewed it (O-L1); r
 ## 9. What none of these changes touch
 
 No price, refund term or commercial term changes. Removal of inactive profiles is off (`consent_auto_deletion_enabled`), so the policy does not promise it.
+
+## 12. Records the hiring company keeps, 2026-12-29 (owner change document, A5 and A6)
+
+**Legal review:** needed (O-L1). Effective date of both pages 30 December 2026; `assessment_privacy_policy_version` and `assessment_terms_version` `2026-12-30`, and `assessment_consent_version` `2026-12-30.1` because it is dated no earlier than the pages it names (`tests/test_legal_versions_match.py`), so an assessment not yet started asks for agreement again.
+
+| Place | Change |
+|---|---|
+| Privacy 4 | "used to assess and rank" becomes "used to assess" (Vivekium does not rank) |
+| Privacy 7 | Background verification is no longer deleted 30 days after the job closes: it stays in the candidate's account until the candidate deletes the account. The photo sentence is replaced by the keeping rule (employee: may keep; otherwise only for the period the candidate chose, or as a law requires, then delete). Added at the end: "Records kept by the hiring company", in three paragraphs |
+| Terms 4 | Added at the end: "Assessment records downloaded by the client", the keeping periods, resumes as the client's own records, and the client's sole responsibility under the Digital Personal Data Protection Act, 2023 |
+| Terms 6 and 10 | Unchanged |
+
+The product's 30-day deletion still removes background verification until the product lane's B1 change lands; the Privacy text describes the owner's decided rule.
+

@@ -31,7 +31,7 @@ export const FAQS = [
   },
   {
     q: "What does the candidate agree to?",
-    a: "Each candidate is told what the conversation is for and agrees before it begins. Background verification needs the candidate\u2019s consent. So does the same employer keeping the report or the photo.",
+    a: "Each candidate is told what the conversation is for and agrees before it begins. Background verification needs the candidate\u2019s consent. So does the same employer keeping the report.",
   },
   {
     q: "Which job levels does it cover?",
@@ -39,11 +39,11 @@ export const FAQS = [
   },
   {
     q: "What does it cost?",
-    a: "You buy a fixed number of credits, from a Trial of 20 credits for \u20b99,999. GST is additional, as applicable. Each V-HINT report uses 1, 2 or 4 credits by job level, and only when it is ready. Every feature is in every plan. Unused credits in the paid plans carry forward for three months.",
+    a: "You buy a plan with a fixed number of credits. The Trial gives 20 credits for \u20b99,999. GST is additional, as applicable. Credits are used based on the job level you select when creating the job, and only when the report is ready. Every feature is in every plan. Unused credits in the paid plans carry forward for three months.",
   },
   {
     q: "How is candidate data protected?",
-    a: "Access is by role, and a V-HINT Analysis is never shown to another company. When the job closes, its interview transcripts and reports leave your team\u2019s view, and all assessment data for that job is deleted 30 days later. No video or voice is kept. A report downloaded with the candidate\u2019s consent stays with that employer.",
+    a: "Access is by role, and a V-HINT Analysis is never shown to another company. When the job closes, its interview transcripts and reports leave your team\u2019s view, and all assessment data for that job is deleted 30 days later. No video or voice is kept. If a candidate does not become an employee, the company may keep the V-HINT report, interview answers and background verification only for the period the candidate has chosen.",
   },
   {
     q: "How do I start?",

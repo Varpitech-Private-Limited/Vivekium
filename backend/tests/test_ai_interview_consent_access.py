@@ -56,7 +56,7 @@ def test_the_start_screen_is_the_build_documents_text_with_the_audio_consent() -
         settings.assessment_consent_version,
         settings.assessment_terms_version,
         settings.assessment_privacy_policy_version,
-    ) == ("2026-12-28.3", "2026-12-28.2", "2026-12-28")
+    ) == ("2026-12-30.1", "2026-12-30", "2026-12-30")
     assert assessment_consent.SHARING_VERSION == 3
 
 
@@ -88,7 +88,7 @@ async def test_an_old_tick_is_asked_again_and_the_row_is_updated_in_place(candid
         assert body["consented"] is False
         assert body["consent"]["checkbox_label"] == LABEL
         assert body["consent"]["statements"] == list(assessment_consent.terms_for().statements)
-        assert body["consent"]["consent_version"] == "2026-12-28.3"
+        assert body["consent"]["consent_version"] == "2026-12-30.1"
         assert unticked.status_code == 422
         assert accepted.status_code == 200 and accepted.json()["consented"] is True
         rows = await cw.committed(
@@ -97,7 +97,7 @@ async def test_an_old_tick_is_asked_again_and_the_row_is_updated_in_place(candid
             "FROM assessment_consents WHERE job_candidate_link_id = :l",
             l=str(world.link),
         )
-        assert [tuple(row) for row in rows] == [("2026-12-28.3", "consented", 3)]
+        assert [tuple(row) for row in rows] == [("2026-12-30.1", "consented", 3)]
         await _require(factory, world)
     finally:
         await cw.cleanup(factory, world)

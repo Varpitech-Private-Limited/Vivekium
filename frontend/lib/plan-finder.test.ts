@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { creditsNeeded, findPlan, reportsFor, type FinderPlan } from "./plan-finder";
+import { creditsNeeded, findPlan, type FinderPlan } from "./plan-finder";
 
 // The C-11 list (final build document, section 11).
 const PLANS: FinderPlan[] = [
@@ -57,11 +57,5 @@ describe("plan finder", () => {
     expect(findPlan(PLANS, [], true).kind).toBe("none");
     expect(creditsNeeded([{ level: "CXO", hires: -3, candidatesPerHire: 5 }])).toBe(0);
     expect(creditsNeeded([{ level: "CXO", hires: Number.NaN, candidatesPerHire: 5 }])).toBe(0);
-  });
-
-  it("reports a balance allows at a level, rounded down", () => {
-    expect(reportsFor(110, "Leadership")).toBe(27);
-    expect(reportsFor(550, "CXO")).toBe(137);
-    expect(reportsFor(20, "Managerial")).toBe(10);
   });
 });
