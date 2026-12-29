@@ -75,3 +75,15 @@ Google Admin, Reporting, **Email Log Search** shows what the relay did with a me
 SES carries a message only when Google certainly did not accept it. To check it is ready: the domain identity `vivekium.com`, DKIM and MAIL FROM are verified, the configuration set exists, and the event topic subscription is confirmed (the webhook answers while SES is primary or failover, so after a release that first turns it on, re-request the confirmation in the SNS console if it is pending). The failover is visible as `email.failover` log lines and as `email_log.transport = 'ses'` rows. A burst of them means Google is failing: check section 6.
 
 To test it safely, set the relay rule's allowed IP to a wrong value for a minute and send one email to your own mailbox: it arrives through SES, and the log shows the failover.
+
+## 8. What happened to one email
+
+The `Email check` workflow (`.github/workflows/email-check.yml`) reads the live email log for named addresses, the outbox and email job counts of the last three days, the SES account (sending enabled, production access, quota) and the `vivekium.com` identity, and can mint a fresh assessment link for an open invitation. It writes nothing.
+
+Its log is public, so addresses go in as SHA-256 of the trimmed lowercase address, and the worker's report is sealed to an RSA public key you give: only the matching private key opens it. Keep the private key on your computer.
+
+1. Make a key pair: `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out check.key` and `openssl pkey -in check.key -pubout -out check.pub`.
+2. Commit `check.pub` as `ops/email-check.pub` and set `OPERATOR_KEY_SHA256` in `workers/tasks_health.py` to the SHA-256 of its DER form (a test pins the two together); the worker refuses any other key. Run the workflow with `email_sha256` (comma separated) and optional `mint_sha256`.
+3. Join the `email_delivery_check sealed part=N` lines in order and open them with the private key: 2-byte wrapped-key length, the RSA-OAEP-SHA256 wrapped AES-256-GCM key, a 12-byte nonce, then the zlib-compressed JSON (the format of `workers/tasks_health.seal`).
+
+`sent` means the relay or SES accepted the message. What the recipient's server did after that is in Google Admin, Reporting, Email Log Search (relay) or in the SES event fields (`delivered_at`, `bounced_at`).
