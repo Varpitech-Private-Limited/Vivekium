@@ -646,7 +646,9 @@ export type AiMatchStatus = "pending" | "scored" | "not_assessed" | "legacy" | "
 /** Where an unfinished candidate stands on the Candidates list. */
 export type ProgressState =
   | "not_invited"
+  | "sending"
   | "invited"
+  | "not_delivered"
   | "not_started"
   | "in_progress"
   | "stopped"
@@ -696,7 +698,8 @@ export interface RankedCandidate {
   /** The exact words for an unfinished candidate; null once finished. */
   progress: string | null;
   can_send_assessment: boolean;
-  can_correct_address: boolean;
+  /** Email not delivered and not started: send it again (same or corrected address). */
+  can_send_again: boolean;
   can_compare: boolean;
   status: PipelineStage;
   /** Shortlisted, On hold, Not shortlisted, Interview, Offer, Joined. */

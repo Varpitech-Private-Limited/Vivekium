@@ -7,7 +7,7 @@ decisions and their reasons, the one assessment email and what it carries.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -16,12 +16,15 @@ from app.services import lifecycle_email
 from app.models.email_log import EMAIL_TYPE_ASSESSMENT_INVITATION
 
 INVITED = datetime(2026, 12, 28, 9, 30, tzinfo=timezone.utc)
+SENT = datetime(2026, 12, 29, 0, 5, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)
 
 
 def _progress(**overrides):
     facts = dict(
         invited_at=None, started_at=None, finished=False, stopped=False, window_over=False,
         graded=False, report_opens=False, analysed=False, given_up=False, no_credits=False,
+        email_status="sent", email_queued_at=INVITED, email_sent_at=None, now=NOW,
     )
     facts.update(overrides)
     return job_candidates.progress(**facts)
@@ -51,9 +54,70 @@ def test_every_state_has_its_exact_words(facts, expected) -> None:
     assert _progress(**facts) == expected
 
 
+@pytest.mark.parametrize(
+    "facts, expected",
+    [
+        # "Invitation sent" only once the email service accepted it, on the
+        # day it did (owner 2026-12-30).
+        ({"email_status": "sent", "email_sent_at": SENT}, ("invited", "Invitation sent 29 Dec 2026")),
+        ({"email_status": "delivered", "email_sent_at": SENT},
+         ("invited", "Invitation sent 29 Dec 2026")),
+        ({"email_status": "sent"}, ("invited", "Invitation sent 28 Dec 2026")),
+        ({"email_status": "queued", "email_queued_at": NOW - timedelta(minutes=5)},
+         ("sending", "Sending invitation")),
+        ({"email_status": "processing", "email_queued_at": NOW - timedelta(minutes=29)},
+         ("sending", "Sending invitation")),
+        # Stuck past the named limit: it did not go.
+        ({"email_status": "queued", "email_queued_at": NOW - timedelta(minutes=30)},
+         ("not_delivered", "Email not delivered")),
+        ({"email_status": "processing", "email_queued_at": NOW - timedelta(hours=3)},
+         ("not_delivered", "Email not delivered")),
+        ({"email_status": "bounced"}, ("not_delivered", "Email not delivered")),
+        ({"email_status": "complaint"}, ("not_delivered", "Email not delivered")),
+        ({"email_status": "failed"}, ("not_delivered", "Email not delivered")),
+        # No email row: the worker has a moment to write it, then it did not go.
+        ({"email_status": None, "email_queued_at": None, "invited_at": NOW - timedelta(minutes=2)},
+         ("sending", "Sending invitation")),
+        ({"email_status": None, "email_queued_at": None}, ("not_delivered", "Email not delivered")),
+    ],
+)
+def test_the_invitation_words_follow_the_email_service(facts, expected) -> None:
+    assert _progress(**{"invited_at": INVITED, **facts}) == expected
+
+
+def test_an_undelivered_email_does_not_hide_a_later_state() -> None:
+    """The email words are for an invitation nobody has acted on yet."""
+    bounced = {"invited_at": INVITED, "email_status": "bounced"}
+    assert _progress(**bounced, started_at=INVITED)[0] == "in_progress"
+    assert _progress(**bounced, window_over=True)[0] == "not_started"
+    assert _progress(**bounced, finished=True)[0] == "writing"
+
+
+def test_send_again_is_offered_only_for_an_email_not_delivered() -> None:
+    from app.services.yukti.projection import JobSkillsView
+
+    base = {
+        "link_id": "l", "candidate_id": "c", "profile_id": None, "source": None,
+        "status": "assessment_invited", "source_type": None, "archived_at": None,
+        "validation": None, "tenant_id": "t", "full_name": "A", "email": "a@x",
+        "profile_form": None, "resume_url": None, "resume_filename": None,
+        "resume_mime_type": None, "profile_age": "new", "review_charged": False,
+        "yukti_status": "scored", "pre_score": 50.0, "invited_at": INVITED,
+    }
+    view = JobSkillsView(names={}, digest="d")
+    failed = job_candidates._row_payload({**base, "invitation_email_status": "failed"}, view)
+    sent = job_candidates._row_payload({**base, "invitation_email_status": "sent"}, view)
+    started = job_candidates._row_payload(
+        {**base, "invitation_email_status": "failed", "started_at": INVITED}, view
+    )
+    assert (failed["progress"], failed["can_send_again"]) == ("Email not delivered", True)
+    assert (sent["progress"], sent["can_send_again"]) == ("Invitation sent 28 Dec 2026", False)
+    assert started["can_send_again"] is False
+
+
 def test_the_under_process_states_are_every_invited_unfinished_one() -> None:
     assert job_candidates.UNDER_PROCESS_STATES == {
-        "invited", "not_started", "in_progress", "stopped", "writing", "waiting_credits",
+        "sending", "invited", "not_delivered", "not_started", "in_progress", "stopped", "writing", "waiting_credits",
         "failed", "completed",
     }
 

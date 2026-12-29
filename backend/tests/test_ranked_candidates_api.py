@@ -187,6 +187,32 @@ def test_each_unfinished_candidate_says_exactly_where_they_stand(client, tenant_
     assert page["under_process"] == 3
 
 
+def test_invitation_sent_only_once_the_email_service_accepted_it(client, tenant_a) -> None:
+    """Owner 2026-12-30: "Invitation sent" only after the email service
+    accepts it; otherwise "Email not delivered", which can be sent again."""
+    sent = add_link(tenant_a, name="Sent", invited_days_ago=2)
+    bounced = add_link(tenant_a, name="Bounced", invited_days_ago=2, invitation_email="bounced")
+    queued = add_link(tenant_a, name="Queued", invited_days_ago=0.001,
+                      invitation_email="queued", email_minutes_ago=1)
+    stuck = add_link(tenant_a, name="Stuck", invited_days_ago=2, invitation_email="processing")
+    none = add_link(tenant_a, name="No email", invited_days_ago=2, invitation_email=None)
+    page = _page(client, tenant_a)
+    words = {
+        link: (_row(page, link)["progress_state"], _row(page, link)["progress"],
+               _row(page, link)["can_send_again"])
+        for link in (bounced, queued, stuck, none)
+    }
+    assert _row(page, sent)["progress"].startswith("Invitation sent ")
+    assert _row(page, sent)["can_send_again"] is False
+    assert words == {
+        bounced: ("not_delivered", "Email not delivered", True),
+        queued: ("sending", "Sending invitation", False),
+        stuck: ("not_delivered", "Email not delivered", True),
+        none: ("not_delivered", "Email not delivered", True),
+    }
+    assert page["under_process"] == 5
+
+
 def test_an_invitation_after_the_jobs_30_days_reads_not_started(client, tenant_a) -> None:
     link = add_link(tenant_a, name="Late", invited_days_ago=2)
     run(execute(

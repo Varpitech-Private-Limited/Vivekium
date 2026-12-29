@@ -567,16 +567,19 @@ async def test_a_hand_move_to_in_progress_is_refused_and_not_offered(
     assert await _conversations(world) == 1
 
 
-# ── A wrong address, corrected (section 10) ─────────────────────────────────
+# ── Not delivered: sent again, to the same or a corrected address ──────────
 
 
-async def _bounce(world, link, status: str) -> None:
+async def _bounce(world, link, status: str, minutes_ago: int = 11) -> None:
+    """The latest assessment email, written `minutes_ago` (past the 10 minute
+    limit on sending again by default)."""
     await invite_world.scalar(
         "INSERT INTO email_log (id, tenant_id, email_type, recipient_email, job_id, "
-        " job_candidate_link_id, subject, body, status) SELECT gen_random_uuid(), l.tenant_id, "
-        " 'assessment_invitation', 'wrong@example.invalid', l.job_id, l.id, 'Invite', 'Body', "
-        " :status FROM job_candidate_links l WHERE l.id = :l RETURNING 1",
-        {"l": str(link), "status": status},
+        " job_candidate_link_id, subject, body, status, created_at) SELECT gen_random_uuid(), "
+        " l.tenant_id, 'assessment_invitation', 'wrong@example.invalid', l.job_id, l.id, "
+        " 'Invite', 'Body', :status, now() - make_interval(mins => :ago) "
+        " FROM job_candidate_links l WHERE l.id = :l RETURNING 1",
+        {"l": str(link), "status": status, "ago": minutes_ago},
     )
 
 
@@ -601,7 +604,7 @@ async def test_an_owned_record_is_corrected_in_place_and_mailed(seeded) -> None:
     ) == "right.address@mailbox.in"
     assert await invite_world.scalar(
         "SELECT count(*) FROM email_log WHERE job_candidate_link_id = :l "
-        "AND recipient_email = 'right.address@mailbox.in' AND dedupe_key LIKE '%:corrected:%'",
+        "AND recipient_email = 'right.address@mailbox.in' AND dedupe_key LIKE '%:again:%'",
         {"l": str(link)},
     ) == 1
 
@@ -638,7 +641,7 @@ async def test_a_shared_record_is_never_changed_for_another_company(seeded) -> N
     ) is None
     assert await invite_world.scalar(
         "SELECT recipient_email FROM email_log WHERE job_candidate_link_id = :l "
-        "AND dedupe_key LIKE '%:corrected:%'",
+        "AND dedupe_key LIKE '%:again:%'",
         {"l": str(link)},
     ) == "right.address@mailbox.in"
     # Company B's own send still goes to the record's address.
@@ -664,3 +667,76 @@ async def test_an_email_that_reached_the_candidate_is_never_sent_again(seeded) -
         )
     assert refused.status_code == 409
     assert refused.json()["detail"] == assessment_invitations.REACHED_DETAIL
+
+
+async def test_an_email_not_delivered_is_sent_again_to_the_same_address(seeded) -> None:
+    """Owner 2026-12-30: "Email not delivered" can be sent again, and the
+    address need not change. Nothing on the candidate moves; one more email
+    row is queued under its own key, and the send is audited."""
+    world = await seeded(applicants=1, grant_subunits=0)
+    link = world.links[0]
+    candidate = str(world.candidate_for[link])
+    address = "same.address@mailbox.in"
+    await invite_world.scalar(
+        "UPDATE candidates SET email = :e WHERE id = :c RETURNING 1", {"e": address, "c": candidate}
+    )
+    with _client(world) as http:
+        assert _invite(http, world, [link]).status_code == 202
+        await _bounce(world, link, "failed")
+        sent = await _correct(http, link, address.upper())
+    assert sent.status_code == 202, sent.text
+    assert await invite_world.scalar(
+        "SELECT email FROM candidates WHERE id = :c", {"c": candidate}
+    ) == address
+    assert await invite_world.scalar(
+        "SELECT assessment_email FROM job_candidate_links WHERE id = :l", {"l": str(link)}
+    ) is None
+    assert await invite_world.scalar(
+        "SELECT recipient_email FROM email_log WHERE job_candidate_link_id = :l "
+        "AND dedupe_key LIKE '%:again:%'",
+        {"l": str(link)},
+    ) == address
+    assert await invite_world.scalar(
+        "SELECT metadata_json->>'address_changed' FROM audit_log WHERE target_id = :l "
+        "AND action = 'assessment_email_sent_again'",
+        {"l": str(link)},
+    ) == "false"
+
+
+async def test_sending_again_is_refused_within_ten_minutes(seeded) -> None:
+    """At most one send in 10 minutes per application: a send that failed
+    two minutes ago is refused with the reason, and nothing is queued."""
+    world = await seeded(applicants=1, grant_subunits=0)
+    link = world.links[0]
+    with _client(world) as http:
+        assert _invite(http, world, [link]).status_code == 202
+        await _bounce(world, link, "failed", minutes_ago=2)
+        refused = await _correct(http, link, "right.address@mailbox.in")
+    assert refused.status_code == 429, refused.text
+    assert refused.json()["detail"] == assessment_invitations.TOO_SOON_DETAIL
+    assert await invite_world.scalar(
+        "SELECT count(*) FROM email_log WHERE job_candidate_link_id = :l", {"l": str(link)}
+    ) == 1
+
+
+async def test_an_invitation_with_no_email_row_can_be_sent_again(seeded) -> None:
+    """No email row 30 minutes after the invitation reads not delivered; one
+    being sent still is refused until it settles."""
+    world = await seeded(applicants=1, grant_subunits=0)
+    link = world.links[0]
+    with _client(world) as http:
+        assert _invite(http, world, [link]).status_code == 202
+        early = await _correct(http, link, "right.address@mailbox.in")
+        await invite_world.scalar(
+            "UPDATE assessment_conversations SET invitation_sent_at = now() - interval '1 hour' "
+            "WHERE job_candidate_link_id = :l RETURNING 1",
+            {"l": str(link)},
+        )
+        sent = await _correct(http, link, "right.address@mailbox.in")
+        again = await _correct(http, link, "right.address@mailbox.in")
+    assert early.status_code == 409, early.text
+    assert early.json()["detail"] == assessment_invitations.SENDING_DETAIL
+    assert sent.status_code == 202, sent.text
+    # The send just queued is being sent: not sent a third time.
+    assert again.status_code == 409, again.text
+    assert again.json()["detail"] == assessment_invitations.SENDING_DETAIL

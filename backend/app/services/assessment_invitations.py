@@ -31,9 +31,9 @@ TWO PASSES, AND NOTHING IS WRITTEN UNTIL THE LAST
 ONE ASSESSMENT EMAIL PER CANDIDATE PER JOB, EVER (build document 2026-12-27,
 section 10). A candidate whose conversation row already carries
 `invitation_sent_at` is skipped, whatever their stage, and there is no
-reminder. One-time sign-in codes are not counted. When the email did not reach
-the candidate (it bounced or failed), the address can be corrected and the
-email sent to it: `resend_to_corrected_address`.
+reminder. One-time sign-in codes are not counted. When the email was not
+delivered (owner 2026-12-30: bounced, failed, stuck or never written), it can
+be sent again, to the same or a corrected address: `resend_invitation`.
 
 SENDING USES NO CREDITS. A credit is used only when a V-HINT Analysis is
 ready; nothing here asks about the balance.
@@ -53,7 +53,7 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -449,56 +449,73 @@ async def invite_by_stage_move(
 
 NOT_SENT_DETAIL = "No assessment email has been sent to this candidate yet."
 REACHED_DETAIL = (
-    "The assessment email reached this candidate, so it cannot be sent again."
+    "The email service accepted the assessment email for this candidate, so it "
+    "cannot be sent again."
+)
+SENDING_DETAIL = (
+    "The assessment email is still being sent. If it is not delivered, it can be "
+    "sent again."
 )
 STARTED_DETAIL = "This candidate has already started the assessment."
 NOT_OURS_DETAIL = "This candidate's application could not be changed by your company."
-SAME_ADDRESS_DETAIL = "This is the address the email did not reach. Enter the correct one."
+NOT_SENT_AGAIN_DETAIL = "There is no email address to send the assessment email to."
+TOO_SOON_DETAIL = (
+    "The assessment email to this candidate was sent less than 10 minutes ago. "
+    "Wait a few minutes before sending it again."
+)
 
-#: The outcomes that mean the email never reached the candidate.
-UNDELIVERED = ("bounced", "failed")
+#: At most one send of the assessment email per application in this long.
+RESEND_INTERVAL = timedelta(minutes=10)
 
 
-async def resend_to_corrected_address(
+async def resend_invitation(
     session: AsyncSession,
     *,
     tenant_id: uuid.UUID,
     link_id: uuid.UUID,
     email: str,
     actor_user_id: uuid.UUID,
+    now: datetime | None = None,
 ) -> None:
-    """Correct a wrong address and send the assessment email to it.
+    """Send the assessment email again, to the same or a corrected address.
 
-    Build document 2026-12-27, section 10: "If the address was wrong and the
-    email did not reach the candidate, the team can correct it and send it."
-    Allowed only when the latest assessment email for this application bounced
-    or failed and the candidate has not started.
+    Build document 2026-12-27, section 10 ("If the address was wrong and the
+    email did not reach the candidate, the team can correct it and send it"),
+    and the owner's order of 2026-12-30: "Email not delivered" can be sent
+    again. Allowed only when the latest assessment email reads not delivered
+    (`job_candidates.invitation_email_state`: bounced, complaint, failed,
+    stuck, or never written), the candidate has not started, and the last
+    send was at least `RESEND_INTERVAL` ago.
 
-    WHERE THE CORRECTION IS KEPT. A candidate record this company owns and
+    WHERE A CORRECTION IS KEPT. A candidate record this company owns and
     nobody signs in to (`tenant_id` = this tenant, `user_id` NULL) is corrected
     in place: the ownership is in the WHERE of the write itself. A shared
     record (`tenant_id` NULL, the databank) or one bound to a sign-in is never
     changed by one company: the corrected address is kept on THIS application
     (`job_candidate_links.assessment_email`) and the email goes there, so no
-    other company's view of the person moves. Both rows are locked. The caller
-    commits; the commit dispatches the send.
+    other company's view of the person moves. The same address changes
+    nothing and is sent to again. Both rows are locked, so two clicks are one
+    send. The caller commits; the commit dispatches the send.
     """
     from app.services import email_outbox  # noqa: PLC0415
+    from app.services import job_candidates  # noqa: PLC0415
 
+    now = now or datetime.now(timezone.utc)
     row = (
         await session.execute(
             text(
                 "SELECT l.tenant_id, l.candidate_id, c.email, c.user_id, "
                 "       c.tenant_id AS candidate_tenant_id, l.assessment_email, "
                 "       ac.invitation_sent_at, ac.started_at, "
-                "       (SELECT e.status FROM email_log e "
-                "         WHERE e.job_candidate_link_id = l.id AND e.email_type = :type "
-                "         ORDER BY e.created_at DESC, e.id DESC LIMIT 1) AS last_status, "
+                "       last.status AS last_status, last.created_at AS last_queued_at, "
                 "       (SELECT count(*) FROM email_log e "
                 "         WHERE e.job_candidate_link_id = l.id AND e.email_type = :type) AS sent "
                 "FROM job_candidate_links l "
                 "JOIN candidates c ON c.id = l.candidate_id "
                 "LEFT JOIN assessment_conversations ac ON ac.job_candidate_link_id = l.id "
+                "LEFT JOIN LATERAL (SELECT e.status, e.created_at FROM email_log e "
+                "   WHERE e.job_candidate_link_id = l.id AND e.email_type = :type "
+                "   ORDER BY e.created_at DESC, e.id DESC LIMIT 1) last ON TRUE "
                 "WHERE l.id = :lid FOR UPDATE OF l, c"
             ),
             {"lid": str(link_id), "type": EMAIL_TYPE_ASSESSMENT_INVITATION},
@@ -510,46 +527,63 @@ async def resend_to_corrected_address(
         raise InvitationRefused(409, NOT_SENT_DETAIL)
     if row["started_at"] is not None:
         raise InvitationRefused(409, STARTED_DETAIL)
-    if row["last_status"] not in UNDELIVERED:
+    state = job_candidates.invitation_email_state(
+        status=row["last_status"],
+        queued_at=row["last_queued_at"],
+        invited_at=row["invitation_sent_at"],
+        now=now,
+    )
+    if state == job_candidates.STATE_INVITED:
         raise InvitationRefused(409, REACHED_DETAIL)
+    if state == job_candidates.STATE_SENDING:
+        raise InvitationRefused(409, SENDING_DETAIL)
+    if row["last_queued_at"] is not None and now - row["last_queued_at"] < RESEND_INTERVAL:
+        raise InvitationRefused(429, TOO_SOON_DETAIL)
     address = email.strip()
     current = (row["assessment_email"] or row["email"] or "").strip().lower()
-    if address.lower() == current:
-        raise InvitationRefused(422, SAME_ADDRESS_DETAIL)
+    changed_address = address.lower() != current
     ours = str(row["candidate_tenant_id"] or "") == str(tenant_id) and row["user_id"] is None
-    if ours:
-        changed = await session.execute(
-            text(
-                "UPDATE candidates SET email = :email "
-                "WHERE id = :cid AND tenant_id = :tid AND user_id IS NULL"
-            ),
-            {"email": address, "cid": str(row["candidate_id"]), "tid": str(tenant_id)},
-        )
-    else:
-        changed = await session.execute(
-            text(
-                "UPDATE job_candidate_links SET assessment_email = :email "
-                "WHERE id = :lid AND tenant_id = :tid"
-            ),
-            {"email": address, "lid": str(link_id), "tid": str(tenant_id)},
-        )
-    if changed.rowcount != 1:  # type: ignore[attr-defined]
-        # Never send to the old address under the pretence of a correction.
-        raise InvitationRefused(409, NOT_OURS_DETAIL)
-    await email_outbox.queue_transition_email(
+    if changed_address:
+        if ours:
+            changed = await session.execute(
+                text(
+                    "UPDATE candidates SET email = :email "
+                    "WHERE id = :cid AND tenant_id = :tid AND user_id IS NULL"
+                ),
+                {"email": address, "cid": str(row["candidate_id"]), "tid": str(tenant_id)},
+            )
+        else:
+            changed = await session.execute(
+                text(
+                    "UPDATE job_candidate_links SET assessment_email = :email "
+                    "WHERE id = :lid AND tenant_id = :tid"
+                ),
+                {"email": address, "lid": str(link_id), "tid": str(tenant_id)},
+            )
+        if changed.rowcount != 1:  # type: ignore[attr-defined]
+            # Never send to the old address under the pretence of a correction.
+            raise InvitationRefused(409, NOT_OURS_DETAIL)
+    queued = await email_outbox.queue_transition_email(
         session,
         link_id=link_id,
         email_type=EMAIL_TYPE_ASSESSMENT_INVITATION,
         sent_by=actor_user_id,
-        # The first send's key is `invitation_key`; each corrected send is its own.
-        dedupe_key=f"{email_outbox.invitation_key(link_id)}:corrected:{int(row['sent'])}",
+        # The first send's key is `invitation_key`; each send again is its own.
+        dedupe_key=f"{email_outbox.invitation_key(link_id)}:again:{int(row['sent'])}",
     )
+    if queued is None:
+        # No address to send to: never answer "sent" for an email not queued.
+        raise InvitationRefused(409, NOT_SENT_AGAIN_DETAIL)
     await audit(
         session,
         tenant_id=tenant_id,
         actor_user_id=actor_user_id,
-        action="assessment_email_address_corrected",
+        action="assessment_email_sent_again",
         target_type="job_candidate_link",
         target_id=link_id,
-        metadata={"previous_status": row["last_status"], "kept_on": "candidate" if ours else "application"},
+        metadata={
+            "previous_status": row["last_status"],
+            "address_changed": changed_address,
+            "kept_on": ("candidate" if ours else "application") if changed_address else None,
+        },
     )

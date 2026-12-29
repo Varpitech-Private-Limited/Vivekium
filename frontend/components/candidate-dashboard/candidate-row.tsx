@@ -256,9 +256,9 @@ export function DecisionCell({
   );
 }
 
-/** The one assessment email did not reach the candidate: correct the
- *  address and send it there. */
-function CorrectAddressDialog({
+/** The assessment email was not delivered: send it again, to the same
+ *  address or a corrected one (prefilled with the current address). */
+function SendAgainDialog({
   row,
   onClose,
   onDone,
@@ -271,14 +271,14 @@ function CorrectAddressDialog({
   const [email, setEmail] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const id = React.useId();
-  React.useEffect(() => setEmail(""), [row?.link_id]);
+  React.useEffect(() => setEmail(row?.email ?? ""), [row?.link_id, row?.email]);
 
   const send = async () => {
     if (!row) return;
     setBusy(true);
     try {
       await apiPost(`/pipeline/applications/${row.link_id}/assessment-email`, { email: email.trim() });
-      toast({ title: "The assessment email was sent to the corrected address" });
+      toast({ title: "The assessment email is being sent again" });
       onDone();
       onClose();
     } catch (e) {
@@ -292,10 +292,10 @@ function CorrectAddressDialog({
     <Dialog open={row !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Correct the address</DialogTitle>
+          <DialogTitle>Send the assessment email again</DialogTitle>
           <DialogDescription>
-            The assessment email to {row?.email ?? "this candidate"} did not reach them. Enter the
-            correct address and it is sent there.
+            The assessment email to {row?.email ?? "this candidate"} was not delivered. Send it again
+            to this address, or correct the address first.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
@@ -316,8 +316,8 @@ function CorrectAddressDialog({
 }
 
 /** The V-HINT cell of an unfinished candidate: the exact words, Try again for
- *  a failed report, the billing link while it waits for credits, and the
- *  corrected address for an email that bounced. */
+ *  a failed report, the billing link while it waits for credits, and Send
+ *  again for an assessment email that was not delivered. */
 export function ProgressCell({
   row,
   canSend,
@@ -329,7 +329,7 @@ export function ProgressCell({
 }) {
   const { toast } = useToast();
   const [busy, setBusy] = React.useState(false);
-  const [correcting, setCorrecting] = React.useState<RankedCandidate | null>(null);
+  const [resending, setResending] = React.useState<RankedCandidate | null>(null);
 
   const retry = async () => {
     setBusy(true);
@@ -364,16 +364,16 @@ export function ProgressCell({
           Plans
         </Link>
       ) : null}
-      {row.can_correct_address && canSend ? (
+      {row.can_send_again && canSend ? (
         <button
           type="button"
-          onClick={() => setCorrecting(row)}
+          onClick={() => setResending(row)}
           className="shrink-0 font-semibold underline underline-offset-4"
         >
-          Correct address
+          Send again
         </button>
       ) : null}
-      <CorrectAddressDialog row={correcting} onClose={() => setCorrecting(null)} onDone={onChanged} />
+      <SendAgainDialog row={resending} onClose={() => setResending(null)} onDone={onChanged} />
     </span>
   );
 }
