@@ -87,9 +87,11 @@ def test_the_report_reads_the_real_schema_through_the_handler(monkeypatch) -> No
     ).decode()
     sealed: list[str] = []
     monkeypatch.setattr(tasks_health, "seal", lambda report, key: sealed.append(json.dumps(report, default=str)) or "x")
-    event = {"Records": [{"messageId": "email-check", "body": json.dumps(
-        {"run_id": "", "task": "pickready.email_delivery_check", "args": [["00" * 32], [], pem], "kwargs": {}}
-    )}]}
-    assert lambda_worker.lambda_handler(event, None) == {"batchItemFailures": []}
-    report = json.loads(sealed[0])
-    assert report["links"] == [] and report["emails"] == [] and report["minted"] == []
+    for section in tasks_health.REPORT_SECTIONS:
+        event = {"Records": [{"messageId": "email-check", "body": json.dumps(
+            {"run_id": "", "task": "pickready.email_delivery_check", "args": [["00" * 32], [], pem, section], "kwargs": {}}
+        )}]}
+        assert lambda_worker.lambda_handler(event, None) == {"batchItemFailures": []}
+    reports = [json.loads(one) for one in sealed]
+    assert [sorted(r) for r in reports] == [sorted(keys) for keys in tasks_health.REPORT_SECTIONS.values()]
+    assert reports[1]["links"] == [] and reports[2]["emails"] == [] and reports[3]["minted"] == []
