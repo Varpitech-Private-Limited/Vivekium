@@ -42,7 +42,7 @@ from app.schemas.emails import (
     EmailSendOut,
 )
 from app.services import capabilities as caps
-from app.services import job_access, job_assessment_retention, mail_caps
+from app.services import bgv_delivery, job_access, job_assessment_retention, mail_caps
 from app.services import assessment_invite, email_outbox, lifecycle_email
 from app.services.audit import audit
 
@@ -338,4 +338,10 @@ async def list_email_log(
         )
     )
     rows = (await session.execute(stmt)).scalars().all()
-    return [EmailLogOut.model_validate(r) for r in rows]
+    out = [EmailLogOut.model_validate(r) for r in rows]
+    return [
+        row.model_copy(update={"body": bgv_delivery.hide_form_link(row.body)})
+        if row.email_type in BGV_EMAIL_TYPES
+        else row
+        for row in out
+    ]

@@ -34,6 +34,7 @@ the employer's own checkbox submission; everything here touches
 """
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -237,6 +238,15 @@ def form_link_paragraph(token: str) -> str:
         f"expires in {settings.verification_link_ttl_days} days:\n"
         f"{frontend}/verify-employment/{token}"
     )
+
+
+_FORM_LINK = re.compile(r"(/verify-employment/)[^\s<>\"')]+")
+
+
+def hide_form_link(body: str | None) -> str | None:
+    """A sent BGV request as the company may read it: the employer's single-use
+    form link is the employer's credential, so its token is never shown back."""
+    return _FORM_LINK.sub(r"\1(link hidden)", body) if body else body
 
 
 async def record_outbound(
