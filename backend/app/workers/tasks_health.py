@@ -27,6 +27,7 @@ import uuid
 
 from sqlalchemy import text
 
+from app.core.config import get_settings
 from app.workers.registry import Queue, task
 from app.workers.runtime import _run, tenant_worker_session as _tenant_worker_session
 
@@ -77,3 +78,127 @@ def ai_release_check(part: str) -> dict:
         # Not a permanent failure: the worker must answer with batchItemFailures.
         raise RuntimeError(f"{part}: {', '.join(failed)}")
     return {"part": part, "checks": len(checks)}
+
+
+#: The diagnostic's report is sealed to a key only the person who started it
+#: holds: the workflow log is public, and the report names addresses and may
+#: carry a signed assessment link.
+_SEAL_LINE = "email_delivery_check sealed"
+
+
+def seal(report: dict, public_key_pem: str) -> str:
+    """zlib-compressed JSON under AES-256-GCM, its key under RSA-OAEP-SHA256.
+    Base64 of: 2-byte wrapped-key length, wrapped key, 12-byte nonce, ciphertext."""
+    import base64
+    import os
+    import zlib
+
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    key = serialization.load_pem_public_key(public_key_pem.encode())
+    secret = AESGCM.generate_key(bit_length=256)
+    nonce = os.urandom(12)
+    body = AESGCM(secret).encrypt(nonce, zlib.compress(json.dumps(report, default=str).encode(), 9), None)
+    wrapped = key.encrypt(  # type: ignore[union-attr]
+        secret,
+        padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=None),
+    )
+    return base64.b64encode(len(wrapped).to_bytes(2, "big") + wrapped + nonce + body).decode()
+
+
+@task(
+    name="pickready.email_delivery_check",
+    queue=Queue.DATA_DUTIES,
+    max_attempts=1,
+    rls="bypass",
+    rls_reason="read-only diagnostic across tenants for named addresses; the report is sealed to the caller's key",
+    summary="Report the email log for named candidates, the outbox health, and mint their assessment link",
+)
+def email_delivery_check(email_sha256: list[str], mint_sha256: list[str], public_key_pem: str) -> dict:
+    """What happened to the emails sent to the addresses whose SHA-256 (of the
+    trimmed, lowercased address) is given. Writes nothing. For an address in
+    `mint_sha256` with an open invitation, a fresh signed assessment link is
+    minted through the one builder, exactly as the invitation email builds it.
+    The workflow invokes it directly (`.github/workflows/email-check.yml`)."""
+    from app.services import assessment_invite
+    from app.workers.runtime import worker_session
+
+    hashes = [h.strip().lower() for h in email_sha256 if h.strip()]
+    mint = {h.strip().lower() for h in mint_sha256 if h.strip()}
+
+    async def _report() -> dict:
+        async with worker_session() as session:
+            links = (await session.execute(text(
+                "SELECT encode(sha256(convert_to(lower(trim(c.email)), 'UTF8')), 'hex') AS h, "
+                "       c.email, c.full_name, c.created_at AS candidate_created, "
+                "       c.profile_form_json->'expected_ctc' AS form_expected_ctc, "
+                "       l.id AS link_id, l.created_at AS link_created, l.status, l.source_type, "
+                "       l.validation_json->'expected_ctc' AS application_expected_ctc, "
+                "       j.title AS job_title, j.closed_at, j.posting_end_date, t.name AS company, "
+                "       ac.id AS conversation_id, ac.invitation_sent_at, ac.started_at, ac.status AS conv_status "
+                "FROM candidates c "
+                "JOIN job_candidate_links l ON l.candidate_id = c.id "
+                "JOIN jobs j ON j.id = l.job_id "
+                "JOIN tenants t ON t.id = l.tenant_id "
+                "LEFT JOIN assessment_conversations ac ON ac.job_candidate_link_id = l.id "
+                "WHERE encode(sha256(convert_to(lower(trim(c.email)), 'UTF8')), 'hex') = ANY(:h) "
+                "ORDER BY l.created_at"
+            ), {"h": hashes})).mappings().all()
+            link_ids = [row["link_id"] for row in links]
+            emails = (await session.execute(text(
+                "SELECT e.job_candidate_link_id AS link_id, e.email_type, e.recipient_email, e.status, "
+                "       e.transport, e.from_email, e.from_source, e.mailbox_connection_id, e.error, "
+                "       e.attempt_count, e.created_at, e.claimed_at, e.sent_at, e.delivered_at, "
+                "       e.bounced_at, e.complained_at, e.failed_at, "
+                "       (e.provider_message_id IS NOT NULL) AS has_provider_id "
+                "FROM email_log e WHERE e.job_candidate_link_id = ANY(:ids) "
+                "   OR encode(sha256(convert_to(lower(trim(e.recipient_email)), 'UTF8')), 'hex') = ANY(:h) "
+                "ORDER BY e.created_at LIMIT 30"
+            ), {"ids": link_ids, "h": hashes})).mappings().all()
+            mailboxes = (await session.execute(text(
+                "SELECT m.id, m.provider, m.status, m.can_read, m.last_error_code, m.last_error_at, "
+                "       m.connected_at, m.disconnected_at "
+                "FROM mailbox_connections m WHERE m.id = ANY(:ids)"
+            ), {"ids": [e["mailbox_connection_id"] for e in emails if e["mailbox_connection_id"]]})).mappings().all()
+            outbox = (await session.execute(text(
+                "SELECT status, transport, count(*) AS n, min(created_at) AS oldest, max(created_at) AS newest "
+                "FROM email_log WHERE created_at > now() - interval '3 days' "
+                "GROUP BY status, transport ORDER BY status, transport"
+            ))).mappings().all()
+            jobs = (await session.execute(text(
+                "SELECT kind, state, count(*) AS n, max(updated_at) AS newest "
+                "FROM background_jobs WHERE created_at > now() - interval '3 days' "
+                "  AND (kind ILIKE '%email%' OR kind ILIKE '%invit%') "
+                "GROUP BY kind, state ORDER BY kind, state"
+            ))).mappings().all()
+        settings = get_settings()
+        minted = [
+            {
+                "link_id": str(row["link_id"]),
+                "url": assessment_invite.assessment_link_url(
+                    settings.frontend_url.rstrip("/"), link_id=row["link_id"], email=row["email"]
+                ),
+            }
+            for row in links
+            if row["h"] in mint and row["invitation_sent_at"] is not None and row["started_at"] is None
+        ]
+        return {
+            "provider": settings.email_provider,
+            "failover": settings.email_failover_provider,
+            "links": [dict(row) for row in links],
+            "emails": [dict(row) for row in emails],
+            "mailboxes": [dict(row) for row in mailboxes],
+            "outbox_3d": [dict(row) for row in outbox],
+            "jobs_3d": [dict(row) for row in jobs],
+            "minted": minted,
+        }
+
+    report = _run(_report())
+    blob = seal(report, public_key_pem)
+    # Lines short enough for the log tail the workflow reads; ciphertext only.
+    for n, start in enumerate(range(0, len(blob), 800)):
+        logger.info("%s part=%d %s", _SEAL_LINE, n, blob[start:start + 800])
+    logger.info("%s parts=%d links=%d emails=%d", _SEAL_LINE, -(-len(blob) // 800), len(report["links"]), len(report["emails"]))
+    return {"links": len(report["links"]), "emails": len(report["emails"])}

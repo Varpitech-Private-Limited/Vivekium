@@ -1,0 +1,65 @@
+# What happened to the emails sent to named addresses, read on the live worker
+# (`pickready.email_delivery_check`, workers/tasks_health.py), plus the SES
+# account and domain state. The worker's report names addresses and may carry a
+# signed assessment link, so it is sealed to the public key given here and this
+# public log shows ciphertext only; open it with the matching private key
+# (docs/operations/EMAIL_DELIVERY.md, section 8). Writes nothing.
+name: Email check
+
+on:
+  workflow_dispatch:
+    inputs:
+      email_sha256:
+        description: SHA-256 of each trimmed lowercase address, comma separated
+        required: true
+      mint_sha256:
+        description: Of those, the addresses to mint an assessment link for (optional)
+        required: false
+        default: ""
+      public_key:
+        description: Base64 of an RSA public key PEM (2048 bit or more)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Email log and SES state
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      id-token: write
+
+    steps:
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_RELEASE_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: gha-email-check
+          mask-aws-account-id: true
+
+      - name: SES account and the vivekium.com identity
+        run: |
+          # Counts and states only; a refusal is printed, not fatal.
+          aws sesv2 get-account --query '{sending:SendingEnabled,production:ProductionAccessEnabled,enforcement:EnforcementStatus,quota:SendQuota}' --output json || echo "get-account refused"
+          aws sesv2 get-email-identity --email-identity vivekium.com --query '{verified:VerifiedForSendingStatus,dkim:DkimAttributes.Status,mailFrom:MailFromAttributes.MailFromDomainStatus}' --output json || echo "get-email-identity refused"
+
+      - name: The worker's sealed report
+        env:
+          HASHES: ${{ inputs.email_sha256 }}
+          MINT: ${{ inputs.mint_sha256 }}
+          KEY: ${{ inputs.public_key }}
+          AWS_MAX_ATTEMPTS: "1"
+        run: |
+          set -euo pipefail
+          [[ "$HASHES" =~ ^[0-9a-f,]+$ ]] || { echo "::error::email_sha256 must be hex digests"; exit 1; }
+          [[ -z "$MINT" || "$MINT" =~ ^[0-9a-f,]+$ ]] || { echo "::error::mint_sha256 must be hex digests"; exit 1; }
+          pem="$(printf '%s' "$KEY" | base64 -d)"
+          jq -n --arg h "$HASHES" --arg m "$MINT" --arg pem "$pem" '{Records: [{messageId: "email-check", body: ({run_id: "", task: "pickready.email_delivery_check", args: [($h | split(",") | map(select(length > 0))), ($m | split(",") | map(select(length > 0))), $pem], kwargs: {}} | tojson)}]}' > event.json
+          aws lambda invoke --function-name vivekium-worker-long --qualifier live \
+            --cli-read-timeout 300 --log-type Tail --cli-binary-format raw-in-base64-out \
+            --payload fileb://event.json out.json > meta.json
+          jq -r '.LogResult // empty' meta.json | base64 -d | grep -oE 'email_delivery_check sealed part[s]?=[0-9]+( [A-Za-z0-9+/=]+)?( links=[0-9]+ emails=[0-9]+)?' || echo "no report line"
+          [ "$(jq -c '.batchItemFailures' out.json)" = "[]" ]
