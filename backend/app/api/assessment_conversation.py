@@ -634,6 +634,7 @@ def _consent_state(
             text=terms.text,
             statements=list(terms.statements),
             checkbox_label=terms.checkbox_label,
+            voice_checkbox_label=terms.voice_checkbox_label,
             consent_version=terms.consent_version,
             privacy_policy_version=terms.privacy_policy_version,
             terms_version=terms.terms_version,
@@ -672,6 +673,7 @@ async def accept_assessment_consent(
         conversation,
         candidate_id=link.candidate_id,
         agreed=body.agreed,
+        voice_agreed=body.voice_agreed,
     )
     return _consent_state(consent, conversation)
 

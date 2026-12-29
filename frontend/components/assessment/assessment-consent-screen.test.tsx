@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 //
 // The start screen (Final Build Document section 5): the server's text in its
-// blocks, one checkbox on the server's sentence, and no way to withdraw.
+// blocks, the checkbox on the server's sentence, the separate voice tick
+// (owner, 2026-12-30) never ticked in advance, and no way to withdraw.
 // Declining records nothing: it is a way back to the applications.
 
 import * as React from "react";
@@ -22,11 +23,13 @@ vi.mock("next/link", () => ({
 }));
 
 const LABEL = "I agree, and the answers will be my own.";
+const VOICE =
+  "I agree that, if I speak, my voice will be changed into text and then deleted automatically. The text will be used as my answer for this job.";
 const TEXT =
   "Please take your time and answer with real examples: what happened, what you did, why, and the result.\n" +
   "Please keep 90 minutes free. Many conversations can end earlier.\n" +
   "\n" +
-  "You may speak or type. If you speak, your voice is changed into text and then deleted automatically.\n" +
+  "You may speak or type.\n" +
   "Please answer in your own words, on one device, and stay on this screen. We note if you leave the screen or paste text.";
 
 function terms(overrides: Partial<AssessmentConsentTerms> = {}): AssessmentConsentTerms {
@@ -34,7 +37,8 @@ function terms(overrides: Partial<AssessmentConsentTerms> = {}): AssessmentConse
     text: TEXT,
     statements: [],
     checkbox_label: LABEL,
-    consent_version: "2026-12-28.3",
+    voice_checkbox_label: VOICE,
+    consent_version: "2026-12-30",
     privacy_policy_version: "2026-12-28",
     terms_version: "2026-12-28.2",
     ...overrides,
@@ -45,7 +49,8 @@ function mount(props: Partial<React.ComponentProps<typeof AssessmentConsentScree
   render(<AssessmentConsentScreen terms={terms()} busy={false} error={null} onAccept={vi.fn()} {...props} />);
 }
 
-const checkbox = () => screen.getByRole("checkbox") as HTMLInputElement;
+const checkbox = () => screen.getByRole("checkbox", { name: LABEL }) as HTMLInputElement;
+const voiceBox = () => screen.getByRole("checkbox", { name: VOICE }) as HTMLInputElement;
 const acceptButton = () => screen.getByRole("button", { name: CONSENT_ACTION }) as HTMLButtonElement;
 
 afterEach(() => {
@@ -56,17 +61,18 @@ afterEach(() => {
 describe("start screen", () => {
   it("splits the server's text into its blocks", () => {
     expect(blocks(TEXT)).toHaveLength(2);
-    expect(blocks(TEXT)[1][0]).toContain("your voice is changed into text and then deleted automatically");
+    expect(blocks(TEXT)[1][0]).toBe("You may speak or type.");
   });
 
-  it("shows the server's words and one checkbox on the server's sentence", () => {
+  it("shows the server's words and a checkbox on each of the server's sentences", () => {
     mount();
     expect(screen.getByText(CONSENT_TITLE)).toBeTruthy();
     const box = screen.getByTestId("consent-terms");
     expect(box.textContent).toContain("Please keep 90 minutes free.");
     expect(box.textContent).toContain("We note if you leave the screen or paste text.");
-    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
     expect(screen.getByText(LABEL)).toBeTruthy();
+    expect(screen.getByText(VOICE)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/video|camera|60 minutes|another voice/i);
   });
 
@@ -77,7 +83,19 @@ describe("start screen", () => {
     fireEvent.click(checkbox());
     expect(acceptButton().disabled).toBe(false);
     fireEvent.click(acceptButton());
-    expect(onAccept).toHaveBeenCalledOnce();
+    expect(onAccept).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it("asks the voice consent unticked, and a candidate who does not tick it still continues", () => {
+    const onAccept = vi.fn();
+    mount({ onAccept });
+    expect(voiceBox().checked).toBe(false);
+    fireEvent.click(voiceBox());
+    // The voice tick alone never starts the assessment.
+    expect(acceptButton().disabled).toBe(true);
+    fireEvent.click(checkbox());
+    fireEvent.click(acceptButton());
+    expect(onAccept).toHaveBeenCalledExactlyOnceWith(true);
   });
 
   it("declines to the applications, with no way to withdraw", () => {

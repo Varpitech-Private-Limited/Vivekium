@@ -130,6 +130,7 @@ async def seed(
     started: bool = False,
     digest: str = "match",
     consented: bool = True,
+    voice_agreed: bool = True,
     proctored: bool = True,
     role_classification: str = "NON_STEM",
     open_turn: bool = False,
@@ -143,6 +144,8 @@ async def seed(
     binds the contract the way the first start does (`lock_contract`).
     `open_turn` puts the first question on screen `turn_age_seconds` ago,
     which is what the first start does, so a respond test need not start.
+    `voice_agreed` adds the voice tick to a seeded consent, stamped as
+    `assessment_consent.record_consent` stamps it.
     """
     from app.models import Job, JobStatus, LinkSource, Tenant
     from app.models.assessment import (
@@ -238,6 +241,14 @@ async def seed(
                         consent_version="test", privacy_policy_version="test",
                         terms_version="test",
                     ))
+                    if voice_agreed:
+                        from app.services import consent_catalog
+
+                        await consent_catalog.record_items(
+                            s, candidate_id=candidate_id,
+                            keys=(consent_catalog.ASSESSMENT_AUDIO_KEY,),
+                            source=consent_catalog.SOURCE_ASSESSMENT, now=now,
+                        )
                 if proctored:
                     s.add(ProctoringSession(
                         tenant_id=world.tenant, conversation_id=world.conversation,

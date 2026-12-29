@@ -791,13 +791,14 @@ class Settings(BaseSettings):
     # wording is CONFIGURABLE, never hardcoded in a handler (spec 3.2), and the
     # versions below are stamped onto every consent row so a dispute is
     # settled by which wording was accepted, with no em dash.
-    assessment_consent_version: str = "2026-12-28.3"
+    assessment_consent_version: str = "2026-12-30"
     assessment_privacy_policy_version: str = "2026-12-28"
     assessment_terms_version: str = "2026-12-28.2"
     #: The start screen (Final Build Document section 5, "Start screen"), word
     #: for word: paragraphs split by a blank line, shown above the one tick
-    #: (`assessment_consent.CHECKBOX_LABEL`). Its second paragraph carries the
-    #: audio consent the Terms (section 6) describe. A change here moves
+    #: (`assessment_consent.CHECKBOX_LABEL`). The voice consent is its own
+    #: tick (owner, 2026-12-30): `consent_catalog` item `assessment_audio`,
+    #: never ticked in advance. A change here moves
     #: `assessment_consent_version`. A lawyer approves it before real
     #: candidates use it (section 14).
     assessment_consent_text: str = (
@@ -809,8 +810,7 @@ class Settings(BaseSettings):
         "Please keep 90 minutes free. Many conversations can end earlier.\n"
         "\n"
         "Your answers will be used only for this job and only by this employer.\n"
-        "You may speak or type. If you speak, your voice is changed into text and then deleted "
-        "automatically.\n"
+        "You may speak or type.\n"
         "Your text answers become part of your V-HINT Analysis. They cannot be changed after you "
         "give them.\n"
         "For some Join and Stay questions, the employer will see only the topic, not your exact "

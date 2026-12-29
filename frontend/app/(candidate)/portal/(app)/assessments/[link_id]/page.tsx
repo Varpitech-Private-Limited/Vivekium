@@ -81,13 +81,13 @@ export default function AssessmentPage() {
   }, [linkId]);
 
   const accept = React.useCallback(
-    async () => {
+    async (voiceAgreed: boolean) => {
       setBusy(true);
       setError(null);
       try {
         const updated = await apiPost<AssessmentConsentState>(
           `/api/v2/assessments/conversations/links/${linkId}/consent`,
-          { agreed: true }
+          { agreed: true, voice_agreed: voiceAgreed }
         );
         setState(updated);
         if (updated.consented) {
@@ -189,7 +189,7 @@ export default function AssessmentPage() {
         terms={state.consent}
         busy={busy}
         error={error}
-        onAccept={() => void accept()}
+        onAccept={(voiceAgreed) => void accept(voiceAgreed)}
       />
     );
   }
