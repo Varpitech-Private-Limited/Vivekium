@@ -126,6 +126,28 @@ def job_closed_on(
     return min(past) if past else None
 
 
+#: The job's columns the close rule reads (`job_lifecycle.close_refusal`).
+JOB_KEYS = (
+    "closed_at", "posting_start_date", "posting_end_date", "ratified_at", "held_at",
+    "assessment_purged_at",
+)
+
+
+def final_closed_on(job: dict[str, Any], now: datetime) -> datetime | None:
+    """The day the job closed, once the close can no longer be undone.
+
+    While `remove_close` could still reopen the job, the period stays hidden,
+    or a company could close a job, read every period and undo the close. The
+    rule is `job_lifecycle.close_refusal`, the one `remove_close` refuses by.
+    """
+    from app.services import job_lifecycle  # noqa: PLC0415, the lifecycle imports half the services
+
+    closed = job_closed_on(job.get("closed_at"), job.get("posting_end_date"), now)
+    if closed is None or job_lifecycle.close_refusal(job, now) is None:
+        return None
+    return closed
+
+
 @dataclass(frozen=True)
 class Standing:
     #: The one label under the V-HINT status (B3): words and at most a date.
@@ -150,8 +172,10 @@ def standing(
     * not answered: Consent pending while it can still be asked before the
       assessment; Not asked once the assessment started without it or the job
       closed (an old candidate who never saw the question), kept as Do not keep.
-    * answered, job open: Consent given, and the period is not shown.
-    * answered, job closed: Delete by (close day + period). A selected
+    * answered, job open (or closed but the close can still be removed):
+      Consent given, and the period is not shown. `closed_on` is the
+      `final_closed_on` day.
+    * answered, job closed for good: Delete by (close day + period). A selected
       candidate (offered) whose outcome is not marked yet stays Consent given;
       once marked as not joining, the period starts on the day it was marked.
     """
@@ -167,7 +191,8 @@ def standing(
     start = closed_on
     if offered:
         if status != _REJECTED:
-            return Standing(LABEL_GIVEN, None, None)
+            # Outcome not marked yet: the label as computed (Not asked or Consent given).
+            return Standing(label, None, None)
         marked = _aware(marked_at)
         if marked is not None and marked > start:
             start = marked
@@ -193,7 +218,11 @@ LATEST_JOIN = """
 COLUMNS = """
     keep.period              AS keep_period,
     j.closed_at              AS job_closed_at,
-    j.posting_end_date       AS job_posting_end,
+    j.posting_start_date     AS job_posting_start_date,
+    j.posting_end_date       AS job_posting_end_date,
+    j.ratified_at            AS job_ratified_at,
+    j.held_at                AS job_held_at,
+    j.assessment_purged_at   AS job_assessment_purged_at,
     l.status_updated_at      AS status_updated_at,
     EXISTS (
         SELECT 1 FROM pipeline_status ps
@@ -212,15 +241,21 @@ def list_label(row: Any, now: datetime | None = None) -> str:
         status=row.get("status"),
         offered=bool(row.get("ever_offered")),
         marked_at=row.get("status_updated_at"),
-        closed_on=job_closed_on(row.get("job_closed_at"), row.get("job_posting_end"), now),
+        closed_on=final_closed_on(_job(row), now),
     ).label
+
+
+def _job(row: Any) -> dict[str, Any]:
+    return {key: row.get(f"job_{key}") for key in JOB_KEYS}
 
 
 # ── One application: the company's Consent box and the candidate's answer ──
 
 _LINK_SQL = """
     SELECT l.id, l.tenant_id, l.candidate_id, l.status, l.status_updated_at,
-           j.closed_at AS job_closed_at, j.posting_end_date AS job_posting_end,
+           j.closed_at AS job_closed_at, j.posting_start_date AS job_posting_start_date,
+           j.posting_end_date AS job_posting_end_date, j.ratified_at AS job_ratified_at,
+           j.held_at AS job_held_at, j.assessment_purged_at AS job_assessment_purged_at,
            (SELECT ac.started_at FROM assessment_conversations ac
              WHERE ac.job_candidate_link_id = l.id
              ORDER BY ac.created_at DESC LIMIT 1) AS started_at,
@@ -252,8 +287,9 @@ async def consent_box(
 ) -> dict[str, Any]:
     """The read-only Consent box of the candidate's page (B3), in words and dates.
 
-    While the job is open the period and the delete-by date are left out, as
-    in the list: the company reads "Consent given" and the time it was given.
+    While the job is open, or closed but the close can still be removed, the
+    period and the delete-by date are left out, as in the list: the company
+    reads "Consent given" and the time it was given.
     """
     now = now or datetime.now(timezone.utc)
     link = (await session.execute(text(_LINK_SQL), {"link": str(link_id)})).mappings().one()
@@ -264,7 +300,7 @@ async def consent_box(
         status=link["status"],
         offered=bool(link["ever_offered"]),
         marked_at=link["status_updated_at"],
-        closed_on=job_closed_on(link["job_closed_at"], link["job_posting_end"], now),
+        closed_on=final_closed_on(_job(link), now),
     )
     records = answer["records"] if answer else [record.label for record in covered()]
     return {

@@ -110,8 +110,25 @@ async def test_the_candidate_answers_changes_and_every_act_is_kept(people) -> No
         (row,) = [row for row in page.rows if row["link_id"] == world.link]
         assert row["consent_label"] == "Consent given"
 
+        # Closed within its 30 days: the close can still be removed, so nothing shows.
         await cw.committed(
-            factory, "UPDATE jobs SET closed_at = now() WHERE id = :j RETURNING id", j=str(world.job)
+            factory,
+            "UPDATE jobs SET posting_start_date = now() - interval '2 days', closed_at = now() "
+            "WHERE id = :j RETURNING id",
+            j=str(world.job),
+        )
+        async with factory() as s:
+            async with s.begin():
+                async with tenant_scope(s, world.tenant):
+                    box = await retention_period.consent_box(s, world.link)
+                    page = await job_candidates.ranked_candidates(s, world.job)
+        assert (box["label"], box["period"], box["delete_by"]) == ("Consent given", None, None)
+        (row,) = [row for row in page.rows if row["link_id"] == world.link]
+        assert row["consent_label"] == "Consent given"
+
+        # The records are purged: the close is final and the period shows.
+        await cw.committed(
+            factory, "UPDATE jobs SET assessment_purged_at = now() WHERE id = :j RETURNING id", j=str(world.job)
         )
         async with factory() as s:
             async with s.begin():

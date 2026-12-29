@@ -3,6 +3,7 @@
 // question on the Privacy Consent page and before the assessment, the label
 // under the V-HINT status and the Consent box of the candidate's page.
 // The demo leaves out one server rule: a selected candidate waiting to join.
+// A close that can still be removed shows nothing, as on the server.
 import { findCompany, findJob } from "@/lib/demo-sim/actions";
 import { setupOf } from "@/lib/demo-sim/hiring";
 import type { Application, Assessment, DemoState } from "@/lib/demo-sim/types";
@@ -11,6 +12,7 @@ import type { RetentionPeriodValue, RetentionPeriods } from "@/lib/types";
 import { getState } from "@/lib/demo-sim/store";
 import { refuse, route } from "../router";
 import { change, me, mine, myApplication, now, pipelineStatus } from "./candidate-common";
+import { validityOf } from "./jobs-shared";
 
 const RECORDS = ["V-HINT report", "interview answers", "background verification"];
 const QUESTION =
@@ -38,7 +40,10 @@ const dayWords = (iso: string) =>
 
 function standing(state: DemoState, application: Application) {
   const answer = latest(application);
-  const closedAt = setupOf(state, application.jobId).closedAt;
+  // Shown only once the close is final: the demo's remove-close refuses exactly
+  // when the 30 days are over (the demo has no purge).
+  const setup = setupOf(state, application.jobId);
+  const closedAt = setup.closedAt && validityOf(setup).state === "over" ? setup.closedAt : null;
   if (pipelineStatus(state, application) === "joined") return { label: "Employee record", period: null, delete_by: null, answer };
   const started = application.assessment.status !== "invited" && application.assessment.status !== "not invited";
   if (!answer) {

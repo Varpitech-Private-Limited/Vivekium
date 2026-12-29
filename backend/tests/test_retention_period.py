@@ -102,18 +102,61 @@ def test_months_are_calendar_months_clamped_to_the_month_end() -> None:
     assert rp.add_months(date(2027, 5, 15), 0) == date(2027, 5, 15)
 
 
-def test_the_list_label_reads_a_row() -> None:
-    row = {
+def _row(**job) -> dict:
+    """A list row whose job was published, closed on CLOSED and ran its 30
+    days to `end` (in the future unless given)."""
+    facts = {
+        "closed_at": CLOSED,
+        "posting_start_date": None,
+        "posting_end_date": NOW + timedelta(days=10),
+        "ratified_at": CLOSED - timedelta(days=20),
+        "held_at": None,
+        "assessment_purged_at": None,
+    } | job
+    return {
         "keep_period": "6_months",
         "started_at": NOW,
         "status": "rejected",
         "ever_offered": False,
-        "status_updated_at": NOW,
-        "job_closed_at": CLOSED,
-        "job_posting_end": None,
+        "status_updated_at": CLOSED,
+        **{f"job_{key}": value for key, value in facts.items()},
     }
-    assert rp.list_label(row, NOW) == "Delete by 31 Jul 2027"
+
+
+def test_the_list_label_reads_a_row() -> None:
+    over = _row(posting_end_date=CLOSED + timedelta(days=5))
+    assert rp.list_label(over, NOW) == "Delete by 31 Jul 2027"
     assert rp.list_label({"status": "applied"}, NOW) == "Consent pending"
+
+
+def test_a_close_that_can_still_be_removed_reveals_nothing() -> None:
+    """Closing a job to read the periods and then removing the close must show
+    nothing: the period waits until `remove_close` would refuse."""
+    undoable = _row()
+    assert rp.list_label(undoable, NOW) == "Consent given"
+    assert rp.final_closed_on(rp._job(undoable), NOW) is None
+    # Final once the 30 days are over, or the assessment records are purged.
+    assert rp.list_label(_row(posting_end_date=CLOSED + timedelta(days=5)), NOW) == "Delete by 31 Jul 2027"
+    assert rp.list_label(_row(assessment_purged_at=NOW), NOW) == "Delete by 31 Jul 2027"
+    # The 30 days ended without a close: final as well, from the last day.
+    ended = _row(closed_at=None, posting_end_date=CLOSED)
+    assert rp.list_label(ended, NOW) == "Delete by 31 Jul 2027"
+
+
+def test_the_close_rule_is_the_one_remove_close_refuses_by() -> None:
+    from app.services import job_lifecycle
+
+    undoable = rp._job(_row())
+    assert job_lifecycle.close_refusal(undoable, NOW) is None
+    assert job_lifecycle.close_refusal(undoable | {"assessment_purged_at": NOW}, NOW) == job_lifecycle.PURGED_DETAIL
+    over = undoable | {"posting_end_date": CLOSED}
+    assert job_lifecycle.close_refusal(over, NOW) == job_lifecycle.OVER_DETAIL
+
+
+def test_an_unanswered_selected_candidate_keeps_the_computed_label() -> None:
+    for started in (True, False):
+        state = _standing(period=None, started=started, offered=True, status="offer_extended", closed_on=CLOSED)
+        assert (state.label, state.period, state.delete_by) == ("Not asked", None, None)
 
 
 def test_no_em_dash_in_any_word() -> None:
