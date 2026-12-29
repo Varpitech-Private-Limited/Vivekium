@@ -89,6 +89,8 @@ describe("ReportAccessPanel", () => {
     render(<Panel can={() => true} />);
     const box = await screen.findByRole("region", { name: "Consent" });
     expect(box.textContent).toContain("Period chosen: 3 months");
-    expect(box.textContent).toMatch(/Delete by 30 Apr 2027/);
+    // The date is written in the reader's own locale, as everywhere in the product.
+    const day = new Date("2027-04-30T00:00:00Z").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+    expect(box.textContent).toContain(`Delete by ${day}`);
   });
 });

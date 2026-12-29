@@ -77,7 +77,6 @@ LABEL_DELETE_BY = "Delete by {day}"
 
 _JOINED = "joined"
 _REJECTED = "rejected"
-_OFFER_STAGES = frozenset({"offer_extended", "offered"})
 
 
 def covered() -> tuple[Record, ...]:
