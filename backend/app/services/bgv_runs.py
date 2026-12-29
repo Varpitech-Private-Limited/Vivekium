@@ -534,8 +534,10 @@ async def sweep(session: AsyncSession, *, now: datetime | None = None) -> dict[s
         await session.execute(
             text(
                 "SELECT v.id, v.bgv_run_id, v.responded_at, v.status, v.delivery_status, "
-                " e.employer_name, r.day0_at, r.stopped_at "
+                " e.employer_name, r.day0_at, r.stopped_at, "
+                " (j.closed_at IS NOT NULL) AS job_closed "
                 "FROM bgv_verifications v JOIN bgv_runs r ON r.id = v.bgv_run_id "
+                "JOIN jobs j ON j.id = r.job_id "
                 "JOIN candidate_employments e ON e.id = v.candidate_employment_id "
                 "WHERE v.responded_at IS NOT NULL AND v.notice_sent_at IS NULL "
                 "ORDER BY v.responded_at"
@@ -545,7 +547,14 @@ async def sweep(session: AsyncSession, *, now: datetime | None = None) -> dict[s
     by_run: dict[Any, list[dict]] = {}
     for row in replies:
         by_run.setdefault(row["bgv_run_id"], []).append(dict(row))
+    stamp = text("UPDATE bgv_verifications SET notice_sent_at = :now WHERE id = ANY(:ids)")
     for run_id, rows in by_run.items():
+        ids = {"now": moment, "ids": [str(row["id"]) for row in rows]}
+        if rows[0]["job_closed"]:
+            # A closed job's company is not told (B1): the reply stays recorded
+            # for the candidate, and the stamp lets the sweep converge.
+            await session.execute(stamp, ids)
+            continue
         if not notice_due([row["responded_at"] for row in rows], moment):
             continue
         day0 = rows[0]["day0_at"]
@@ -557,10 +566,7 @@ async def sweep(session: AsyncSession, *, now: datetime | None = None) -> dict[s
             # The oldest reply names the notice: a reply is in one notice only.
             dedupe_key=f"bgv_notice:{run_id}:{rows[0]['id']}",
         )
-        await session.execute(
-            text("UPDATE bgv_verifications SET notice_sent_at = :now WHERE id = ANY(:ids)"),
-            {"now": moment, "ids": [str(row["id"]) for row in rows]},
-        )
+        await session.execute(stamp, ids)
         counts["notices"] += 1
 
     # 4. The day 8 summary.

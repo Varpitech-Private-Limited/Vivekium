@@ -85,7 +85,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Protocol
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.job import Job
@@ -331,6 +331,41 @@ async def require_readable(
             )
             return state
     raise HTTPException(status_code=status.HTTP_410_GONE, detail=state.message())
+
+
+#: A company read of BGV data names a verification; this is true unless the
+#: verification belongs to a closed job's run. B1 (2026-12-29) keeps a closed
+#: job's BGV for the candidate, so every company path asks the closure gate.
+#: `closed_at IS NOT NULL` is exactly `describe(...).withheld`. Format with the
+#: SQL expression holding the verification id.
+BGV_ON_OPEN_JOB_SQL = (
+    "NOT EXISTS (SELECT 1 FROM bgv_verifications gv "
+    "JOIN bgv_runs gr ON gr.id = gv.bgv_run_id JOIN jobs gj ON gj.id = gr.job_id "
+    "WHERE gv.id = {verification} AND gj.closed_at IS NOT NULL)"
+)
+
+
+async def require_bgv_readable(
+    session: AsyncSession, user: _Principal, verification_id: uuid.UUID | None
+) -> None:
+    """The closure gate for one BGV verification. A verification bound to a
+    job's run is that job's assessment record to the company: 410 once the
+    job is closed, through `require_readable`. A candidate-level one (no run)
+    is not a job's and passes."""
+    if verification_id is None:
+        return
+    job_id = await session.scalar(
+        text(
+            "SELECT r.job_id FROM bgv_verifications v "
+            "JOIN bgv_runs r ON r.id = v.bgv_run_id WHERE v.id = :vid"
+        ),
+        {"vid": str(verification_id)},
+    )
+    if job_id is None:
+        return
+    job = await session.get(Job, job_id)
+    if job is not None:
+        await require_readable(session, user, job)
 
 
 async def _may_retrieve_disputed(
