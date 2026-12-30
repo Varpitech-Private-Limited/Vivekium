@@ -35,6 +35,7 @@ import WhyPage, { metadata as whyMeta } from "@/app/(public)/why/page";
 import NotFound, { metadata as notFoundMeta } from "@/app/not-found";
 import { metadata as homeMeta } from "@/app/page";
 import { Eyebrow } from "@/components/site/primitives";
+import { PRIVACY_POLICY, TERMS_OF_SERVICE } from "@/lib/legal/documents";
 
 const frontend = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const EM_DASH = String.fromCharCode(8212);
@@ -167,6 +168,49 @@ describe("the sample V-HINT Analysis", () => {
         expect(text.match(/\d/g), page.name).toBeNull();
       });
     }
+  });
+});
+
+describe("the change document of 2026-12-29 (Part C)", () => {
+  const RETIRED = [/photo/i, /\bSenior\b/, /\bsix\b/i, /13 hours/, /Managerial grade/, /every grade from/i];
+  // The home diagram's alt text names its own picture; the owner gave no new words for it.
+  const DIAGRAM_ALT = "Six views of a person come together in one V-HINT Analysis";
+  const legalText = [TERMS_OF_SERVICE, PRIVACY_POLICY].map((doc) => JSON.stringify(doc.sections)).join("\n");
+
+  it("leaves none of the retired words on a public page or in the legal pages", () => {
+    for (const page of PAGES) {
+      const text = withPage(page, () => pageText()).split(DIAGRAM_ALT).join("");
+      expect(RETIRED.filter((word) => word.test(text)).map(String), page.name).toEqual([]);
+    }
+    expect(RETIRED.filter((word) => word.test(legalText)).map(String)).toEqual([]);
+    expect(legalText).not.toContain("assess and rank");
+  });
+
+  it("plays the v4 film on Home, never the email film", () => {
+    withPage(PAGES[0], () => {
+      const video = document.querySelector("video")!;
+      expect(video.getAttribute("poster")).toBe("/assets/film/vivekium-film-v4-poster.webp");
+      expect([...video.querySelectorAll("source")].map((s) => s.getAttribute("src"))).toEqual(["/assets/film/vivekium-film-v4.mp4"]);
+      expect(document.body.innerHTML).not.toContain("Vivekium_Video_Film_Email");
+    });
+  });
+
+  it("shows the plan table with only Plan, Price, Total credits and the button", () => {
+    withPage(PAGES.find(({ name }) => name === "/pricing")!, () => {
+      expect(document.body.textContent).not.toContain("1, 2 or 4");
+      expect(document.body.textContent).not.toContain("Credits for one report");
+      const table = document.querySelector("table.plans")!;
+      expect([...table.querySelectorAll("th")].map((th) => th.textContent)).toEqual(["Plan", "Price", "Total credits", "Buy"]);
+      const rows = [...table.querySelectorAll("tbody tr")].map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent));
+      expect(rows).toEqual([
+        ["Trial", "\u20b99,999", "20", "Start Trial"],
+        ["Starter", "\u20b924,000", "48", "Buy Now"],
+        ["Growth RECOMMENDED", "\u20b952,800", "110", "Buy Now"],
+        ["Scale", "\u20b91,19,600", "260", "Buy Now"],
+        ["Pro", "\u20b92,42,000", "550", "Buy Now"],
+      ]);
+      expect(table.querySelector(".rec")?.textContent).toBe("RECOMMENDED");
+    });
   });
 });
 

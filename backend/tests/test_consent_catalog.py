@@ -108,6 +108,9 @@ PINNED_DIGESTS: dict[tuple[str, int], str] = {
     ("assessment_audio", 1): (
         "818d3493c295b25294653269b358c3f60c00b92922fefb05888d686ea9fd068a"
     ),
+    ("assessment_audio", 2): (
+        "7e87e3d1074b9fbd37c332d1280ab551f096f5d970c20ffc664f8a8676c50666"
+    ),
     ("job_scoped_assessment_data", 1): (
         "df878d29b35de5956da6aad0f1ba100f6059f8e13641093885b92fa92ae88802"
     ),

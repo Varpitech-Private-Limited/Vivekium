@@ -23,6 +23,7 @@ import { signedIn } from "../session";
 import { requireSession } from "./auth";
 import { CREDITS_WAITING, WRITING_FAILED } from "./candidate-misc";
 import { readRuntime, sharingOf } from "./candidate-assessment";
+import { demoRetention } from "./retention-period";
 import { conversationNotes } from "../proctoring";
 import { mayOn } from "./jobs-shared";
 import "./assessment-transcript";
@@ -686,6 +687,7 @@ function accessOut(state: DemoState, member: StaffMember, application: Applicati
       undertaking: UNDERTAKING,
     } as ReportAccess["access"],
     bgv: mayOn(state, member, application.id, "view_bgv") ? bgvSection(state, member, application) : null,
+    retention: demoRetention(state, application),
   };
 }
 

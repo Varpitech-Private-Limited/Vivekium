@@ -69,6 +69,7 @@ function row(overrides: Partial<RankedCandidate>): RankedCandidate {
     compensation_label: "Marginally matching",
     progress_state: "finished",
     progress: null,
+    consent_label: "Consent given",
     can_send_assessment: false,
     can_send_again: false,
     can_compare: true,
@@ -147,6 +148,19 @@ describe("the rows", () => {
     expect(within(asha).getByText("Medium")).toBeTruthy();
     expect(within(asha).getByText("Marginally matching")).toBeTruthy();
     expect(asha.textContent).not.toMatch(/\d|%/);
+  });
+
+  it("shows the consent label under the V-HINT status, in no column of its own", async () => {
+    api.apiGet.mockResolvedValue(
+      page([row({ link_id: "a", full_name: "Asha" }), unfinished("Ravi", { consent_label: "Delete by 30 Apr 2027" })]),
+    );
+    const { container } = render(<CandidateRankingTable jobId="j1" canOpenReport canMoveTo={ALL} />);
+    const asha = (await screen.findByText("Asha")).closest("tr") as HTMLElement;
+    const grade = within(asha).getByText("High");
+    expect(grade.closest("td")?.textContent).toContain("Consent given");
+    const ravi = screen.getByText("Ravi").closest("tr") as HTMLElement;
+    expect(within(ravi).getByText("Delete by 30 Apr 2027")).toBeTruthy();
+    expect(container.querySelectorAll("th")).toHaveLength(asha.querySelectorAll("td").length);
   });
 
   it("greys an unfinished candidate, says where they stand, and offers no decision", async () => {

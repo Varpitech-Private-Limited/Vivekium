@@ -39,7 +39,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services import report_access
+from app.services import report_access, retention_period
 from app.services.vhint import reading as vhint_reading
 from app.services.yukti import projection, ranking
 
@@ -579,6 +579,7 @@ async def ranked_candidates(
                     p.resume_mime_type      AS resume_mime_type,
                     p.parsed_fields_json    AS parsed_fields,
                     {report_access.CONSENT_COLUMNS},
+                    {retention_period.COLUMNS},
                     {_PROFILE_AGE_SQL}      AS profile_age,
                     EXISTS (
                         SELECT 1 FROM old_profile_reviews rev
@@ -586,6 +587,7 @@ async def ranked_candidates(
                     )                       AS review_charged
                 {tables}
                 {_INVITATION_EMAIL_JOIN}
+                {retention_period.LATEST_JOIN.format(link="l")}
                 WHERE l.job_id = :job_id {archived} {filtered}
                 ORDER BY {_order_sql() if grades_visible else _ARRIVAL_ORDER}
                 LIMIT :limit OFFSET :offset
@@ -722,6 +724,8 @@ def _row_payload(
         ),
         "progress_state": state,
         "progress": words,
+        # The one consent label under the V-HINT status (B3, `retention_period`).
+        "consent_label": retention_period.list_label(row),
         # Send assessments: never invited, at a stage that can be, and taken in
         # by a matching run (the assessment is written from its inputs).
         "can_send_assessment": row.get("invited_at") is None

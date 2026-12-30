@@ -19,6 +19,7 @@ import { removeBlob } from "../blobs";
 import { UNREADABLE, profileFrom, readUpload, type TakenResume } from "../resume-reading";
 import { DemoRefusal, file, refuse, reply, route } from "../router";
 import { sharingOf } from "./candidate-assessment";
+import { demoConsentLabel } from "./retention-period";
 import { photoOf } from "./candidate-profile";
 import { CREDITS_WAITING, WRITING_FAILED } from "./candidate-misc";
 import { integrityHold, invitationRefusal, jobsFor, now, onJob, permissionsOn } from "./jobs-shared";
@@ -262,6 +263,7 @@ function rowOf(s: DemoState, job: Job, app: Application) {
     compensation_label: profile?.preferences.expectedSalary ? "Matching" : "Not stated",
     progress_state: progress[0],
     progress: progress[1],
+    consent_label: demoConsentLabel(s, app),
     can_send_assessment: !invited && ["applied", "sourced"].includes(status) && Boolean(match),
     can_send_again: false,
     can_compare: finished,

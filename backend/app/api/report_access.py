@@ -42,6 +42,7 @@ from app.services import (
     job_access,
     job_assessment_retention,
     report_access,
+    retention_period,
 )
 from app.services import capabilities as caps
 
@@ -118,7 +119,12 @@ async def _employer_view(
         if refused.status_code != 410:
             raise
         section = None
-    return {**await _panel(session, link.id), "bgv": section}
+    return {
+        **await _panel(session, link.id),
+        "bgv": section,
+        # The read-only Consent box: how long the company may keep the records (B3).
+        "retention": await retention_period.consent_box(session, link.id),
+    }
 
 
 @router.get("/links/{link_id}")

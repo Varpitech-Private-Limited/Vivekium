@@ -138,8 +138,21 @@ async def record_changes_before_publish(
         )
 
 
-def _over(job: Job, now: datetime | None = None) -> bool:
-    return job.ratified_at is not None and job_posting.validity(job, now).over
+def _over(job: Job | dict[str, Any], now: datetime | None = None) -> bool:
+    ratified = job.get("ratified_at") if isinstance(job, dict) else job.ratified_at
+    return ratified is not None and job_posting.validity(job, now).over
+
+
+def close_refusal(job: Job | dict[str, Any], now: datetime | None = None) -> str | None:
+    """Why a close can no longer be removed (the records are purged, or the 30
+    days are over), or None while `remove_close` could still undo it. A row
+    mapping with the job's columns is read the same as the ORM object."""
+    purged = job.get("assessment_purged_at") if isinstance(job, dict) else job.assessment_purged_at
+    if purged is not None:
+        return PURGED_DETAIL
+    if _over(job, now):
+        return OVER_DETAIL
+    return None
 
 
 async def hold(session: AsyncSession, job: Job, *, actor_user_id: uuid.UUID) -> None:
@@ -169,10 +182,9 @@ async def remove_close(session: AsyncSession, job: Job, *, actor_user_id: uuid.U
     records are readable again and nothing is purged."""
     if job.closed_at is None:
         raise LifecycleRefused(409, NOT_CLOSED_DETAIL)
-    if job.assessment_purged_at is not None:
-        raise LifecycleRefused(409, PURGED_DETAIL)
-    if _over(job):
-        raise LifecycleRefused(409, OVER_DETAIL)
+    refused = close_refusal(job)
+    if refused is not None:
+        raise LifecycleRefused(409, refused)
     job.closed_at = None
     job.closed_reason = None
     job.assessment_purge_due_at = None

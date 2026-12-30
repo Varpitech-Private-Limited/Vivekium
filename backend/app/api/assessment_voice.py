@@ -30,7 +30,7 @@ from app.schemas.assessment_voice import (
     VoiceStreamIn,
     VoiceStreamOut,
 )
-from app.services import candidate_identity, voice_relay, voice_stream
+from app.services import assessment_consent, candidate_identity, voice_relay, voice_stream
 from app.services.assessment_conversation import answer_window, resume_code
 from app.services.assessment_conversation import clock as session_clock
 from app.services.proctoring import gate as proctoring_gate
@@ -43,6 +43,7 @@ router = APIRouter()
 NOT_FOUND_DETAIL = "Conversation not found"
 VOICE_OFF_DETAIL = "Speaking an answer is not available. Please type it."
 NOT_ANSWERABLE_DETAIL = "The microphone is off because no question is waiting for an answer."
+NOT_AGREED_DETAIL = "You did not agree to speaking your answers. Please type them."
 BUSY_DETAIL = "Voice is busy. Type your answer or try the mic again shortly"
 
 
@@ -104,6 +105,9 @@ async def issue_voice_stream(
     if not voice_stream.is_available():
         raise HTTPException(status_code=404, detail=VOICE_OFF_DETAIL)
     conversation = await _own_conversation(session, user, conversation_id)
+    # The voice tick of this assessment's start screen (owner, 2026-12-30).
+    if not await assessment_consent.voice_agreed(session, conversation):
+        raise HTTPException(status_code=409, detail=NOT_AGREED_DETAIL)
     await _require_answerable(session, conversation)
     # The client may ask for Transcribe only to fall back from this turn's
     # Sarvam session (`voice_stream.issue_transcribe`); otherwise the server chooses.

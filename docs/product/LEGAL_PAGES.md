@@ -83,7 +83,7 @@ In a separate commit for the company's lawyer, who has not reviewed it (O-L1); r
 
 ## 8. The start screen (2026-12-28)
 
-**Status:** built, release pending. **Legal review:** needed (O-L1; the build document of 27 December 2026, section 14, says a lawyer approves the start screen before real candidates use it). The start screen of the Final Build Document (section 5) replaces the W-106 assessment terms. Its text is `assessment_consent_text` in `backend/app/core/config.py`, word for word, with consent version `2026-12-28.3` (its last sentence lost the second voice, W-129: "We note if you leave the screen or paste text."); the one checkbox reads "I agree, and the answers will be my own." Its second block carries the audio consent ("If you speak, your voice is changed into text and then deleted automatically."), which is also recorded in the consent catalogue as `assessment_audio` with its version and time each time a candidate ticks the box. The screen says only what is noted (leaving the screen, pasting text, another voice); it makes no claim that conduct changes a result, because nothing does (owner, 2026-12-28). The Terms of Service and Privacy Policy are named under the checkbox. The W-106 text it replaces: [../history/assessment-terms-w106.md](../history/assessment-terms-w106.md).
+**Status:** built, release pending. **Legal review:** needed (O-L1; the build document of 27 December 2026, section 14, says a lawyer approves the start screen before real candidates use it). The start screen of the Final Build Document (section 5) replaces the W-106 assessment terms. Its text is `assessment_consent_text` in `backend/app/core/config.py`, word for word, with consent version `2026-12-30.1` (its last sentence lost the second voice, W-129: "We note if you leave the screen or paste text."; on 2026-12-30 its voice sentence moved to its own tick); the first checkbox reads "I agree, and the answers will be my own." The second, never ticked in advance and not needed to continue, is the voice consent in the owner's words: "I agree that, if I speak, my voice will be changed into text and then deleted automatically. The text will be used as my answer for this job." It is recorded in the consent catalogue as `assessment_audio` (version 2) with its time; without it the candidate types ([../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md) section 8). Terms 6 still says agreeing to the Terms consents to the voice; that sentence is for the lawyer to align (O-L1). The screen says only what is noted (leaving the screen, pasting text, another voice); it makes no claim that conduct changes a result, because nothing does (owner, 2026-12-28). The Terms of Service and Privacy Policy are named under the checkbox. The W-106 text it replaces: [../history/assessment-terms-w106.md](../history/assessment-terms-w106.md).
 
 ## 10. Audio only, 2026-12-28 (owner order)
 
@@ -105,6 +105,28 @@ In a separate commit for the company's lawyer, who has not reviewed it (O-L1); r
 | Terms 10 | Credits are used only when a V-HINT report is ready and visible: 1, 2 or 4 by job level; none when the assessment is sent, completed, not completed or abandoned, or when the report fails. Replaces "used when the candidate completes the assessment" |
 | Versions | `assessment_terms_version` `2026-12-28.2` (a second text on the effective date, so an assessment not yet started agrees to it); the effective date stays 28 December 2026 |
 
+## 12. Candidate consents, 2026-12-30 (owner change document, B2)
+
+| Place | Change |
+|---|---|
+| Create account | Shown once under the form, with no tick: "Your background verification stays in your account until you delete the account. A company can see it only with your consent." (`components/register-flow.tsx`) |
+| Background verification | A company sees an inquiry result only through the candidate's `bgv_share_consents` row for that company; any other company sees "Not shared by the candidate" (`api/candidates.get_bgv_results`, `tests/test_bgv.py`, `tests/test_bgv_share_boundary.py`). Unchanged by this document, which it already met |
+| Start screen | The voice consent is its own tick (section 8) |
+
 ## 9. What none of these changes touch
 
 No price, refund term or commercial term changes. Removal of inactive profiles is off (`consent_auto_deletion_enabled`), so the policy does not promise it.
+
+## 12. Records the hiring company keeps, 2026-12-29 (owner change document, A5 and A6)
+
+**Legal review:** needed (O-L1). Effective date of both pages 30 December 2026; `assessment_privacy_policy_version` and `assessment_terms_version` `2026-12-30`, and `assessment_consent_version` `2026-12-30.1` because it is dated no earlier than the pages it names (`tests/test_legal_versions_match.py`), so an assessment not yet started asks for agreement again.
+
+| Place | Change |
+|---|---|
+| Privacy 4 | "used to assess and rank" becomes "used to assess" (Vivekium does not rank) |
+| Privacy 7 | Background verification is no longer deleted 30 days after the job closes: it stays in the candidate's account until the candidate deletes the account. The photo sentence is replaced by the keeping rule (employee: may keep; otherwise only for the period the candidate chose, or as a law requires, then delete). Added at the end: "Records kept by the hiring company", in three paragraphs |
+| Terms 4 | Added at the end: "Assessment records downloaded by the client", the keeping periods, resumes as the client's own records, and the client's sole responsibility under the Digital Personal Data Protection Act, 2023 |
+| Terms 6 and 10 | Unchanged |
+
+The product's 30-day deletion still removes background verification until the product lane's B1 change lands; the Privacy text describes the owner's decided rule.
+

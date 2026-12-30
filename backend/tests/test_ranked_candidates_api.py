@@ -502,6 +502,7 @@ def test_an_undeclared_row_key_fails_instead_of_vanishing() -> None:
     base = {
         "link_id": uuid.uuid4(), "candidate_id": uuid.uuid4(), "full_name": "A",
         "status": "applied", "progress_state": "not_invited", "ai_match_status": "pending",
+        "consent_label": "Consent pending",
     }
     RankedCandidateOut.model_validate(base)
     with pytest.raises(ValidationError):

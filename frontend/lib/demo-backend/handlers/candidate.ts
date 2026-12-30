@@ -17,6 +17,7 @@ import "./candidate-assessment";
 import "./candidate-interview";
 import "./candidate-messages";
 import "./candidate-misc";
+import "./retention-period";
 
 // ── The New Jobs board ──────────────────────────────────────────────────────
 

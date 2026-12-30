@@ -5,7 +5,6 @@ import * as React from "react";
 import { formatInr } from "@/lib/billing-plans";
 import {
   DEFAULT_CANDIDATES_PER_HIRE,
-  LEVEL_CREDITS,
   findPlan,
   type FinderPlan,
   type HiringNeed,
@@ -13,22 +12,20 @@ import {
 } from "@/lib/plan-finder";
 import { JOB_LEVELS } from "@/lib/types";
 
+/** Only the plan, its price and its total credits (owner, 2026-12-29, A2). */
 function describe(option: PlanOption): string {
   const names = option.plans.map((p) => (p.count > 1 ? `${p.count} x ${p.name}` : p.name)).join(" + ");
-  const gap = option.short
-    ? `, ${option.short} credits short`
-    : option.extra
-      ? `, ${option.extra} credits extra`
-      : "";
-  return `${names}: ${option.credits} credits, ${formatInr(option.price_inr)}${gap}`;
+  return `${names}: ${formatInr(option.price_inr)}, ${option.credits} total credits`;
 }
 
 /**
  * Find the right plan (final build document, section 11). The client enters
  * the hires at each level and the candidates to assess for each hire (5 to
  * start); hires x candidates x credits for the level is the credits needed,
- * a simple calculation without AI. The suggestion never stops the client from
- * choosing any plan.
+ * a simple calculation without AI, kept in the background: the client sees
+ * only the suggested plan, its price and its total credits (change document
+ * of 2026-12-29, A2). The suggestion never stops the client from choosing any
+ * plan.
  */
 export function PlanFinder({
   plans,
@@ -47,11 +44,10 @@ export function PlanFinder({
   return (
     <div className="space-y-4" data-testid="plan-finder">
       <div className="tb overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="finder w-full text-sm">
           <thead>
             <tr>
               <th className="py-2 text-left">Job level</th>
-              <th className="py-2 text-left">Credits for one report</th>
               <th className="py-2 text-left">Hires</th>
               <th className="py-2 text-left">Candidates for each hire</th>
             </tr>
@@ -60,7 +56,6 @@ export function PlanFinder({
             {needs.map((need, index) => (
               <tr key={need.level}>
                 <td className="py-2 pr-3">{need.level}</td>
-                <td className="py-2 pr-3 tabular-nums">{LEVEL_CREDITS[need.level]}</td>
                 <td className="py-2 pr-3">
                   <input
                     type="number"
@@ -93,9 +88,6 @@ export function PlanFinder({
           <p>Enter your hiring numbers and we will suggest a plan.</p>
         ) : (
           <>
-            <p>
-              <b>Credits needed: {advice.creditsNeeded}</b>
-            </p>
             <p>
               {advice.kind === "between"
                 ? "Your need falls between two plans:"

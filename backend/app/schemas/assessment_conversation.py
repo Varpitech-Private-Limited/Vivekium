@@ -80,6 +80,8 @@ class ConsentTermsOut(BaseModel):
     statements: list[str]
     #: The words of the one tick under the terms.
     checkbox_label: str
+    #: The separate voice tick (owner, 2026-12-30), never ticked in advance.
+    voice_checkbox_label: str
     consent_version: str
     privacy_policy_version: str
     terms_version: str
@@ -115,11 +117,13 @@ class JoinStayAnswerIn(BaseModel):
 class AssessmentConsentIn(BaseModel):
     """The one tick: agreement to the Terms of Service, the Privacy Policy and
     the statements shown beside it.
-    The server refuses `agreed: false`."""
+    The server refuses `agreed: false`. `voice_agreed` is the separate voice
+    tick; without it the candidate types."""
 
     model_config = ConfigDict(extra="forbid")
 
     agreed: bool = False
+    voice_agreed: bool = False
 
 
 class ConsentStateOut(BaseModel):

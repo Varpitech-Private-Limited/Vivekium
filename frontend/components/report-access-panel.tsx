@@ -24,6 +24,16 @@ export interface ReportAccess {
     can_request: boolean;
     undertaking: string;
   };
+  /** How long the company may keep the records, as the candidate chose (read only). */
+  retention: {
+    label: string;
+    statement: string;
+    records: string[];
+    /** Left out while the job is open, so it cannot weigh on the decision. */
+    period: string | null;
+    consented_at: string | null;
+    delete_by: string | null;
+  };
   /** null once a closed job's records are withheld. */
   bgv: {
     state: string;
@@ -104,6 +114,46 @@ export function useReportAccess(linkId: string): ReportAccessState {
   };
 }
 
+function formatDateTime(value: string): string {
+  return new Date(value).toLocaleString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function listed(words: string[]): string {
+  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
+/** How long the company may keep the records (owner, 2026-12-29). Read only:
+ * the candidate alone chooses, on their Privacy Consent page. */
+export function ConsentBox({ retention }: { retention: ReportAccess["retention"] }) {
+  return (
+    <section aria-label="Consent" className="space-y-1 rounded-xl border border-border bg-surface p-4 text-body sm:p-6">
+      <h3 className="text-heading">Consent</h3>
+      <p>{retention.statement}</p>
+      <p>Records covered: {listed(retention.records)}</p>
+      {retention.period ? <p>Period chosen: {retention.period}</p> : <p>{retention.label}</p>}
+      {retention.consented_at ? <p>Date and time of consent: {formatDateTime(retention.consented_at)}</p> : null}
+      {retention.delete_by ? (
+        <p className="font-semibold">
+          {/* A calendar date from the server, read as written. */}
+          Delete by{" "}
+          {new Date(`${retention.delete_by}T00:00:00Z`).toLocaleDateString(undefined, {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+            timeZone: "UTC",
+          })}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 /** The candidate's sharing choice and the employers' answers. The download and
  * the request to the candidate are `vhint/download.tsx`, at the top of the report. */
 export function ReportAccessPanel({
@@ -119,10 +169,11 @@ export function ReportAccessPanel({
     return <InlineError>{error}</InlineError>;
   }
   if (!data) return null;
-  const { consent, access, bgv } = data;
+  const { consent, access, bgv, retention } = data;
 
   return (
     <div className="space-y-4">
+      <ConsentBox retention={retention} />
       {consent.status && can(CAP.downloadReports) ? (
         <section aria-label="Access" className="space-y-1 rounded-xl border border-border bg-surface p-4 text-body sm:p-6">
           <h3 className="text-heading">Access</h3>

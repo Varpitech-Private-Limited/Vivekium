@@ -4,6 +4,8 @@
 
 Prepared for Saravan Kumar M K, on behalf of Manjunath Sastry Madugula. 24 December 2026.
 
+**Superseded in part:** the owner's change document of 2026-12-29 replaces the Home savings section, the film, the six-grade text and table, the photo wording and the Pricing tables; what is live is in [LANDING_PAGE.md](LANDING_PAGE.md) section 11.
+
 ## Images in this document
 
 | File | Where it is used |

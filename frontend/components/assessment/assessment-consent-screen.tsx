@@ -5,9 +5,10 @@
 //
 // THE WORDS ARE THE SERVER'S. The text and the checkbox sentence come from the
 // consent route, word for word; a blank line in the text starts a new block.
-// The second block carries the audio consent: a spoken answer is changed into
-// text and the voice deleted. Ticking the box records the agreement with its
-// version and time. There is no way to withdraw consent here.
+// Ticking the box records the agreement with its version and time. The voice
+// consent is its own box, never ticked in advance (owner, 2026-12-30): without
+// it the candidate types and continues, and no microphone is offered. There is
+// no way to withdraw consent here.
 
 import * as React from "react";
 import Link from "next/link";
@@ -40,9 +41,10 @@ export function AssessmentConsentScreen({
   terms: AssessmentConsentTerms;
   busy: boolean;
   error: string | null;
-  onAccept: () => void;
+  onAccept: (voiceAgreed: boolean) => void;
 }) {
   const [agreed, setAgreed] = React.useState(false);
+  const [voiceAgreed, setVoiceAgreed] = React.useState(false);
 
   return (
     <LegalCard
@@ -57,7 +59,7 @@ export function AssessmentConsentScreen({
             size="lg"
             className="px-5 font-semibold focus-visible:bg-brand-700"
             disabled={busy || !agreed}
-            onClick={onAccept}
+            onClick={() => onAccept(voiceAgreed)}
           >
             {CONSENT_ACTION}
           </Button>
@@ -83,6 +85,18 @@ export function AssessmentConsentScreen({
             onChange={(event) => setAgreed(event.target.checked)}
           />
           <span>{terms.checkbox_label}</span>
+        </label>
+      ) : null}
+      {terms.voice_checkbox_label ? (
+        <label className="flex cursor-pointer gap-3">
+          <input
+            type="checkbox"
+            className="mt-1 h-4 w-4 shrink-0"
+            checked={voiceAgreed}
+            disabled={busy}
+            onChange={(event) => setVoiceAgreed(event.target.checked)}
+          />
+          <span>{terms.voice_checkbox_label}</span>
         </label>
       ) : null}
       <p className="text-sm">

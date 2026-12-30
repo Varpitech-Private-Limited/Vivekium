@@ -3,7 +3,8 @@
 **Status:** current. Released 2026-12-24 (register W-102 to W-105, [evidence](../verification/SITE_REWORK_RELEASE_2026-12-24.md)).
 **Source:** the owner's [website build brief of 2026-12-24](website-brief-2026-12-24.md). The pages copy the owner's HTML preview of the same day word for word, except that headings carry no full stop or comma (W-103). Look: [../../DESIGN.md](../../DESIGN.md).
 **Precedence:** the later dated owner statement wins.
-**Owner, 2026-12-28:** Insights is in the top menu; the Home page shows no rupee saving (only "13 hours of leaders' time"); violet is at most 30% of any screen.
+**Owner, 2026-12-28:** Insights is in the top menu; violet is at most 30% of any screen.
+**Owner, 2026-12-29 (change document, Part A):** the page edits in section 11 replace the brief's wording where they differ.
 
 ## 1. What the site must do
 
@@ -43,7 +44,8 @@ The sections of each page, in order, are those of the brief.
 - **Permanent redirects:** `/investment` to `/pricing`, `/contact` to `/company#contact`, `/faq` to `/#faq`, `/about` to `/company`.
 - **Unknown address:** a 404 page, "We could not find that page", with Home and Contact. Private areas stay protected.
 - `/login` and `/company/login` keep today's sign-in; `/privacy` and `/terms` are [LEGAL_PAGES.md](LEGAL_PAGES.md). `/employers` pages still work and are not linked.
-- **Still to come (owner):** a 60 to 90 second product film on Home and a photograph of Saravan on Company. No placeholder stands in their place.
+- **Home film:** `/assets/film/vivekium-film-v4.mp4` with its poster (owner, 2026-12-29: five levels and 46 hours, in picture and voice). The email film is only for emails and is not on the site.
+- **Still to come (owner):** a photograph of Saravan on Company. No placeholder stands in its place.
 
 ## 5. Interaction rules
 
@@ -59,13 +61,17 @@ The brief's logo, icon, share image, report pictures, diagrams and Manjunath's p
 
 Prices exclude GST. The plans show as soon as the page opens: the page holds a copy of this list and replaces it with the billing API's list when that arrives (V-48), so a failed read still shows the prices. Change both together. Each button keeps its plan's registration link.
 
-| Plan | Price | Reports | Note |
+The Pricing page's plan table has only these columns (owner, 2026-12-29). RECOMMENDED is a violet tag on Growth, on computer and phone, and the table fits a 375px phone without sideways scrolling (`table.plans` in `app/(public)/site.css`).
+
+| Plan | Price | Total credits | Button |
 |---|---|---|---|
-| Trial | ₹9,999 | 20 | Valid for 30 days, once for each company |
-| Starter | ₹24,000 | 48 | Unused reports roll over for three months |
-| Growth (marked Recommended) | ₹52,800 | 110 | Unused reports roll over for three months |
-| Scale | ₹1,19,600 | 260 | Unused reports roll over for three months |
-| Pro | ₹2,42,000 | 550 | Unused reports roll over for three months |
+| Trial | ₹9,999 | 20 | Start Trial |
+| Starter | ₹24,000 | 48 | Buy Now |
+| Growth RECOMMENDED | ₹52,800 | 110 | Buy Now |
+| Scale | ₹1,19,600 | 260 | Buy Now |
+| Pro | ₹2,42,000 | 550 | Buy Now |
+
+Below it: "GST is additional, as applicable." and "Credits are used based on the job level you select when creating the job." The page shows no credits per level, no reports per level and no "1, 2 or 4". The plan finder asks for the job level, the hires and the candidates for each hire; its calculation by level runs as before (`lib/plan-finder.ts`), and it shows only the suggested plan, its price and its total credits.
 
 The Trial is available once per company (owner, 2026-12-21).
 
@@ -82,8 +88,21 @@ The Trial is available once per company (owner, 2026-12-21).
 |---|---|
 | Privacy and Terms edits | Separate commit for the lawyer (LEGAL_PAGES.md section 7); review open (O-L1) |
 | Demo booking | 30-minute slot, questions and public holidays are set in Cal.com by the owner |
-| Product film, Saravan's photograph | To come from the owner |
+| Saravan's photograph | To come from the owner |
 
 ## 10. Join and Stay (V-53, V-54, V-58)
 
 The public site says "Likely to join" and "Likely to stay for 3 years", never prediction, match or score. The product rules are in [../spec/V_HINT_ANALYSIS.md](../spec/V_HINT_ANALYSIS.md) section 18; owner questions O-J1 to O-J5 stay open.
+
+## 11. Change document of 2026-12-29 (Part A)
+
+| Page | Change |
+|---|---|
+| Home | "What one managerial role can save" (13 hours) is replaced by "What your hiring team gains": "You already spend about ₹6.8 lakh a month to make 6 managerial hires.", the large line "Vivekium costs about 8% of that, and gives your team back 46 hours every month." and the note "Example at ₹20 lakh yearly pay, with 10 candidates for each hire. Present cost includes hiring team time, job portals, ATS and agency fees for 2 of the 6 hires." The sample reads "Managerial level." FAQs: consent no longer names a photo; data protection ends "If a candidate does not become an employee, the company may keep the V-HINT report, interview answers and background verification only for the period the candidate has chosen."; "What does it cost?" is the owner's new answer |
+| Pricing | Section 7 above. Removed: the reports-per-level columns, the "Credits for each job level" table and its note, "Why do higher levels use more credits?" |
+| Why and How | Step 2 says "the level"; "Built for every level from Entry Level to CXO" shows only the five level names in one row (the six-grade table and its paragraph are gone) |
+| V-HINT Analysis | "Managerial level."; the card "Keeping the report" carries the owner's keeping rule; the downloaded-report line is removed from "Removed after the job closes" |
+| Privacy and Terms | [LEGAL_PAGES.md](LEGAL_PAGES.md) section 12 |
+
+The guard is `lib/landing-copy.test.tsx` ("the change document of 2026-12-29"): no "photo", "Senior", "six", "13 hours", "Managerial grade" or "every grade from" on a public page or in the legal pages, the plan table's columns and rows, and the v4 film. One known exception: the Home diagram's alt text "Six views of a person come together in one V-HINT Analysis" names its own picture, and the owner gave no new words for it.
+

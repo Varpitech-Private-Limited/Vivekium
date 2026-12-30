@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 //
-// Privacy Consent (owner 2026-12-21): exactly two sections, Accept / Reject
-// per consent saved at once, and a PDF copy of the candidate's data.
+// Privacy Consent (owner 2026-12-21, 2026-12-29): Accept / Reject per consent
+// saved at once, how long each company may keep the records, and a PDF copy
+// of the candidate's data.
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -40,21 +41,43 @@ const RETENTION = {
   retain_assessment_updated_at: null,
 };
 
+const QUESTION =
+  "If you do not become an employee of this company, how long may it keep your V-HINT report, interview answers and background verification?";
+const PERIODS = {
+  question: QUESTION,
+  note: "The period starts on the day the job closes.",
+  options: [
+    { value: "none", label: "Do not keep" },
+    { value: "3_months", label: "3 months" },
+    { value: "6_months", label: "6 months" },
+  ],
+  applications: [
+    { link_id: "l1", job_title: "Payments Engineer", company_name: "Northwind", period: null, decided_at: null },
+  ],
+};
+
 function load(retention: Record<string, unknown> = RETENTION) {
   http.apiGet.mockImplementation((path: string) =>
-    Promise.resolve(path === "/portal/me/consents" ? { items: [ITEM], history: [] } : retention)
+    Promise.resolve(
+      path === "/portal/me/consents"
+        ? { items: [ITEM], history: [] }
+        : path === "/portal/me/retention-periods"
+          ? PERIODS
+          : retention
+    )
   );
 }
 
 const VIDEO_ROW = "Keep my stored assessment video on file";
 
 describe("Privacy Consent", () => {
-  it("has exactly the two sections and none of the removed ones", async () => {
+  it("has the three sections and none of the removed ones", async () => {
     load();
     const { container } = render(<PrivacyConsentPage />);
     expect(screen.getByRole("heading", { level: 1, name: "Privacy Consent" })).toBeTruthy();
     await screen.findByText(ITEM.text);
     expect(screen.getByText("Your consents")).toBeTruthy();
+    expect(screen.getByText("How long a company may keep your records")).toBeTruthy();
     expect(screen.getByText("Copy of your data")).toBeTruthy();
     const text = container.textContent ?? "";
     for (const removed of ["Nominate", "data request", "Privacy notice", "DPDP", "Data Protection Act"]) {
@@ -98,6 +121,28 @@ describe("Privacy Consent", () => {
         retain_assessment: true,
       })
     );
+  });
+
+  it("asks how long each company may keep the records, nothing chosen, and saves a change", async () => {
+    load();
+    http.apiPut.mockResolvedValue({
+      ...PERIODS,
+      applications: [{ ...PERIODS.applications[0], period: "3_months", decided_at: "2026-12-30T10:00:00+00:00" }],
+    });
+    render(<PrivacyConsentPage />);
+    expect(await screen.findByText(QUESTION)).toBeTruthy();
+    expect(screen.getByText("The period starts on the day the job closes.")).toBeTruthy();
+    expect(screen.getByText("Northwind: Payments Engineer")).toBeTruthy();
+    expect(screen.getAllByText("Not answered yet")).toHaveLength(2);
+    for (const label of ["Do not keep", "3 months", "6 months"]) {
+      expect(screen.getByLabelText(label).getAttribute("aria-checked")).toBe("false");
+    }
+    expect(screen.queryByText(/resume/i)).toBeNull();
+    fireEvent.click(screen.getByLabelText("3 months"));
+    await waitFor(() =>
+      expect(http.apiPut).toHaveBeenCalledWith("/portal/me/retention-periods/l1", { period: "3_months" })
+    );
+    expect(await screen.findByText(/^Saved on/)).toBeTruthy();
   });
 
   // Video is removed (owner, 2026-12-28): no video choice, even for a

@@ -33,6 +33,14 @@ const access = (status: string | null, over: object = {}) => ({
   consent: { status, employer_request: { sent: false, status: null } },
   access: { download_open: true, message: null, download_opens: null, download_closes: null, copy_flag: null, can_request: false, undertaking: "I will delete my copy.", ...over },
   bgv: null,
+  retention: {
+    label: "Delete by 30 Apr 2027",
+    statement: "If you do not become an employee of this company, how long may it keep your V-HINT report, interview answers and background verification?",
+    records: ["V-HINT report", "interview answers", "background verification"],
+    period: "3 months",
+    consented_at: "2026-12-30T10:15:00+00:00",
+    delete_by: "2027-04-30",
+  },
 });
 const open = (can: (capability: string) => boolean = () => true) => render(<VHintReportScreen linkId="l1" can={can} />);
 const DOWNLOAD = "Download V-HINT Report (PDF)";
@@ -56,6 +64,8 @@ describe("VHintReportScreen", () => {
     expect(await screen.findByRole("button", { name: "Preparing the PDF" })).toBeTruthy();
     await waitFor(() => expect(screen.getByRole("button", { name: DOWNLOAD })).toBeTruthy());
     expect(downloadFile).toHaveBeenCalledWith("/api/v2/vhint/links/l1/pdf");
+    // The chosen period beside the Download button (owner, 2026-12-29).
+    expect(screen.getByTestId("consent-period").textContent).toBe("Consent period: 3 months");
     for (const text of ["Hiring manager's decision", "Feedback form"]) expect(screen.getByText(text)).toBeTruthy();
     // Video playback is removed (owner, 2026-12-28).
     expect(screen.queryByText("Session video")).toBeNull();

@@ -179,3 +179,8 @@
 .vs .ins-next .g2{align-items:stretch;gap:22px}
 .vs .ins-next h2{font-size:32px}
 @media(max-width:860px){.vs .ins-next h2{font-size:26px}}
+/* Owner 2026-12-29 (A2): Growth carries a violet RECOMMENDED tag, and the
+   four-column plan table fits a 375px phone without sideways scrolling. */
+.vs .rec{background:var(--violet);color:#fff;font-size:12px;padding:6px 10px;margin-left:8px;vertical-align:middle;letter-spacing:.03em}
+@media(max-width:860px){.vs .tb table.plans{min-width:0}.vs .plans th,.vs .plans td{padding:10px 6px;font-size:15px;vertical-align:middle}.vs .plans th{font-size:15px}.vs .plans .btn{padding:8px 10px;font-size:14px}.vs .plans .rec{display:block;width:fit-content;margin:6px 0 0;font-size:11px;padding:5px 7px}}
+@media(max-width:860px){.vs .tb table.finder{min-width:0}.vs .finder th,.vs .finder td{padding:10px 6px;font-size:14px;vertical-align:middle}.vs .finder input{width:60px}}

@@ -148,15 +148,19 @@ CONSENT_ITEMS: tuple[ConsentItem, ...] = (
         ),
         version=2,
     ),
-    # The audio consent of the start screen (owner, 2026-12-28): recorded by
-    # `assessment_consent.record_consent` each time a candidate ticks it.
+    # The voice consent of the start screen, its own tick, never ticked in
+    # advance (owner, 2026-12-30): recorded by `assessment_consent.record_consent`
+    # when the candidate ticks it, at the moment of that assessment's consent.
     ConsentItem(
         key="assessment_audio",
         stage=STAGE_ASSESSMENT,
         text=(
-            "If I speak my answers, my voice is changed into text and then "
-            "deleted automatically. No video is recorded."
+            "I agree that, if I speak, my voice will be changed into text and "
+            "then deleted automatically. The text will be used as my answer "
+            "for this job."
         ),
+        # 2: the owner's words for the separate voice tick (2026-12-30).
+        version=2,
     ),
 )
 
@@ -207,6 +211,7 @@ async def record_items(
     candidate_id: uuid.UUID,
     keys: list[str] | tuple[str, ...],
     source: str,
+    now: datetime | None = None,
 ) -> int:
     """Record (or re-affirm) each named item, individually timestamped.
 
@@ -219,9 +224,10 @@ async def record_items(
 
     An unknown key RAISES rather than writing an unreadable row: the caller
     is code, not a candidate, so a bad key is a bug and silence would bury
-    it. Returns how many items were recorded.
+    it. Returns how many items were recorded. `now` lets a caller stamp the
+    act with the moment of the agreement it belongs to (`accepted_at`).
     """
-    now = datetime.now(timezone.utc)
+    now = now or datetime.now(timezone.utc)
     written = 0
     for key in keys:
         if key not in ITEMS_BY_KEY:
@@ -430,6 +436,27 @@ async def stands(
                 "WHERE candidate_id = :cid AND item_key = :key"
             ),
             {"cid": str(candidate_id), "key": key},
+        )
+    ).first() is not None
+
+
+async def accepted_at(
+    session: AsyncSession, candidate_id: uuid.UUID, key: str, at: datetime
+) -> bool:
+    """Whether an acceptance of `key` was recorded at exactly `at`, and the
+    consent still stands. How a per-assessment act is told apart from the same
+    item ticked for another job: `record_items(now=...)` stamps it with that
+    assessment's consent moment."""
+    if not await stands(session, candidate_id, key):
+        return False
+    return (
+        await session.execute(
+            text(
+                "SELECT 1 FROM candidate_consent_events "
+                "WHERE candidate_id = :cid AND item_key = :key "
+                "AND decision = :accepted AND recorded_at = :at"
+            ),
+            {"cid": str(candidate_id), "key": key, "accepted": DECISION_ACCEPTED, "at": at},
         )
     ).first() is not None
 

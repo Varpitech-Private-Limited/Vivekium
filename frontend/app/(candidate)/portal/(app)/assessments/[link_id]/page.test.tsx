@@ -12,7 +12,12 @@ import { ApiError } from "@/lib/api";
 import type { ProctoringBridge } from "@/lib/assessment/contracts";
 import AssessmentPage from "./page";
 
-const { apiGet, apiPost, apiDelete } = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn(), apiDelete: vi.fn() }));
+const { apiGet, apiPost, apiPut, apiDelete } = vi.hoisted(() => ({
+  apiGet: vi.fn(),
+  apiPost: vi.fn(),
+  apiPut: vi.fn(),
+  apiDelete: vi.fn(),
+}));
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({ link_id: "link-1" }),
@@ -48,13 +53,28 @@ vi.mock("@/components/assessment/assessment-conversation", () => ({
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
-  return { ...actual, apiGet, apiPost, apiDelete };
+  return { ...actual, apiGet, apiPost, apiPut, apiDelete };
 });
 
 const CONSENT = "/api/v2/assessments/conversations/links/link-1/consent";
 const JOIN_STAY = "/api/v2/assessments/conversations/links/link-1/join-stay";
 const READINESS = "/api/v2/assessments/conversations/links/link-1/readiness";
 const PROJECTS = "/portal/me/projects";
+const KEEP = "/portal/me/retention-periods";
+
+function keep(period: string | null) {
+  return {
+    question:
+      "If you do not become an employee of this company, how long may it keep your V-HINT report, interview answers and background verification?",
+    note: "The period starts on the day the job closes.",
+    options: [
+      { value: "none", label: "Do not keep" },
+      { value: "3_months", label: "3 months" },
+      { value: "6_months", label: "6 months" },
+    ],
+    applications: [{ link_id: "link-1", job_title: "Engineer", company_name: "Northwind", period, decided_at: null }],
+  };
+}
 
 const readiness = (state: string, message: string | null = null) => ({ state, message });
 
@@ -69,6 +89,7 @@ function answers(given: Record<string, unknown>) {
     [CONSENT]: consentState(true),
     [JOIN_STAY]: { intro: "Intro line.", questions: [], answers: {}, finished: true, due: false },
     [READINESS]: readiness("ready"),
+    [KEEP]: keep("3_months"),
     ...given,
   };
   apiGet.mockImplementation(async (path: string) => {
@@ -78,13 +99,17 @@ function answers(given: Record<string, unknown>) {
   });
 }
 
+const AGREE = "I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to the collection and AI analysis of my answers.";
+const VOICE = "I agree that, if I speak, my voice will be changed into text and then deleted automatically. The text will be used as my answer for this job.";
+
 function consentState(consented: boolean) {
   return {
     consented,
     consent: {
       text: "Consent text from the server.",
       statements: [],
-      checkbox_label: "I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to the collection and AI analysis of my answers.",
+      checkbox_label: AGREE,
+      voice_checkbox_label: VOICE,
       consent_version: "2026-12-21.2",
       privacy_policy_version: "v1",
       terms_version: "v1",
@@ -113,6 +138,7 @@ beforeEach(() => {
   window.localStorage.clear();
   apiGet.mockReset();
   apiPost.mockReset();
+  apiPut.mockReset();
   apiDelete.mockReset();
 });
 afterEach(() => {
@@ -208,7 +234,7 @@ describe("the assessment page", () => {
       );
       render(<AssessmentPage />);
       await screen.findByText("Consent text from the server.");
-      fireEvent.click(screen.getByRole("checkbox"));
+      fireEvent.click(screen.getByRole("checkbox", { name: AGREE }));
       fireEvent.click(screen.getByRole("button", { name: "Continue" }));
       await screen.findByTestId("unsupported-browser");
       expect(screen.getByText("Use Chrome or Edge on a computer.")).toBeTruthy();
@@ -261,8 +287,9 @@ describe("the assessment page", () => {
     answers({ [CONSENT]: consentState(false) });
     render(<AssessmentPage />);
     await screen.findByText("Consent text from the server.");
-    // One tick is the whole consent, and it is the only thing read so far.
-    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    // One tick is the whole consent, beside the separate voice tick (owner,
+    // 2026-12-30), and it is the only thing read so far.
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
     expect(apiGet.mock.calls.map(([path]) => path)).toEqual([CONSENT]);
     expect(screen.queryByTestId("proctoring-shell")).toBeNull();
   });
@@ -287,11 +314,35 @@ describe("the assessment page", () => {
     warn.mockRestore();
   });
 
+  it("asks how long the company may keep the records, nothing chosen, before the interview", async () => {
+    answers({ [KEEP]: keep(null) });
+    apiPut.mockResolvedValue(keep("none"));
+    render(<AssessmentPage />);
+    await screen.findByText(/how long may it keep your V-HINT report/);
+    expect(screen.getByText("The period starts on the day the job closes.")).toBeTruthy();
+    expect(screen.queryByTestId("proctoring-shell")).toBeNull();
+    const next = screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement;
+    expect(next.disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText("Do not keep"));
+    fireEvent.click(next);
+    await screen.findByTestId("proctoring-shell");
+    expect(apiPut).toHaveBeenCalledWith("/portal/me/retention-periods/link-1", { period: "none" });
+  });
+
+  it("does not block the interview when the keep question cannot be loaded", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    answers({ [KEEP]: new Error("down") });
+    render(<AssessmentPage />);
+    await screen.findByTestId("proctoring-shell");
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   async function agree() {
     apiPost.mockResolvedValue(consentState(true));
     render(<AssessmentPage />);
     await screen.findByText("Consent text from the server.");
-    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("checkbox", { name: AGREE }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   }
 
@@ -299,7 +350,7 @@ describe("the assessment page", () => {
     answers({ [CONSENT]: consentState(false), [PROJECTS]: { projects: [] } });
     await agree();
     await screen.findByRole("heading", { name: "Strengthen Your Application with Project Details" });
-    expect(apiPost).toHaveBeenCalledWith(CONSENT, { agreed: true });
+    expect(apiPost).toHaveBeenCalledWith(CONSENT, { agreed: true, voice_agreed: false });
     expect(apiGet.mock.calls.map(([path]) => path)).not.toContain(READINESS);
     expect(screen.getByRole("link", { name: "Add Projects" }).getAttribute("href")).toBe("/portal/profile#projects");
     expect(screen.getByText(/Download it as a ZIP file/)).toBeTruthy();

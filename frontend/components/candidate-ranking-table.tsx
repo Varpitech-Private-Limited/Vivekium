@@ -563,7 +563,7 @@ export function CandidateRankingTable({
     </button>
   );
 
-  const vhint = (row: RankedCandidate) =>
+  const vhintStatus = (row: RankedCandidate) =>
     row.vhint_grade ? (
       <span className="flex min-w-0 items-center gap-2">
         <GradeChip grade={row.vhint_grade} />
@@ -596,6 +596,16 @@ export function CandidateRankingTable({
     ) : (
       <ProgressCell row={row} canSend={canSend} onChanged={reload} />
     );
+
+  // One small consent label under the V-HINT status (owner, 2026-12-29): no new column.
+  const vhint = (row: RankedCandidate) => (
+    <span className="flex min-w-0 flex-col gap-0.5">
+      {vhintStatus(row)}
+      <span className="truncate text-xs text-muted-foreground" title={row.consent_label}>
+        {row.consent_label}
+      </span>
+    </span>
+  );
 
   const resume = (row: RankedCandidate) => {
     const url =
