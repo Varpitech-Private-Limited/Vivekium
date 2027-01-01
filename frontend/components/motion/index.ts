@@ -1,21 +1,2 @@
-/**
- * Shared motion wrappers. Import from here, never from the file directly:
- *
- *   import { FadeIn, Stagger, StaggerItem } from "@/components/motion";
- *
- * All of them are client components that collapse to no motion under
- * `prefers-reduced-motion: reduce`.
- */
-export {
-  FadeIn,
-  Stagger,
-  StaggerItem,
-  EASE,
-  type MotionDirection,
-} from "./motion-primitives";
-export { usePrefersReducedMotion } from "./use-reduced-motion";
-export {
-  AnimatedList,
-  AnimatedListItem,
-  Collapse,
-} from "./motion-lists";
+/** Import from here, never from the file directly. */
+export { FadeIn, Stagger, StaggerItem } from "./motion-primitives";

@@ -39,68 +39,9 @@ export function Container({ className, ...props }: ComponentPropsWithoutRef<"div
   return <div className={cn("mx-auto w-full max-w-[1248px] px-6", className)} {...props} />;
 }
 
-/** Two columns from `md` up that fold to one; the brief's `g2`. */
-export function Split({ className, ...props }: ComponentPropsWithoutRef<"div">) {
-  return <div className={cn("grid items-center gap-8 md:grid-cols-2 md:gap-14", className)} {...props} />;
-}
-
-export function Eyebrow({ className, ...props }: ComponentPropsWithoutRef<"p">) {
-  return <p data-eyebrow="" className={cn("text-lg font-bold text-violet-600", className)} {...props} />;
-}
-
-/** The page headline: 64px on a laptop, 42px on a phone. One per page. */
-export function PageHeadline({ className, ...props }: ComponentPropsWithoutRef<"h1">) {
-  return <h1 className={cn("type-display text-ink", className)} {...props} />;
-}
-
 /** A section heading: 42px on a laptop, 31px on a phone. */
 export function SectionHeading({ className, ...props }: ComponentPropsWithoutRef<"h2">) {
   return <h2 className={cn("type-section-title text-ink", className)} {...props} />;
-}
-
-/** The violet line under a headline, in Outfit (the brief's `sub`). */
-export function Subline({ className, ...props }: ComponentPropsWithoutRef<"p">) {
-  return (
-    <p
-      className={cn("font-display text-subline font-semibold leading-tight text-violet-600 md:text-3xl", className)}
-      {...props}
-    />
-  );
-}
-
-export function Lead({ className, ...props }: ComponentPropsWithoutRef<"p">) {
-  return <p className={cn("type-lead text-muted-foreground", className)} {...props} />;
-}
-
-export function Prose({ className, ...props }: ComponentPropsWithoutRef<"p">) {
-  return <p className={cn("type-prose-lg text-muted-foreground", className)} {...props} />;
-}
-
-export function Note({ className, ...props }: ComponentPropsWithoutRef<"p">) {
-  return <p className={cn("text-base leading-normal text-muted-foreground", className)} {...props} />;
-}
-
-export function Card({
-  highlight = false,
-  className,
-  ...props
-}: { highlight?: boolean } & ComponentPropsWithoutRef<"div">) {
-  return (
-    <div
-      className={cn(
-        "flex min-w-0 flex-col gap-2.5 rounded-2xl border p-[26px]",
-        highlight
-          ? "border-violet-600 bg-violet-600 text-[#F1EAFF] [&_h3]:text-white [&_b]:text-white"
-          : "border-border bg-surface",
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
-export function CardTitle({ className, ...props }: ComponentPropsWithoutRef<"h3">) {
-  return <h3 className={cn("font-display text-card-title font-semibold leading-tight text-ink", className)} {...props} />;
 }
 
 /** A 52px tile holding a 26px line icon. */
@@ -116,10 +57,6 @@ export function IconTile({ children, className }: { children: ReactNode; classNa
       {children}
     </span>
   );
-}
-
-export function StepNumber({ children, className }: { children: ReactNode; className?: string }) {
-  return <span className={cn("font-display text-step-number font-bold leading-none text-violet-600", className)}>{children}</span>;
 }
 
 type ButtonVariant = "primary" | "outline";
@@ -160,34 +97,5 @@ export function ButtonLink({
     <a href={href} className={cls} {...props}>
       {children}
     </a>
-  );
-}
-
-export function Buttons({ className, ...props }: ComponentPropsWithoutRef<"div">) {
-  return <div className={cn("flex flex-wrap gap-3.5", className)} {...props} />;
-}
-
-export type GradeWord = "Very High" | "High" | "Medium" | "Low" | "Confirmed";
-
-const GRADE: Record<GradeWord, string> = {
-  "Very High": "bg-rating-1-bg text-rating-1",
-  High: "bg-rating-2-bg text-rating-2",
-  Medium: "bg-rating-3-bg text-rating-3",
-  Low: "bg-rating-4-bg text-rating-4 shadow-[inset_0_0_0_1px_hsl(var(--ink))]",
-  Confirmed: "bg-teal-50 text-teal-700",
-};
-
-/** The brief's grade label: a word, never a number. */
-export function GradeLabel({ word, className }: { word: GradeWord; className?: string }) {
-  return (
-    <span
-      className={cn(
-        "inline-block whitespace-nowrap rounded-full px-[13px] py-2 text-sm font-bold leading-none",
-        GRADE[word],
-        className,
-      )}
-    >
-      {word}
-    </span>
   );
 }

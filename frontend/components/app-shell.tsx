@@ -2,8 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { motion, useReducedMotion } from "framer-motion";
+import { usePathname } from "next/navigation";
 import {
   Building2,
   ChevronLeft,
@@ -14,6 +13,7 @@ import {
 
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
+import { signInPath, withNext } from "@/lib/next-destination";
 import { BrandLoader, Logo } from "@/components/brand";
 import { MAIN_CONTENT_ID, SkipToContent } from "@/components/page-primitives";
 import { WorkspaceContentBoundary } from "@/components/workspace-boundary";
@@ -78,6 +78,32 @@ function RailTip({
 }
 
 /**
+ * The active link's brand pill. It slides in from the link that was active
+ * before it (`.vk-nav-pill` in globals.css); `lastTop` carries that link's
+ * place from one pill to the next, and is null for the first.
+ */
+function ActivePill({ lastTop }: { lastTop: React.MutableRefObject<number | null> }) {
+  const pill = React.useRef<HTMLSpanElement>(null);
+  const arrived = React.useRef(false);
+  // On every render, because collapsing the rail moves the links too.
+  React.useLayoutEffect(() => {
+    const top = pill.current?.parentElement?.offsetTop ?? 0;
+    if (!arrived.current) {
+      pill.current?.style.setProperty("--pill-from", `${(lastTop.current ?? top) - top}px`);
+      arrived.current = true;
+    }
+    lastTop.current = top;
+  });
+  return (
+    <span
+      ref={pill}
+      aria-hidden="true"
+      className="vk-nav-pill absolute inset-0 rounded-lg bg-brand-600 shadow-brand"
+    />
+  );
+}
+
+/**
  * One navigation link, shared by the desktop rail and the mobile sheet.
  *
  * The active item sits on a solid brand pill that glides to it; every other
@@ -88,21 +114,20 @@ function RailTip({
 function NavLink({
   item,
   active,
-  pill,
+  lastTop,
   onNavigate,
   collapsed = false,
 }: {
   item: NavItem;
   active: boolean;
-  /** Names the sliding pill, so the rail and the sheet each have their own. */
-  pill: string;
+  /** Where the sliding pill was; the rail and the sheet each have their own. */
+  lastTop: React.MutableRefObject<number | null>;
   onNavigate?: () => void;
   /** Icon-only rendering for the collapsed rail (directive Part 1 section 9).
    * The label survives for assistive tech and as the hover tooltip. */
   collapsed?: boolean;
 }) {
   const Icon = item.icon;
-  const reduce = useReducedMotion();
   return (
     <RailTip label={item.label} show={collapsed}>
       <Link
@@ -115,14 +140,7 @@ function NavLink({
           active ? "font-semibold text-white" : "font-medium hover:bg-secondary"
         )}
       >
-        {active ? (
-          <motion.span
-            layoutId={pill}
-            aria-hidden="true"
-            className="absolute inset-0 rounded-lg bg-brand-600 shadow-brand"
-            transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 500, damping: 42 }}
-          />
-        ) : null}
+        {active ? <ActivePill lastTop={lastTop} /> : null}
         {Icon ? (
           <Icon
             className="relative h-[1.05rem] w-[1.05rem] shrink-0 transition-transform duration-150 group-hover:scale-110"
@@ -198,18 +216,17 @@ function AccountBlock() {
 function GroupedNav({
   nav,
   pathname,
-  pill,
   label,
   onNavigate,
   collapsed = false,
 }: {
   nav: NavItem[];
   pathname: string;
-  pill: string;
   label: string;
   onNavigate?: () => void;
   collapsed?: boolean;
 }) {
+  const lastTop = React.useRef<number | null>(null);
   const groups: { name?: string; items: NavItem[] }[] = [];
   for (const item of nav) {
     const last = groups.at(-1);
@@ -234,7 +251,7 @@ function GroupedNav({
             {group.items.map((item) => (
               <li key={item.href}>
                 <NavLink
-                  pill={pill}
+                  lastTop={lastTop}
                   item={item}
                   active={isActive(pathname, item)}
                   onNavigate={onNavigate}
@@ -271,7 +288,6 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
   const { user, loading, logout } = useAuth();
   const [open, setOpen] = React.useState(false);
 
@@ -320,19 +336,18 @@ export function AppShell({
 
   React.useEffect(() => {
     if (!loading && !user) {
-      // Remember where they were. This used to be a bare `/login`, which is
-      // what made an emailed assessment link land the candidate on the jobs
-      // board after signing in: they had been sent to the right page, the
-      // shell bounced them, and the destination was thrown away on the way
-      // out. `finish()` in the login flow only honours a same-origin path, so
-      // this cannot be turned into an open redirect.
+      // Remember where they were, so an emailed assessment link still opens the
+      // assessment after signing in. `finish()` in the login flow only honours a
+      // same-origin path, so this cannot be turned into an open redirect.
       const here =
         typeof window === "undefined"
           ? pathname
           : window.location.pathname + window.location.search;
-      router.replace(`/login?next=${encodeURIComponent(here)}`);
+      // A full load: sign-in is on the other host, which a client-side
+      // navigation is refused (lib/cross-host-links.test.ts).
+      window.location.replace(withNext(signInPath(pathname), here));
     }
-  }, [loading, user, router, pathname]);
+  }, [loading, user, pathname]);
 
   // Close the mobile sheet whenever the route changes, otherwise it stays open
   // over the page the user just navigated to.
@@ -393,7 +408,6 @@ export function AppShell({
         <GroupedNav
           nav={nav}
           pathname={pathname}
-          pill="rail-pill"
           label={title}
           collapsed={collapsed}
         />
@@ -442,7 +456,6 @@ export function AppShell({
               <GroupedNav
                 nav={nav}
                 pathname={pathname}
-                pill="sheet-pill"
                 label={title}
                 onNavigate={() => setOpen(false)}
               />

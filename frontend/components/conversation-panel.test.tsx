@@ -6,7 +6,6 @@
 // messages the moment the recruiter presses Send again (vivekium release,
 // Phase 6, audit P1-3.24).
 
-import * as React from "react";
 import {
   act,
   cleanup,

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { reportOf } from "@/lib/demo-backend/content/reports";
-import { advance, finishAssessment } from "./actions";
+import { finishAssessment, moveStage } from "./actions";
 import { STATUS_LABEL } from "@/lib/intelligence";
 import { context, detail, overview } from "./intelligence";
 import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
@@ -32,7 +32,6 @@ import {
   holds,
   inviteStaff,
   openSupport,
-  passMonth,
   removeDepartment,
   renameDepartment,
   replySupport,
@@ -260,13 +259,14 @@ describe("reports and plans", () => {
     expect(workspace.ledger.filter((row) => row.event === "expired")).toHaveLength(1);
   });
 
-  it("rolls a new purchase over for three demo months, then expires it", () => {
+  it("rolls a new purchase over for three months, then expires it", () => {
+    const bought = new Date().toISOString();
     buyPlan(s, OWNER, "growth");
-    passMonth(s, NW);
-    passMonth(s, NW);
-    expect(balance(nw())).toBeGreaterThanOrEqual(110);
-    passMonth(s, NW);
-    expect(balance(nw())).toBe(0);
+    expireReports(nw(), addMonths(bought, 2));
+    expect(balance(nw(), addMonths(bought, 2))).toBeGreaterThanOrEqual(110);
+    const over = addMonths(bought, 4);
+    expireReports(nw(), over);
+    expect(balance(nw(), over)).toBe(0);
   });
 
   it("ends a month on its last day", () => {
@@ -287,7 +287,7 @@ describe("reports and plans", () => {
 
     // Sending uses no credits and is never refused (final build document, section 11).
     holds(1);
-    expect(() => advance(s, "app-john-frontend")).not.toThrow();
+    expect(() => moveStage(s, "app-john-frontend", "Action needed")).not.toThrow();
     expect(() => needReportsForNewJob(s, NW)).not.toThrow();
     holds(0);
     expect(() => needReportsForNewJob(s, NW)).toThrow("Your credits are used up, so new jobs cannot be created.");

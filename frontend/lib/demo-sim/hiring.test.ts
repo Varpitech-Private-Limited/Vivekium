@@ -4,16 +4,16 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { reportOf } from "@/lib/demo-backend/content/reports";
-import { advance, apply, deleteCandidate, finishAssessment, moveStage, sendEmail } from "./actions";
+import { apply, deleteCandidate, finishAssessment, moveStage, sendEmail } from "./actions";
 import { renderEmail } from "./emails";
 import { JOHN, createSeed } from "./seed";
 import {
-  acceptInvitation, aiMatch, answerCheck, closeJob, createJob, draftJd, duplicateJob, employersToAsk, familyFor, jobStatus, publishBlockers, publishJob, registerCompany, saveAnalysis, saveDetails, saveJd, saveSkills, sendCheck, setArchived, staffInvitation, workspace, currentJobs,
+  aiMatch, answerCheck, closeJob, createJob, draftJd, duplicateJob, employersToAsk, familyFor, jobStatus, publishBlockers, publishJob, saveDetails, saveJd, saveSkills, setArchived, staffInvitation, workspace,
 } from "./hiring";
 import { buildReport } from "./hiring-report";
 import { CHECK_ITEMS } from "./seed-hiring";
 import type { DemoState } from "./types";
-import { balance, holds, inviteStaff, setActive, workspaceFor } from "./workspace";
+import { acceptInvite, balance, holds, inviteStaff, setActive, workspaceFor } from "./workspace";
 
 const JOB = "job-fleet";
 const REPORT = reportOf("app-jane-backend")!;
@@ -24,6 +24,12 @@ const seeded = () => {
 };
 const setup = (s: DemoState, id = JOB) => s.hiring.setups[id];
 const job = (s: DemoState, id = JOB) => s.jobs.find((item) => item.id === id)!;
+/** An employer John named has been asked, by email. */
+const asked = (s: DemoState, employer: string) => {
+  const token = `check-${s.hiring.checks.length}`;
+  s.hiring.checks.push({ id: token, token, candidateId: JOHN, employer, title: "", from: "", to: "", hrEmail: "hr@employer.example", sentAt: new Date().toISOString(), answeredAt: null, answers: {} });
+  sendEmail(s, { to: "hr@employer.example", toName: "HR", from: "Northwind", template: "employment_check", data: { candidate: "John Doe", candidateId: JOHN, employer, link: `/verify-employment/${token}` } });
+};
 
 describe("publishing", () => {
   const details = { title: "Sales Lead", department: "Planning", location: "Pune", mode: "Office" as const, grade: "Managerial", period: "Immediately", reportingTo: "" };
@@ -87,7 +93,7 @@ describe("applying by link", () => {
     finishAssessment(s, id, REPORT);
     const application = s.applications.find((item) => item.id === id)!;
     expect(application.stage).toBe("Decision");
-    advance(s, id);
+    moveStage(s, id, "Closed", "Selected");
     expect(application.outcome).toBe("Selected");
   });
 
@@ -137,7 +143,7 @@ describe("the analysis", () => {
     const s = seeded();
     const john = s.candidates[0];
     const [first, second] = employersToAsk(s, john).map((item) => item.company);
-    sendCheck(s, JOHN, first);
+    asked(s, first);
     expect(employersToAsk(s, john).map((item) => item.company)).toEqual([second]);
     const { token } = s.hiring.checks.at(-1)!;
     expect(renderEmail(s.emails[0]).action?.href).toBe(`/verify-employment/${token}`);
@@ -153,24 +159,13 @@ describe("the analysis", () => {
     expect(background.employers.find((row) => row.employer === second)).toMatchObject({ response: "Not initiated", compensation: "Pending", education: "Not reported" });
   });
 
-  it("asks no employer without the candidate's consent, and forgets a deleted candidate", () => {
+  it("forgets a deleted candidate", () => {
     const s = seeded();
-    const employer = s.candidates[0].profile.experience[0].company;
-    sendCheck(s, JOHN, employer);
+    asked(s, s.candidates[0].profile.experience[0].company);
     s.hiring.decisions["app-john-backend"] = { choice: "Hold", reason: "", by: "", at: "" };
-    s.consents.find((consent) => consent.key === "hr_contact_dpdp")!.given = false;
-    expect(() => sendCheck(s, JOHN, s.candidates[0].profile.experience[1].company)).toThrow("has not agreed");
     deleteCandidate(s, JOHN);
     expect(JSON.stringify(s.hiring)).not.toMatch(/cand-john|app-john/);
     expect(s.emails.some((email) => email.template === "employment_check" && email.data.candidate === "John Doe")).toBe(false);
-  });
-
-  it("locks its settings once, and only when they are complete", () => {
-    const s = seeded();
-    expect(() => saveAnalysis(s, JOB, setup(s).analysis, true)).toThrow("all five performance outcomes, the pay range, every required Join and Stay answer");
-    saveAnalysis(s, JOB, { ...setup(s, "job-backend").analysis, locked: false }, true);
-    expect(setup(s).analysis.locked).toBe(true);
-    expect(() => saveAnalysis(s, JOB, setup(s).analysis, false)).toThrow("locked");
   });
 });
 
@@ -183,10 +178,9 @@ describe("which jobs a person sees", () => {
     expect(titles().sort()).toEqual(["Fleet Platform Lead", "Frontend Engineer", "Mobile Engineer", "QA Engineer", "Senior Backend Engineer", "Site Reliability Engineer", "Head of Engineering"].sort());
   });
 
-  it("leaves archived jobs out of the summaries and keeps them on the Jobs page", () => {
+  it("keeps an archived job on the Jobs page", () => {
     const s = seeded();
     setArchived(s, "job-data", true);
-    expect(currentJobs(s).map((item) => item.id)).not.toContain("job-data");
     expect(workspace(s).jobs.map((item) => item.id)).toContain("job-data");
   });
 });
@@ -208,21 +202,11 @@ describe("people in the workspace", () => {
     expect(may("p-interviewer", "submit_hiring_recommendation")).toBe(false);
   });
 
-  it("registers a company once, with an empty workspace", () => {
-    const s = seeded();
-    const given = { name: "Jamie Sample", email: "jamie@example.com", company: "Maple Example Co", industry: "Retail" };
-    registerCompany(s, given);
-    expect(workspace(s)).toMatchObject({ me: { role: "client", status: "active" }, company: { name: "Maple Example Co" }, jobs: [] });
-    expect(s.personas.at(-1)).toMatchObject({ role: "Company Owner", organisation: "Maple Example Co" });
-    expect(balance(workspaceFor(s, workspace(s).company!.id))).toBe(20);
-    expect(() => registerCompany(s, given)).toThrow("already registered");
-  });
-
   it("invites with no reports left, and uses one for each analysis", () => {
     const s = seeded();
     const northwind = workspaceFor(s, "co-northwind");
     const before = balance(northwind);
-    advance(s, "app-sam-backend");
+    moveStage(s, "app-sam-backend", "Action needed");
     expect(balance(northwind)).toBe(before);
     finishAssessment(s, "app-sam-backend", REPORT);
     expect(s.applications.find((item) => item.id === "app-sam-backend")?.assessment.report).toBeTruthy();
@@ -230,18 +214,19 @@ describe("people in the workspace", () => {
     // An empty balance never stops an invitation (final build document, section 11).
     Object.assign(northwind, { lots: [], ledger: [] });
     // Sending uses no credits (build document 2026-12-27, section 10).
-    expect(() => advance(s, "app-john-frontend")).not.toThrow();
+    expect(() => moveStage(s, "app-john-frontend", "Action needed")).not.toThrow();
   });
 
-  it("lets a person invited on the Hiring Team page join from the email, once", () => {
+  it("lets a person invited on the Hiring Team page join from the email", () => {
     const s = seeded();
     const invited = inviteStaff(s, "p-hr", { name: "N Person", email: "new.person@northwind.example", phone: "", role: "recruiter", department: null });
     const { id } = s.emails[0];
     expect(renderEmail(s.emails[0]).action?.href).toBe(`/join?invite=${id}`);
     const before = s.personas.length;
-    acceptInvitation(s, id, "New Person");
-    acceptInvitation(s, id, "Somebody Else");
+    expect(staffInvitation(s, id)?.member.id).toBe(invited);
+    acceptInvite(s, invited, "New Person");
     expect(s.personas).toHaveLength(before + 1);
+    s.session.company = invited;
     expect(workspace(s).me).toMatchObject({ id: invited, name: "New Person", role: "recruiter", status: "active" });
     setActive(s, "p-hr", invited, false);
     expect(staffInvitation(s, id)).toBeNull();

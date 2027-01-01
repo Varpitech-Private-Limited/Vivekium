@@ -238,6 +238,37 @@ describe("a signed-in candidate", () => {
   });
 });
 
+describe("while the sign-in check is still running", () => {
+  const JOB = { id: "job-1", title: "Data Engineer", jd_json: { description: "Build the warehouse." } };
+  const open = async () => {
+    http.apiGet.mockResolvedValue(JOB);
+    session.loading = true;
+    const view = render(<PublicApplyPage />);
+    await screen.findByText("Build the warehouse.");
+    fireEvent.click(screen.getByRole("button", { name: /apply for this role/i }));
+    return view;
+  };
+
+  it("shows the job, and no form, then the form to a visitor", async () => {
+    const view = await open();
+    expect(screen.getByRole("status", { name: "Checking your sign-in" })).toBeTruthy();
+    expect(screen.queryByText("Sign in to apply")).toBeNull();
+    session.loading = false;
+    view.rerender(<PublicApplyPage />);
+    expect(screen.getByText("Sign in to apply")).toBeTruthy();
+  });
+
+  it("never shows the signed-out form to a signed-in candidate", async () => {
+    const view = await open();
+    expect(screen.queryByText("Sign in to apply")).toBeNull();
+    session.loading = false;
+    session.user = { role: "candidate" };
+    view.rerender(<PublicApplyPage />);
+    expect(screen.queryByText("Sign in to apply")).toBeNull();
+    await waitFor(() => expect(router.push).toHaveBeenCalledTimes(1));
+  });
+});
+
 // Owner 2026-12-21: a signed-out visitor never sees the application form here.
 describe("the Apply tab for a signed-out visitor", () => {
   it("asks them to sign in and renders no application form", async () => {

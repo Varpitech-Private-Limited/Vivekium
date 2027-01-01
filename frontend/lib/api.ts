@@ -238,7 +238,8 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
   return JSON.parse(text) as T;
 }
 
-export const apiGet = <T>(path: string) => api<T>(path, { method: "GET" });
+export const apiGet = <T>(path: string, signal?: AbortSignal) =>
+  api<T>(path, { method: "GET", signal });
 export const apiPost = <T>(path: string, body?: unknown) =>
   api<T>(path, { method: "POST", body });
 export const apiPut = <T>(path: string, body?: unknown) =>

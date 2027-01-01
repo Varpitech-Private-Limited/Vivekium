@@ -114,7 +114,7 @@ function Block({ block }: { block: InsightBlock }) {
       );
     case "table":
       return (
-        <div className="tb">
+        <div className="tb" tabIndex={0} role="region" aria-label={block.head.filter(Boolean).join(", ")}>
           <table>
             <thead>
               <tr>

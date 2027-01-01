@@ -1,8 +1,8 @@
 /**
  * Draws the sign-in art: Vivekium's own business district in fine ink,
  * as two transparent layers
- * `components/auth-shell.tsx` stacks (`skyline.webp` behind,
- * `streets.webp` in front). Run `node scripts/draw-hero-city.mjs`; it also
+ * `components/auth-shell.tsx` stacks (`skyline` behind, `streets` in
+ * front), each in the WIDTHS its `srcSet` offers. Run `node scripts/draw-hero-city.mjs`; it also
  * prints the SKY profile of the drawing.
  * Everything is seeded, so a rerun draws the same picture.
  */
@@ -13,6 +13,7 @@ import sharp from "sharp";
 const W = 1536;
 const H = 1024;
 const SCALE = 2; // rendered at twice the layout size, for fine lines on dense screens
+const WIDTHS = [1024, 1680, 2400]; // the same list is in components/auth-shell.tsx
 const INK = "#060E36";
 const PAPER = "#FFFFFF";
 const CREAM = "#F5F0FF";
@@ -437,7 +438,9 @@ const layers = { skyline: svg(farLayer()), streets: svg(nearLayer()) };
 const top = Array(48).fill(H);
 for (const [name, markup] of Object.entries(layers)) {
   const image = sharp(Buffer.from(markup), { limitInputPixels: false });
-  await image.clone().webp({ quality: 86, alphaQuality: 90 }).toFile(`${out}${name}.webp`);
+  for (const width of WIDTHS) {
+    await image.clone().resize(width).webp({ quality: 86, alphaQuality: 90 }).toFile(`${out}${name}-${width}.webp`);
+  }
   const { data, info } = await image.clone().resize(W, H).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   for (let c = 0; c < 48; c++) {
     scan: for (let y = 0; y < info.height; y++) {

@@ -3,7 +3,6 @@
 // The employer's extra time toggle (Final Build Document section 5): set
 // before the start, read-only after, and only "Extra time given" is shown.
 
-import * as React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

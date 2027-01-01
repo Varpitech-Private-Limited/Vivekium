@@ -109,17 +109,17 @@ const nextConfig = {
   // Google account: turn this off if that assertion comes back.
   reactStrictMode: true,
 
+  // No header that names the framework.
+  poweredByHeader: false,
+
   // Barrel-file cost. `import { Users } from "lucide-react"` pulls the package's
-  // index, which re-exports well over a thousand modules; the same is true of
-  // framer-motion. In development every one of those modules is compiled
+  // index, which re-exports well over a thousand modules. In development every
+  // one of those modules is compiled
   // and served individually, which is a large part of why a first visit to a
   // page takes seconds. This rewrites each barrel import to the single file it
   // actually needs. Behaviour is identical, only the module graph shrinks.
   experimental: {
-    optimizePackageImports: [
-      "lucide-react",
-      "framer-motion",
-    ],
+    optimizePackageImports: ["lucide-react"],
   },
 
   // Development only; production is prebuilt. The dev server drops a compiled
@@ -216,9 +216,10 @@ const nextConfig = {
   // oversight. A nonce CSP in Next has to be minted per request in the proxy
   // middleware, which forces every route into dynamic rendering and gives up
   // static optimisation on the public marketing pages for a benefit this app
-  // largely does not collect: the one `dangerouslySetInnerHTML` in the tree is
-  // the JSON-LD block (components/json-ld.tsx), which serialises with JSON and
-  // escapes every `<`, so it cannot close its script element. React escapes
+  // largely does not collect: the two `dangerouslySetInnerHTML` in the tree are
+  // a constant (lib/chunk-reload.ts) and the JSON-LD block
+  // (components/json-ld.tsx), which serialises with JSON and escapes every
+  // `<`, so it cannot close its script element. React escapes
   // interpolated text everywhere else, so the reflected-XSS surface
   // `unsafe-inline` protects against is already very small. What the allowlist
   // DOES buy is the part that was missing entirely: a script can no longer be

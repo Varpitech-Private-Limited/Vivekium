@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import Link from "next/link";
 
 import { MAIN_CONTENT_ID, SkipToContent } from "@/components/page-primitives";

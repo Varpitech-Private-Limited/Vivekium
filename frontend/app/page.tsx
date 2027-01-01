@@ -8,14 +8,8 @@ import { LandingPage } from "./(public)/landing-page";
 /**
  * `/` serves the landing page, unconditionally.
  *
- * THE LAUNCH GATE IS GONE (owner, 2026-09-28: remove the holding page and
- * rewire the landing page for vivekium.com). This file
- * used to choose between the landing page and a holding page on a build-time
- * variable, and its own docstring called that a one-way door: when the owner
- * flipped it, the holding page and the branch would come out in the same
- * change. This is that change. There is one page at `/` now and no variable
- * that can put anything else there; `tests/test_holding_page_removed.py`
- * keeps it so.
+ * No variable can put anything else there (owner, 2026-09-28);
+ * `tests/test_holding_page_removed.py` keeps it so.
  *
  * THE ROOT SEGMENT DOES NOT GET ITS OWN TITLE TEMPLATE, which is why the title
  * spells out the product name. `title.template` in `app/layout.tsx` applies to

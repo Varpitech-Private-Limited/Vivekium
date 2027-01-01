@@ -6,7 +6,7 @@
 //
 // Voice: the demo offers no microphone (`voice_input_available` is false), so
 // its page hides the mic.
-import { findJob, finishAssessment } from "@/lib/demo-sim/actions";
+import { finishAssessment } from "@/lib/demo-sim/actions";
 import { isMatched } from "@/lib/demo-sim/evaluation";
 import { inputsFor, setupOf } from "@/lib/demo-sim/hiring";
 import {
@@ -27,7 +27,7 @@ import type { Application, DemoState } from "@/lib/demo-sim/types";
 import { projectsHold, projectsOf } from "../project-reading";
 import { refuse, reply, route } from "../router";
 import { SAME_ACT_MS, SILENCE_MS, type MonitoringEvent } from "../proctoring";
-import { CONFIG, conversationId, linkOf, NO_PAUSE, PROCTORING, readRuntime, ready, restartIfOlder, runtimeOf, type Runtime } from "./candidate-assessment";
+import { CONFIG, conversationId, linkOf, PROCTORING, readRuntime, ready, restartIfOlder, runtimeOf, type Runtime } from "./candidate-assessment";
 import { change, me, myApplication, now } from "./candidate-common";
 import { startRefusal } from "./jobs-shared";
 

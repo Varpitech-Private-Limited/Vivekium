@@ -7,7 +7,6 @@ import { STAGE_NOTES, newAssessment } from "./seed";
 import { reportOf } from "@/lib/demo-backend/content/reports";
 import { STAGES, type Application, type Assessment, type Candidate, type DemoEmail, type Job, type Outcome, type Stage } from "./types";
 
-export const JOB_GRADES = ["Entry Level", "Junior", "Managerial", "Leadership", "CXO"] as const;
 export const BUCKETS = { must: "Must-have", nice: "Nice-to-have", behavioural: "Behavioural" } as const;
 export type Bucket = keyof typeof BUCKETS;
 /** The job's V-HINT settings: reviewed by the hiring manager, then locked. */
@@ -133,8 +132,6 @@ export interface HiringState {
   /** How the candidate reached the job, when not by applying. */
   sources?: Record<string, "sourced" | "databank">;
   reviews?: Record<string, TeamReview[]>;
-  /** When an invitation to apply went to a sourced candidate. */
-  applyInvites?: Record<string, string>;
   /** When AI Matching last ran, by job id. */
   matchRuns?: Record<string, string>;
   /** Every evaluation cycle, oldest first, by job id. The last one is in force. */
@@ -452,7 +449,6 @@ export function hiringSeed(jobs: Job[], ago: Ago): HiringState {
       ],
     },
     sources: { "app-vani-backend": "databank", "app-yash-backend": "sourced", "app-kunal-frontend": "databank" },
-    applyInvites: { "app-yash-backend": ago(1) },
     // Two held stages: one whose report is shared, and one whose candidate withdrew that consent.
     findings: Object.fromEntries(["app-manav-backend", "app-harsh-backend"].map((id) => [id, { reasons: ["Cross-source consistency is material. A person should read the disagreement and its evidence."] }])),
     matchRuns: Object.fromEntries(["job-backend", "job-frontend", "job-data", "job-qa", "job-ops", "job-devops", "job-accounts", "job-talent", "job-finance", "job-accounts-assistant", "job-payroll-executive", "job-recruiter", "job-platform"].map((id) => [id, ago(1)])),

@@ -47,7 +47,7 @@ Four authenticated workspaces plus public token and link workflows: Company and 
 
 | Layer | Technology |
 |---|---|
-| Frontend | Next.js 16 App Router, React 18, TypeScript strict, Tailwind CSS 3, shadcn/Radix primitives, Framer Motion, Recharts, Firebase client SDK, Vitest |
+| Frontend | Next.js 16 App Router, React 18, TypeScript strict, Tailwind CSS 3, shadcn/Radix primitives, Recharts, Firebase client SDK, Vitest |
 | API | Python 3.12, FastAPI, Pydantic v2, Uvicorn, run as a Lambda function behind CloudFront |
 | Persistence | SQLAlchemy async, asyncpg, Alembic; Aurora PostgreSQL 17 Serverless v2 in production, PostgreSQL 17 locally, with pgvector (1024-dimension vectors) |
 | Background work | `app/workers/dispatch` to five SQS queues consumed by two Lambda worker functions; no container task; no Celery. EventBridge Scheduler for sweeps |

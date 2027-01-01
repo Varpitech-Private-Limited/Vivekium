@@ -22,11 +22,6 @@ vi.mock("@/lib/firebase", () => ({ firebaseAuth: { name: "test-auth" } }));
 
 import { ForgotPassword, RESET_SENT_MESSAGE } from "./forgot-password";
 
-const CHALLENGE = {
-  challenge_id: "c1",
-  image: "data:image/svg+xml;base64,PHN2Zy8+",
-  expires_in: 300,
-};
 
 function serve(routes: Record<string, (body: unknown) => unknown>) {
   http.apiPost.mockImplementation(async (path: string, body: unknown) => {

@@ -5,9 +5,7 @@
  *
  * THE ONE PLACE A JOB GOES LIVE
  * -----------------------------
- * Create Job used to publish inside the create call under `create_job` alone,
- * so a job went live with no skills, a DRAFT lifecycle state and no
- * JD index. Publishing is now `POST /jobs/{id}/publish`, which requires the
+ * Publishing is `POST /jobs/{id}/publish`, which requires the
  * `publish_job` capability, a saved JD and saved skills, sets the lifecycle
  * state and dispatches the indexing after the commit.
  *
@@ -123,8 +121,8 @@ export function JobPublishCard({
   /** The publish response, so the page shows the job's new state at once. */
   onPublished?: (job: Job) => void;
   /** Every fresh read, so the page can lock the grade field from the same
-   *  answer this card shows. */
-  onSetup?: (setup: JobSetupStatus) => void;
+   *  answer this card shows. Null when the read failed. */
+  onSetup?: (setup: JobSetupStatus | null) => void;
   className?: string;
 }) {
   const { toast } = useToast();
@@ -147,6 +145,7 @@ export function JobPublishCard({
       setSetup(res);
       onSetupRef.current?.(res);
     } catch (error) {
+      onSetupRef.current?.(null);
       setLoadError(
         error instanceof Error ? error.message : "The publishing checklist could not be loaded."
       );

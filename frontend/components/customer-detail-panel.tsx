@@ -7,7 +7,6 @@
 // their own portal, so this panel deliberately offers no way to edit them, 
 // the same asymmetry the API enforces by not exposing the routes.
 
-import * as React from "react";
 import { Building2, Mail, Phone, PhoneCall, User as UserIcon, Users } from "lucide-react";
 import { EmptyState, ErrorState, LoadingFields } from "@/components/page-primitives";
 

@@ -71,6 +71,21 @@ describe("VHintReportScreen", () => {
     expect(screen.queryByText("Session video")).toBeNull();
   });
 
+  it.each([
+    ["the report", () => Promise.resolve(report)],
+    ["a failure", () => Promise.reject(new Error("The server could not be reached."))],
+  ])("draws what follows the report only with %s, so nothing is pushed down", async (_name, answer) => {
+    let arrive: () => void = () => undefined;
+    api.mockReturnValueOnce(new Promise((resolve) => (arrive = () => resolve(undefined))).then(answer));
+    apiGet.mockResolvedValue(access("Consented"));
+    open();
+    await waitFor(() => expect(apiGet).toHaveBeenCalled());
+    const after = () => screen.queryByRole("region", { name: "After the report" });
+    expect(after()).toBeNull();
+    arrive();
+    await waitFor(() => expect(after()).toBeTruthy());
+  });
+
   it("says in plain words why a download failed, and offers it again", async () => {
     api.mockResolvedValue(report);
     apiGet.mockResolvedValue(access(null));

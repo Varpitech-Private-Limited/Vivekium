@@ -11,9 +11,7 @@
  * NO NUMBER, AND NO LETTER
  * ------------------------
  * Nothing in these types is a score (D3, CONTRACT C8). Columns 3 and 4 carry a
- * WORD the server chose and a STATE to style by; the numeric ReadyPick Score
- * that spec-doc6 D8 once licensed here is gone, and so is the A / B / C / Hold
- * letter. Nothing in this folder computes a grade, a state or a label from a
+ * WORD the server chose and a STATE to style by. Nothing in this folder computes a grade, a state or a label from a
  * number: the server sends every word and every spoken label, so a rendering
  * layer cannot invent a verdict during an outage.
  */

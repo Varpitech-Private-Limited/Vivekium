@@ -4,7 +4,7 @@
 
 import * as React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CODING_LANGUAGE_LABELS } from "@/lib/assessment/answers";
 

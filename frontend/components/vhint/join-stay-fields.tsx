@@ -2,7 +2,6 @@
 
 // The hiring manager's Join and Stay answers (V-55), part of the job's V-HINT
 // settings. The server validates and decides what the lock still needs.
-import * as React from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

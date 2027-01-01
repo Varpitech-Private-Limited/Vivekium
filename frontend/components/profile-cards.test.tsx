@@ -25,7 +25,6 @@ vi.mock("@/lib/api", async () => {
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ toast }) }));
 
-import { ApiError } from "@/lib/api";
 import { ConsentRenewalCard } from "./consent-renewal-card";
 
 afterEach(() => {

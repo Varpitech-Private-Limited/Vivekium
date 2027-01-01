@@ -7,8 +7,8 @@ import { SiteHeader } from "@/components/site/v/header";
 import "./(public)/site.css";
 
 /**
- * The 404, for every unknown address on every host (owner brief 2026-12-24:
- * an unknown address used to open Login). `proxy.ts` rewrites an address that
+ * The 404, for every unknown address on every host (owner brief
+ * 2026-12-24). `proxy.ts` rewrites an address that
  * is neither public nor a signed-in area here with status 404.
  *
  * It wears the public site's frame because a mistyped address is almost

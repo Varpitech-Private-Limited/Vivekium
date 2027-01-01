@@ -7,7 +7,8 @@ import * as React from "react";
 import Link from "next/link";
 import { Archive, Briefcase, Plus, RotateCcw } from "lucide-react";
 
-import { apiGet, apiPost } from "@/lib/api";
+import { fetchAllJobs } from "@/lib/all-jobs";
+import { apiPost } from "@/lib/api";
 import type { Job } from "@/lib/types";
 import { CAP } from "@/lib/permissions";
 import { usePermissions } from "@/lib/use-permissions";
@@ -43,25 +44,27 @@ export default function OrgJobsPage() {
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [workingId, setWorkingId] = React.useState<string | null>(null);
 
-  const load = React.useCallback(async () => {
+  const load = React.useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await apiGet<Job[] | { jobs: Job[] }>("/jobs?include_archived=true");
-      setJobs(Array.isArray(res) ? res : res.jobs ?? []);
+      setJobs(await fetchAllJobs(signal));
     } catch (e) {
+      if (signal?.aborted) return;
       setLoadError(
         e instanceof Error
           ? e.message
           : "The request did not complete. Try again in a moment."
       );
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, []);
 
   React.useEffect(() => {
-    void load();
+    const leaving = new AbortController();
+    void load(leaving.signal);
+    return () => leaving.abort();
   }, [load]);
 
   const toggleArchive = async (job: Job) => {
@@ -161,6 +164,8 @@ export default function OrgJobsPage() {
                     <TableCell className="font-semibold">
                       <Link
                         href={`/org/jobs/${job.id}`}
+                        // A list of jobs is not a list of likely next pages.
+                        prefetch={false}
                         className="underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {job.title}
@@ -201,6 +206,7 @@ export default function OrgJobsPage() {
                   title={
                     <Link
                       href={`/org/jobs/${job.id}`}
+                      prefetch={false}
                       className="underline-offset-4 hover:underline"
                     >
                       {job.title}

@@ -169,6 +169,8 @@ PUBLIC_BY_DESIGN: dict[str, str] = {
     "/logout": "clears the caller's own cookies, touches no row",
     # Anonymous landing-page telemetry. There is no caller to authorize.
     "/landing-view": "anonymous, pre-account",
+    # A page that failed in a browser, signed in or not. Log only.
+    "/client-error": "anonymous, a kind, a route pattern and a class name",
     # The renewal link in the six-month consent letter (feature 8). The token
     # is single use (renewal clears the stored hash), short lived, stored only
     # as a SHA-256 hash, bound to one candidate, and accepted by this route

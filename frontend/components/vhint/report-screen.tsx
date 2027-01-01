@@ -13,7 +13,6 @@ import { EmptyState, ErrorState, InlineError, LoadingText } from "@/components/p
 import { ReportAccessPanel, useReportAccess } from "@/components/report-access-panel";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
-import { CAP } from "@/lib/permissions";
 import type { ReportStateOut as ReportState, VHintReportOut } from "@/lib/vhint-report-v14";
 import { DecisionPanel } from "./decision-panel";
 import { DownloadReport } from "./download";
@@ -216,24 +215,27 @@ export function VHintReportScreen({
         <LoadingText lines={12} label="Loading the report" />
       )}
 
-      <section aria-label="After the report" className="space-y-4 border-t-2 border-ink pt-6">
-        {report ? (
-          <DecisionPanel
-            report={report}
-            onDecide={async (decision, reason) => {
-              setReport(
-                await api<VHintReportOut>(`${url}/manager-decision`, {
-                  method: "POST",
-                  body: { decision, reason: reason || null },
-                })
-              );
-            }}
-          />
-        ) : null}
-        {report ? children : null}
-        <ReportAccessPanel state={access} can={can} />
-        {report && isReport(report) ? <VHintFeedback linkId={linkId} /> : null}
-      </section>
+      {/* Not while the report is loading: the report would push it down. */}
+      {report || failure ? (
+        <section aria-label="After the report" className="space-y-4 border-t-2 border-ink pt-6">
+          {report ? (
+            <DecisionPanel
+              report={report}
+              onDecide={async (decision, reason) => {
+                setReport(
+                  await api<VHintReportOut>(`${url}/manager-decision`, {
+                    method: "POST",
+                    body: { decision, reason: reason || null },
+                  })
+                );
+              }}
+            />
+          ) : null}
+          {report ? children : null}
+          <ReportAccessPanel state={access} can={can} />
+          {report && isReport(report) ? <VHintFeedback linkId={linkId} /> : null}
+        </section>
+      ) : null}
     </div>
   );
 }

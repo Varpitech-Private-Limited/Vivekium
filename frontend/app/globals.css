@@ -180,6 +180,11 @@
     scroll-padding-top: 6rem;
   }
 
+  /* A browser makes a fieldset as wide as its longest word: cut off on a phone. */
+  fieldset {
+    min-width: 0;
+  }
+
   /* On the demo host the demo's strip is part of the window's bottom edge:
      the page ends above it, and focus never lands behind it. */
   :root:has([data-demo-bar]) {
@@ -372,9 +377,7 @@
   }
 }
 
-/* Motion is opt-out at the platform level. Every Framer Motion wrapper in
-   components/motion also collapses to no motion in JS; this catches the CSS
-   animation on Magic UI surfaces too. */
+/* Motion is opt-out at the platform level: all of it is CSS, and it stops here. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -428,6 +431,18 @@
     55%,
     100% {
       transform: rotate(90deg);
+    }
+  }
+}
+
+/* --- The navigation pill: slides from the link that was active before ----- */
+@layer components {
+  .vk-nav-pill {
+    animation: vk-nav-pill 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes vk-nav-pill {
+    from {
+      transform: translateY(var(--pill-from, 0));
     }
   }
 }

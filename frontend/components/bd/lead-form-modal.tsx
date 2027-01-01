@@ -2,13 +2,10 @@
 
 // Create or edit one BD lead.
 //
-// Personal Reach and Social Reach merged into one BD Reach section on
-// 2026-08-09, so the rep no longer picks a screen and thereby a channel. They
-// pick a SOURCE: "Approached directly" or one of the five platforms. The
-// `bd_leads.channel` column is unchanged and is now DERIVED from that answer,
-// which is the whole of the merge as far as storage is concerned.
+// The rep picks a SOURCE: "Approached directly" or one of the five platforms.
+// The `bd_leads.channel` column is DERIVED from that answer.
 //
-// SOURCE IS STILL THE ASYMMETRY. A social lead REQUIRES a source and a personal
+// SOURCE IS THE ASYMMETRY. A social lead REQUIRES a source and a personal
 // lead FORBIDS one, enforced by a Postgres CHECK constraint. This form enforces
 // the same rule up front, so the database never has to answer for a shape the
 // UI could have caught.

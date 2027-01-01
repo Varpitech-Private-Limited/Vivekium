@@ -19,7 +19,6 @@
  */
 
 import * as React from "react";
-import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { CheckCircle2, Clock, LogIn, ShieldAlert } from "lucide-react";
 
@@ -79,7 +78,8 @@ export default function AssessmentInvitePage() {
       .then((data) => {
         if (cancelled) return;
         if (data.state === "needs_auth") {
-          router.replace(
+          // Sign-in is on the other host, which the router cannot fetch from.
+          window.location.replace(
             `/login?portal=candidate&next=${encodeURIComponent(selfPath)}`
           );
           return;
@@ -114,7 +114,7 @@ export default function AssessmentInvitePage() {
       <AuthShell title="This invitation could not be opened">
         <InlineError>{error}</InlineError>
         <Button asChild variant="outline" className="mt-6 w-full">
-          <Link href="/portal">Go to your applications</Link>
+          <a href="/portal">Go to your applications</a>
         </Button>
       </AuthShell>
     );
@@ -195,9 +195,9 @@ export default function AssessmentInvitePage() {
           {result.message}
         </p>
         <Button asChild className="mt-6 w-full">
-          <Link href={result.redirect_to ?? "/portal/applications"}>
+          <a href={result.redirect_to ?? "/portal/applications"}>
             View your application
-          </Link>
+          </a>
         </Button>
       </AuthShell>
     );
@@ -224,7 +224,7 @@ export default function AssessmentInvitePage() {
         {result.message}
       </p>
       <Button asChild variant="outline" className="mt-6 w-full">
-        <Link href="/portal/applications">Go to your applications</Link>
+        <a href="/portal/applications">Go to your applications</a>
       </Button>
     </AuthShell>
   );

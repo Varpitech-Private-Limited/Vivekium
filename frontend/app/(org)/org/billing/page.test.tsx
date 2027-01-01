@@ -44,6 +44,10 @@ const plan = (id: string, name: string, more = {}) => ({
   one_time: false, popular: false, validity_months: 3, available: true, ...more,
 });
 let trialUsed = false;
+const PAYMENT = {
+  id: "t1", razorpay_payment_id: "pay_1", amount_inr: 28320, status: "success",
+  transaction_type: "credit_pack", created_at: "2026-12-01T10:00:00+00:00",
+};
 const plans = () => [
   plan("trial", "Trial", { one_time: true, available: !trialUsed }), plan("starter", "Starter"), plan("growth", "Growth"),
 ];
@@ -74,6 +78,19 @@ afterEach(() => {
   nav.params = new URLSearchParams();
   held.capabilities = ["view_billing", "manage_billing"];
   trialUsed = false;
+});
+
+describe("what assistive tech reads", () => {
+  it("has a payments table the keyboard can scroll, and no term outside a list", async () => {
+    http.apiGet.mockImplementation(async (path: string) =>
+      path === "/billing/overview" ? { ...OVERVIEW, transactions: [PAYMENT] } : path === "/billing/plans" ? { plans: plans(), gst_rate_percent: 18 } : [],
+    );
+    const { container } = render(<BillingPage />);
+    expect((await screen.findByRole("region", { name: "Payments" })).tabIndex).toBe(0);
+    const terms = [...container.querySelectorAll("dt")];
+    expect(terms.length).toBeGreaterThan(5);
+    expect(terms.filter((term) => !term.closest("dl"))).toEqual([]);
+  });
 });
 
 describe("the payment page after Buy Now", () => {

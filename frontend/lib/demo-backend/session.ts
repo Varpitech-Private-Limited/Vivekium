@@ -61,8 +61,3 @@ export function sessionUser(state: DemoState = getState()): { user: User; capabi
   }
   return { user: { ...base, role: "candidate", tenant_id: null, workspace_name: persona.organisation }, capabilities: [] };
 }
-
-/** The signed-in persona id, or a 401 for the page to handle as the product does. */
-export function whoOrNull(): DemoWho | null {
-  return signedIn();
-}

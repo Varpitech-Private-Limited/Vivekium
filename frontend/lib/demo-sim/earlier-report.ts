@@ -3,7 +3,7 @@
 // nothing is graded again and what was never collected reads Not assessed.
 import type { EarlierDossier, EarlierOutlook, Letter } from "@/lib/demo-backend/content/types";
 import { MATCH_WORDS, SURVEY, type Group, type Likely, type Line, type Match, type ReportParameter, type VHintReport } from "@/lib/vhint-report";
-import { GRADES, type CandidateProfile } from "./types";
+import type { CandidateProfile } from "./types";
 
 const NOT_COLLECTED = "This was not part of the earlier assessment, so it reads Not assessed.";
 const CONFIDENCE_NOT_RECORDED = "The earlier report did not record how strong the evidence was for this part, so it is shown as limited.";

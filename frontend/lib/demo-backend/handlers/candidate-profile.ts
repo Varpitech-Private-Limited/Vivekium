@@ -476,7 +476,6 @@ route("GET", "/portal/me/projects", () => ({
   limits: LIMITS,
   projects: myProjects().map(projectOut).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)),
 }));
-route("GET", "/portal/me/projects/:id", ({ params }) => projectOut(ownProject(me(), params.id)));
 route("POST", "/portal/me/projects", ({ form }) => {
   if (projectsOf(me()).length >= LIMITS.max_projects) {
     throw refuse(422, `You have reached the maximum of ${LIMITS.max_projects} projects. Remove one to add another.`);

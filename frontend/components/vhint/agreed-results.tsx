@@ -6,7 +6,6 @@
 // checked, a result type that can be checked, a target the company sets and its
 // importance. The company confirms exactly five; publish waits for it. The
 // server enforces every rule; this form only collects.
-import * as React from "react";
 
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";

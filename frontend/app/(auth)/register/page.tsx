@@ -1,7 +1,5 @@
-import { Suspense } from "react";
 import type { Metadata } from "next";
 
-import { BrandLoader } from "@/components/brand";
 import { RegisterFlow } from "@/components/register-flow";
 
 // A sign-up form is not content. `index: false` keeps it out of results;
@@ -11,11 +9,12 @@ export const metadata: Metadata = {
   robots: { index: false },
 };
 
+// Rendered for each request, because the form depends on the address (the
+// destination, the plan, an invitation). A prerendered page could only hold a
+// loader until the scripts had run.
+export const dynamic = "force-dynamic";
+
 // Candidate self sign-up (register first, log in later). Public route.
 export default function RegisterPage() {
-  return (
-    <Suspense fallback={<BrandLoader className="min-h-screen" />}>
-      <RegisterFlow />
-    </Suspense>
-  );
+  return <RegisterFlow />;
 }

@@ -6,11 +6,6 @@
 /** What the Trial is called to a customer. It is bought once per company. */
 export const FIRST_TIME_PURCHASE = "First Time Purchase";
 
-/** The line under a plan's price. */
-export function planTerm(plan: { one_time: boolean }): string {
-  return plan.one_time ? FIRST_TIME_PURCHASE : "Unused credits carry forward for three months";
-}
-
 /** How long a plan's credits last, from the term the server publishes. */
 export function planValidity(plan: { one_time: boolean; validity_months: number }): string {
   if (plan.one_time) {

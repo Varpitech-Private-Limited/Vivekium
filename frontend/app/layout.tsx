@@ -3,6 +3,7 @@ import { Figtree, Geist_Mono, Outfit } from "next/font/google";
 
 import "./globals.css";
 import { ChunkRecovery } from "@/components/chunk-recovery";
+import { DROP_FAILED_CHUNK_SCRIPTS } from "@/lib/chunk-reload";
 import { SessionProvider } from "@/components/session-provider";
 import { ToastProvider } from "@/components/ui/toast";
 import {
@@ -99,8 +100,10 @@ export default function RootLayout({
       lang="en"
       className={`${sans.variable} ${heading.variable} ${mono.variable}`}
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: DROP_FAILED_CHUNK_SCRIPTS }} />
+      </head>
       <body className="min-h-screen font-sans antialiased">
-        {/* Recovers a tab whose chunks were invalidated by a server restart. */}
         <ChunkRecovery />
         <SessionProvider>
           <ToastProvider>{children}</ToastProvider>

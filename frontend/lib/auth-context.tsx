@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { backoffDelay } from "@/lib/visible-poll";
 import { isDemoRuntime } from "@/lib/demo-backend/runtime";
+import { signInPath, withNext } from "@/lib/next-destination";
 import { installInteractionTracking, markInteraction } from "@/lib/user-activity";
 import type { Capability, Role, User } from "@/lib/types";
 
@@ -173,17 +174,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // inside api() could not save it. On a protected route there is nothing
       // left to render, so send them to sign in once, remembering where they
       // were. Public routes render signed-out and are left alone, and so is
-      // the 404: an unknown address is not a protected page, and sending it
-      // to sign in replaced "We could not find that page" with Login.
+      // the 404: an unknown address is not a protected page.
       if (
         typeof window !== "undefined" &&
         !isPublicPath(window.location.pathname) &&
         !onNotFoundPage()
       ) {
-        const next = encodeURIComponent(
-          window.location.pathname + window.location.search
-        );
-        window.location.replace(`/login?next=${next}`);
+        const { pathname: page, search } = window.location;
+        window.location.replace(withNext(signInPath(page), page + search));
       }
     } finally {
       setLoading(false);
@@ -322,11 +320,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       /* ignore */
     }
-    setUser(null);
-    setCapabilities([]);
-    if (typeof window !== "undefined") {
-      window.location.href = "/login";
-    }
+    // The user stays in state: without one, AppShell would send the browser to
+    // sign-in with this page as `next`, and the next person here would open it.
+    // The navigation ends the state.
+    window.location.href = signInPath(window.location.pathname);
   }, []);
 
   return (
@@ -402,8 +399,6 @@ export function homePathForRole(role: Role): string {
     case "hr_manager":
     case "recruiter":
     case "hiring_manager":
-    // interview_manager fell through to /login until 2026-09-29, which sent a
-    // signed-in Interview Manager back to the sign-in page.
     case "interview_manager":
     case "chro":
     case "cxo":

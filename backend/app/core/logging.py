@@ -67,6 +67,15 @@ _DEFAULT_LEVEL = "INFO"
 _PROPAGATE_ONLY = ("uvicorn", "uvicorn.error", "uvicorn.access")
 
 
+def _without_query(record: logging.LogRecord) -> bool:
+    """uvicorn's access line names the address; its query can hold a person's
+    name (a candidate search), so the line keeps the path only."""
+    if isinstance(record.args, tuple) and len(record.args) == 5:
+        client, method, path, version, status = record.args
+        record.args = (client, method, str(path).partition("?")[0], version, status)
+    return True
+
+
 def _shared_processors() -> list[Any]:
     """The chain both systems run, structlog events and stdlib records alike."""
     return [
@@ -137,6 +146,7 @@ def configure_logging(*, production: bool | None = None) -> None:
         vendor = logging.getLogger(name)
         vendor.handlers = []
         vendor.propagate = True
+    logging.getLogger("uvicorn.access").addFilter(_without_query)
     # botocore's signer logs the canonical request and the signature at DEBUG,
     # session token included; a presigned URL is a bearer token. Never below INFO.
     logging.getLogger("botocore.auth").setLevel(logging.INFO)

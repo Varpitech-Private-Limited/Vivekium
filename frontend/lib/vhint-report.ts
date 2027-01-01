@@ -112,10 +112,6 @@ export type InterviewItem = {
 /** A paper or older transcript item reads as before; an interview item carries a grade word. */
 export const isInterviewItem = (item: TranscriptItem | InterviewItem): item is InterviewItem => "grade_word" in item;
 
-/** Every item of a paper or older report, in order. Interview items are left out. */
-export const paperItems = (transcript: VHintReport["transcript"]): TranscriptItem[] =>
-  transcript.sections.flatMap((section) => section.items.filter((item): item is TranscriptItem => !isInterviewItem(item)));
-
 export type EmployerCheck = {
   employer: string;
   response: string;

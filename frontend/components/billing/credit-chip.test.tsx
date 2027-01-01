@@ -2,15 +2,16 @@
 //
 // The credit corner and the job credit hint (final build document, section 11).
 
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ apiGet: vi.fn() }));
-vi.mock("@/lib/api", () => api);
+vi.mock("@/lib/api", async () => ({ ...(await vi.importActual<typeof import("@/lib/api")>("@/lib/api")), ...api }));
 const billing = vi.hoisted(() => ({ allowed: true }));
 vi.mock("@/lib/use-permissions", () => ({ usePermissions: () => ({ can: () => billing.allowed }) }));
 
-import { CreditChip } from "./credit-chip";
+import { ApiError } from "@/lib/api";
+import { CREDIT_CHIP_REFRESH_MS, CreditChip } from "./credit-chip";
 import { JobCreditHint } from "./job-credit-hint";
 
 afterEach(() => {
@@ -31,6 +32,8 @@ describe("credit chip", () => {
     render(<CreditChip />);
     const chip = await screen.findByTestId("credit-chip");
     expect(chip.textContent).toBe("84 credits|62 days left|Buy plans");
+    // On a phone narrower than 360 px the days give way, so the search never covers the credits.
+    expect(screen.getByRole("button", { name: "62 days left" }).parentElement!.className).toContain("max-[359px]:hidden");
     expect(api.apiGet).toHaveBeenCalledWith("/billing/credit-chip");
     expect(screen.getByRole("link", { name: "Buy plans" }).getAttribute("href")).toBe("/org/billing#billing-plans");
   });
@@ -46,6 +49,42 @@ describe("credit chip", () => {
     api.apiGet.mockRejectedValue(new Error("503"));
     render(<CreditChip />);
     await waitFor(() => expect(api.apiGet).toHaveBeenCalled());
+    expect(screen.queryByTestId("credit-chip")).toBeNull();
+  });
+});
+
+describe("credit chip, asked again every minute", () => {
+  let visibility = "visible";
+  beforeEach(() => {
+    vi.useFakeTimers();
+    visibility = "visible";
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility as DocumentVisibilityState);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  const minutes = (count: number) => act(() => vi.advanceTimersByTimeAsync(count * CREDIT_CHIP_REFRESH_MS));
+  const CHIP = { balance_credits: "84", days_left: null, expiries: [], reports_waiting_for_credits: 0, unlimited: false };
+
+  it("asks nothing while the tab is hidden, and at once when it is back", async () => {
+    api.apiGet.mockResolvedValue(CHIP);
+    render(<CreditChip />);
+    await minutes(1);
+    expect(api.apiGet).toHaveBeenCalledTimes(2);
+    visibility = "hidden";
+    await minutes(30);
+    expect(api.apiGet).toHaveBeenCalledTimes(2);
+    visibility = "visible";
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(api.apiGet).toHaveBeenCalledTimes(3);
+  });
+
+  it("stops once the session is refused", async () => {
+    api.apiGet.mockResolvedValueOnce(CHIP).mockRejectedValue(new ApiError(401, null));
+    render(<CreditChip />);
+    await minutes(30);
+    expect(api.apiGet).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId("credit-chip")).toBeNull();
   });
 });

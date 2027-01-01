@@ -50,7 +50,6 @@
  * that answer where it exists. `resolvePermission` below is how the two are
  * combined without either one being forgotten.
  */
-import type { Capability } from "@/lib/types";
 
 /**
  * The capability names the interface asks about, as constants.
@@ -114,8 +113,8 @@ export const CAP = {
    */
   retrieveDisputedAssessment: "retrieve_disputed_assessment",
   /**
-   * The READ halves of two surfaces that used to be read and written under
-   * one capability (the leadership release, 2026-09-29, spec 15). A CEO or MD
+   * The READ halves of two surfaces (the leadership release, 2026-09-29,
+   * spec 15). A CEO or MD
    * holds the view and not the manage; a navigation entry asks the view, and
    * every write control on the page asks the manage.
    */
@@ -158,8 +157,6 @@ export const CAP = {
   /** Write to a candidate; reading what was written is the line above. */
   useConversations: "use_conversations",
 } as const;
-
-export type CapabilityName = (typeof CAP)[keyof typeof CAP];
 
 /**
  * Combine the capability answer with a resource-scoped one from the server.

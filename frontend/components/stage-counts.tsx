@@ -2,7 +2,7 @@
 
 // How many people sit in each pipeline stage, as tables (FR-10.x, owner
 // 2026-12-21). Shown in the Intelligence Dashboard under "4. Hiring Funnel
-// Effectiveness"; the separate Dashboard page was retired (owner, 2026-12-26).
+// Effectiveness".
 //
 // Default view is the total across every job the caller may see: one row per
 // job, one column per stage, and a totals row. Choosing a job in the selector

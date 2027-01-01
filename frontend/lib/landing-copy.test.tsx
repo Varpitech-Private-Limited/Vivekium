@@ -34,7 +34,6 @@ import ReportPage, { metadata as reportMeta } from "@/app/(public)/report/page";
 import WhyPage, { metadata as whyMeta } from "@/app/(public)/why/page";
 import NotFound, { metadata as notFoundMeta } from "@/app/not-found";
 import { metadata as homeMeta } from "@/app/page";
-import { Eyebrow } from "@/components/site/primitives";
 import { PRIVACY_POLICY, TERMS_OF_SERVICE } from "@/lib/legal/documents";
 
 const frontend = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -146,8 +145,8 @@ describe("eyebrows", () => {
   it("are counted (positive control)", () => {
     const { container } = render(
       <>
-        <Eyebrow>One</Eyebrow>
-        <Eyebrow>Two</Eyebrow>
+        <p data-eyebrow="">One</p>
+        <p data-eyebrow="">Two</p>
       </>,
     );
     expect(eyebrows(container)).toBe(2);

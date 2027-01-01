@@ -122,7 +122,7 @@ function Slots({ jobId, slots, canEdit, onChanged }: { jobId: string; slots: Pos
             {canEdit && slot.status === "open" ? (
               <span className="flex gap-2">
                 <Button size="sm" variant="outline" aria-label={`Cancel position ${slot.number}`} onClick={() => setActing({ slot, act: "cancel" })}>Cancel</Button>
-                <Button size="sm" variant="outline" aria-label={`Close position ${slot.number} unfilled`} onClick={() => setActing({ slot, act: "close" })}>Close unfilled</Button>
+                <Button size="sm" variant="outline" aria-label={`Close unfilled, position ${slot.number}`} onClick={() => setActing({ slot, act: "close" })}>Close unfilled</Button>
               </span>
             ) : null}
           </li>

@@ -50,6 +50,7 @@ import {
 import { CAP } from "@/lib/permissions";
 import { errorStatus } from "@/lib/job-access";
 import { useJobAccess } from "@/lib/use-job-access";
+import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/app-shell";
 import { RoleTypeBadge } from "@/components/role-type-badge";
@@ -113,9 +114,8 @@ import { JobPeople } from "./job-people";
 /*
  * WHY A FROZEN FIELD IS DISABLED IS THE SERVER'S SENTENCE. `frozen_reason`
  * from `/setup` is rendered verbatim in the banner and as the hint on every
- * frozen field. The retired GRADE_LOCKED and SKILLS_LOCKED sentences are not
- * hard-coded here any more (`s4-api-shapes.md` section 5): a paraphrase is a
- * second author for a rule, and the two drift.
+ * frozen field: a paraphrase here is a second author for a rule, and the two
+ * drift.
  */
 
 /** What about the skills the preview shows: the names per bucket and whether
@@ -245,6 +245,10 @@ function experienceBand(job: Job): string | null {
   return `${low} to ${high} years`;
 }
 
+/** As long as the server's frozen sentence. Never shown: it only keeps its space. */
+const FROZEN_SENTENCE_SPACE =
+  "This job was published and locked on 00 Month 0000, so no further changes are allowed.";
+
 export default function OrgJobDetailPage() {
   const params = useParams<{ id: string }>();
   const jobId = params.id;
@@ -278,7 +282,12 @@ export default function OrgJobDetailPage() {
 
   // The setup answer the Publish card reads, shared so the grade field locks
   // from the same server answer the checklist shows.
-  const [setup, setSetup] = React.useState<JobSetupStatus | null>(null);
+  // Undefined until it has answered, null when it could not be read.
+  const [setup, setSetup] = React.useState<JobSetupStatus | null | undefined>();
+  const noteSetup = React.useCallback(
+    (next: JobSetupStatus | null) => setSetup((current) => next ?? current ?? null),
+    []
+  );
   // Bumped when the Skills panel's names or saved state MOVE, for the Final Job
   // Posting preview. The panel's first answer moves nothing: the preview reads
   // the same moment for itself.
@@ -300,6 +309,9 @@ export default function OrgJobDetailPage() {
   const gradeLocked = frozen || Boolean(setup?.grade_locked);
   /** The server's sentence for every frozen control, verbatim. */
   const frozenReason = setup?.frozen_reason?.trim() || undefined;
+  // Publishing freezes a job, so a published one keeps the notice's space
+  // until the checklist has answered, and nothing below moves.
+  const frozenSpace = setup === undefined && Boolean(job?.ratified_at);
   // Bumped when a JD save may have started a skills draft.
   const [skillsReloadKey, setSkillsReloadKey] = React.useState(0);
   // Bumped whenever anything the publish checklist reads may have changed.
@@ -531,8 +543,10 @@ export default function OrgJobDetailPage() {
 
   const overridden = new Set(job?.overridden_sections ?? []);
   const jd = job ? jobJd(job) : {};
-  // A failed load must be visible without a click.
-  const activeSection = !job && jobError ? "description" : openSection;
+  // The job's header, 30 days and notice draw above the sections, so those wait
+  // for the job instead of being pushed down. A failed load must be visible
+  // without a click.
+  const activeSection = job ? openSection : jobError ? "description" : null;
   const sections: { id: JobSection; title: string; status: string }[] = [
     {
       id: "description",
@@ -707,10 +721,13 @@ export default function OrgJobDetailPage() {
       ) : null}
 
       {/* ── Frozen: publication locked the posting ─────────────────────── */}
-      {job && frozen ? (
+      {job && (frozen || frozenSpace) ? (
         <div
           role="status"
-          className="mb-6 flex items-start gap-3 rounded-xl border border-border bg-secondary p-4 text-sm"
+          className={cn(
+            "mb-6 flex items-start gap-3 rounded-xl border border-border bg-secondary p-4 text-sm",
+            frozenSpace && "invisible"
+          )}
         >
           <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <div className="min-w-0 space-y-1">
@@ -720,13 +737,16 @@ export default function OrgJobDetailPage() {
             <p>
               {/* The server's sentence carries its own date; only a server
                   that sent no sentence gets the bare date from frozen_at. */}
-              {frozenReason ?? (frozenDate ? `Frozen on ${frozenDate}.` : null)}
+              {frozenSpace
+                ? FROZEN_SENTENCE_SPACE
+                : (frozenReason ?? (frozenDate ? `Frozen on ${frozenDate}.` : null))}
             </p>
           </div>
         </div>
       ) : null}
 
-      <div ref={sectionRow} className="scroll-mt-24">
+      {!job && !jobError ? <LoadingRows rows={3} label="Loading the job" /> : null}
+      <div ref={sectionRow} className="scroll-mt-24" hidden={!job && !jobError}>
         <JobSectionCards
           items={sections}
           open={activeSection}
@@ -770,9 +790,7 @@ export default function OrgJobDetailPage() {
                   </Button>
                 }
               />
-            ) : !job ? (
-              <LoadingRows rows={4} label="Loading the job description" />
-            ) : editingDoc && !frozen ? (
+            ) : !job ? null : editingDoc && !frozen ? (
               <div className="space-y-3">
                 <Textarea
                   aria-label="Job description document"
@@ -832,9 +850,7 @@ export default function OrgJobDetailPage() {
             ) : null}
           </CardHeader>
           <CardContent className="space-y-4 text-sm">
-            {!job ? (
-              jobError ? null : <LoadingRows rows={3} label="Loading the job details" />
-            ) : editingDetails && details ? (
+            {!job ? null : editingDetails && details ? (
               <div className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-3">
                   <FormField
@@ -1123,7 +1139,7 @@ export default function OrgJobDetailPage() {
             job={job}
             canPublish={access.can(CAP.publishJob)}
             reloadKey={checklistReloadKey}
-            onSetup={setSetup}
+            onSetup={noteSetup}
             onPublished={() => {
               void loadJob();
               refreshChecklist();

@@ -1,7 +1,6 @@
 "use client";
 
-// Leadership Intelligence (owner spec 2026-09-29, sections 16, 17 and 28),
-// which replaced Drishti.
+// Leadership Intelligence (owner spec 2026-09-29, sections 16, 17 and 28).
 //
 // THREE FIELDS PER LEADER (owner 2026-12-20, W-54): goals, requirements, the
 // ideal person. A company leader writes them for the whole company, a

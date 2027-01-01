@@ -11,8 +11,7 @@ import { EMPLOYEE_BANDS, type CompanyFacts, type ComplianceDocumentType } from "
 import { textPdf } from "@/lib/demo-sim/pdf";
 import { findUpload, storedBlob, type DemoUpload } from "../blobs";
 import { file, refuse, reply, route } from "../router";
-import { requireSession } from "./auth";
-import { logoPath, change, companyOf, fields, me, need, origin, passwordRule, workspaceOf, type MoreWorkspace } from "./workspace-shared";
+import { logoPath, change, companyOf, fields, me, need, origin, workspaceOf, type MoreWorkspace } from "./workspace-shared";
 
 /** The upload a form names, or the refusal the server gives (services/direct_uploads.py). */
 function claimed(form: FormData | null, kind: string): DemoUpload {

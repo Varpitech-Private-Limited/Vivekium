@@ -11,7 +11,7 @@
 import * as React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
-import { apiGet } from "@/lib/api";
+import { fetchAllJobs } from "@/lib/all-jobs";
 import type { Job } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -19,8 +19,12 @@ import { cn } from "@/lib/utils";
 export const SELECT_CLASS =
   "h-10 w-full rounded-lg border border-input bg-surface px-3 text-sm transition-[border-color,box-shadow] duration-150 hover:border-field-hover focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-ring/30";
 
-/** `[job id or "", setter]`, read from and written to `?job=`. */
-export function useJobParam(): [string, (id: string) => void] {
+/**
+ * `[job id or "", setter, searched name or "", clear]`, read from and written
+ * to `?job=` and `&search=` (the header search's link). Choosing another job
+ * drops the name, which belonged to the job it was found in.
+ */
+export function useJobParam(): [string, (id: string) => void, string, () => void] {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -28,6 +32,7 @@ export function useJobParam(): [string, (id: string) => void] {
   const setJob = React.useCallback(
     (id: string) => {
       const next = new URLSearchParams(params.toString());
+      next.delete("search");
       if (id) next.set("job", id);
       else next.delete("job");
       const query = next.toString();
@@ -35,7 +40,9 @@ export function useJobParam(): [string, (id: string) => void] {
     },
     [params, pathname, router]
   );
-  return [current, setJob];
+  // 100 characters is the most the server takes, and it matches part of a name.
+  const search = (params.get("search") ?? "").trim().slice(0, 100);
+  return [current, setJob, search, () => setJob(current)];
 }
 
 /** The jobs the caller may see, the archived ones last: their candidates can
@@ -45,13 +52,18 @@ export function useVisibleJobs(): {
   jobs: Job[];
   loading: boolean;
   error: string | null;
+  reload: () => void;
 } {
   const [jobs, setJobs] = React.useState<Job[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+  const [attempt, setAttempt] = React.useState(0);
   React.useEffect(() => {
     let active = true;
-    apiGet<Job[]>("/jobs?include_archived=true")
+    const leaving = new AbortController();
+    setLoading(true);
+    setError(null);
+    fetchAllJobs(leaving.signal)
       .then(
         (list) =>
           active &&
@@ -65,9 +77,10 @@ export function useVisibleJobs(): {
       .finally(() => active && setLoading(false));
     return () => {
       active = false;
+      leaving.abort();
     };
-  }, []);
-  return { jobs, loading, error };
+  }, [attempt]);
+  return { jobs, loading, error, reload: () => setAttempt((n) => n + 1) };
 }
 
 export function JobSelector({

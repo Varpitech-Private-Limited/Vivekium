@@ -28,7 +28,6 @@ import * as React from "react";
 import { TriangleAlert } from "lucide-react";
 
 import { api, apiGet } from "@/lib/api";
-import { firebaseAuth } from "@/lib/firebase";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import { InlineError, LoadingText } from "@/components/page-primitives";
 import { useToast } from "@/components/ui/toast";
@@ -70,6 +69,7 @@ interface DeletionReceipt {
  *  navigation, so no in-memory state from the deleted account survives. */
 async function leave(): Promise<void> {
   try {
+    const { firebaseAuth } = await import("@/lib/firebase");
     await firebaseAuth.signOut();
   } catch (failure) {
     // The hard navigation below discards the in-memory Firebase session

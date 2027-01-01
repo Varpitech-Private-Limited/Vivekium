@@ -24,46 +24,50 @@ export const AWAITING_READY = "Your next question is ready. It opens when you pr
 export function HistoryList({ messages }: { messages: InterviewMessage[] }) {
   if (messages.length === 0) return null;
   return (
-    <ol className="space-y-6" aria-label="The interview so far" data-testid="history-list">
-      <li data-kind="greeting" data-speaker="ai">
-        <AssistantMessage>
-          <p>{ASSISTANT_GREETING}</p>
-        </AssistantMessage>
-      </li>
-      {messages.map((message, index) => (
-        <li key={index} data-kind={message.kind} data-speaker={message.speaker}>
-          {message.speaker === "candidate" ? (
-            <CandidateMessage>
-              <p className="sr-only">Your answer</p>
-              <p className="whitespace-pre-wrap" data-testid="answer-bubble">
-                {message.text}
-              </p>
-            </CandidateMessage>
-          ) : (
-            <AssistantMessage>
-              {message.kind === "warning" ? (
-                <p
-                  className="whitespace-pre-wrap rounded-xl border border-warning bg-warning/10 p-3"
-                  data-testid="warning-line"
-                >
+    // A log, so a new question is read out as it arrives. Around the list, which
+    // keeps its own role. The candidate's own words are not read back.
+    <div role="log">
+      <ol className="space-y-6" aria-label="The interview so far" data-testid="history-list">
+        <li data-kind="greeting" data-speaker="ai">
+          <AssistantMessage>
+            <p>{ASSISTANT_GREETING}</p>
+          </AssistantMessage>
+        </li>
+        {messages.map((message, index) => (
+          <li key={index} data-kind={message.kind} data-speaker={message.speaker} aria-live={message.speaker === "candidate" ? "off" : undefined}>
+            {message.speaker === "candidate" ? (
+              <CandidateMessage>
+                <p className="sr-only">Your answer</p>
+                <p className="whitespace-pre-wrap" data-testid="answer-bubble">
                   {message.text}
                 </p>
-              ) : message.kind === "notice" ? (
-                <p className="whitespace-pre-wrap text-sm text-muted-foreground">{message.text}</p>
-              ) : message.text === "" ? (
-                <p className="text-sm" data-testid="awaiting-ready">
-                  {AWAITING_READY}
-                </p>
-              ) : (
-                <>
-                  <p className="whitespace-pre-wrap text-pretty">{message.text}</p>
-                  {message.code ? <CodeToRead code={message.code} /> : null}
-                </>
-              )}
-            </AssistantMessage>
-          )}
-        </li>
-      ))}
-    </ol>
+              </CandidateMessage>
+            ) : (
+              <AssistantMessage>
+                {message.kind === "warning" ? (
+                  <p
+                    className="whitespace-pre-wrap rounded-xl border border-warning bg-warning/10 p-3"
+                    data-testid="warning-line"
+                  >
+                    {message.text}
+                  </p>
+                ) : message.kind === "notice" ? (
+                  <p className="whitespace-pre-wrap text-sm text-muted-foreground">{message.text}</p>
+                ) : message.text === "" ? (
+                  <p className="text-sm" data-testid="awaiting-ready">
+                    {AWAITING_READY}
+                  </p>
+                ) : (
+                  <>
+                    <p className="whitespace-pre-wrap text-pretty">{message.text}</p>
+                    {message.code ? <CodeToRead code={message.code} /> : null}
+                  </>
+                )}
+              </AssistantMessage>
+            )}
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }

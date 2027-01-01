@@ -4,7 +4,6 @@
 // the three answers and the note are the server's words; nothing is chosen in
 // advance. Used on the Privacy Consent page and before the assessment starts.
 
-import * as React from "react";
 
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";

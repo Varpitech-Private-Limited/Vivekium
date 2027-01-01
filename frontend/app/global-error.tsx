@@ -1,5 +1,10 @@
 "use client";
 
+import * as React from "react";
+
+import { isChunkLoadFailure, reloadOnChunkFailure } from "@/lib/chunk-reload";
+import { reportError } from "@/lib/report-error";
+
 /**
  * The last resort. Next mounts this only when the ROOT LAYOUT itself throws,
  * which means it must supply its own <html> and <body>: the layout that would
@@ -12,7 +17,7 @@
  * unstyled stack of black serif text at the single worst moment the product
  * has. So the colours are the violet and ink tokens written out as literals,
  * the type stack degrades to the system font, and nothing here imports
- * anything that could itself fail.
+ * anything that could itself fail (the two `lib` files are plain functions).
  *
  * For the same reason there is no Button, no Link and no lucide icon: a
  * component that pulls a broken module would take the error page down with it.
@@ -26,6 +31,10 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  React.useEffect(() => {
+    reportError("render", error);
+    reloadOnChunkFailure(error);
+  }, [error]);
   return (
     <html lang="en">
       <body
@@ -96,7 +105,7 @@ export default function GlobalError({
           >
             <button
               type="button"
-              onClick={reset}
+              onClick={isChunkLoadFailure(error) ? () => window.location.reload() : reset}
               style={{
                 backgroundColor: "#7F43EC",
                 color: "#FFFFFF",

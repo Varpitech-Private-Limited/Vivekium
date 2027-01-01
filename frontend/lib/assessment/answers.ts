@@ -1,97 +1,14 @@
-// The answer payload, by question type: whether it is complete enough to
-// send, and the helpers its readers share.
-//
-// These are pure functions over the contracts so the six answer components,
-// the conversation player and the tests all agree on what "nothing answered"
-// means. A component that decided emptiness for itself would let one format
-// send a blank answer that another refused.
-
-import type { AnswerPayload } from "@/lib/assessment/contracts";
-
-export type TextAnswer = { text: string };
-export type McqSingleAnswer = { selected_option_id: string };
-export type McqMultiAnswer = { selected_option_ids: string[] };
-export type FillBlankAnswer = { values: string[] };
-export type CodingAnswer = { language: string; code: string };
-
-export function isTextAnswer(value: AnswerPayload | null): value is TextAnswer {
-  return value !== null && "text" in value;
-}
-
-export function isMcqSingleAnswer(value: AnswerPayload | null): value is McqSingleAnswer {
-  return value !== null && "selected_option_id" in value;
-}
-
-export function isMcqMultiAnswer(value: AnswerPayload | null): value is McqMultiAnswer {
-  return value !== null && "selected_option_ids" in value;
-}
-
-export function isFillBlankAnswer(value: AnswerPayload | null): value is FillBlankAnswer {
-  return value !== null && "values" in value;
-}
-
-export function isCodingAnswer(value: AnswerPayload | null): value is CodingAnswer {
-  return value !== null && "code" in value;
-}
-
-/** The prose of a text answer, or "" for anything else. */
-export function textOf(value: AnswerPayload | null): string {
-  return isTextAnswer(value) ? value.text : "";
-}
-
-/**
- * Whether the answer carries anything worth sending.
- *
- * A fill-blank counts as answered when ANY blank is filled: the server accepts
- * an empty string for an unanswered blank and scores it as such, and a
- * candidate who knows two of three should not be held on the third. A coding
- * answer that still equals its starter code is NOT an answer, which is why the
- * starter is passed in rather than compared against an empty string.
- */
-export function isAnswerComplete(
-  value: AnswerPayload | null,
-  starterCode = ""
-): boolean {
-  if (value === null) return false;
-  if (isTextAnswer(value)) return value.text.trim().length > 0;
-  if (isMcqSingleAnswer(value)) return value.selected_option_id.length > 0;
-  if (isMcqMultiAnswer(value)) return value.selected_option_ids.length > 0;
-  if (isFillBlankAnswer(value)) return value.values.some((item) => item.trim().length > 0);
-  if (isCodingAnswer(value)) {
-    const code = value.code.trim();
-    return code.length > 0 && code !== starterCode.trim();
-  }
-  return false;
-}
-
-/** True when nothing has been entered, in the sense a draft need not be kept. */
-export function isAnswerEmpty(value: AnswerPayload | null, starterCode = ""): boolean {
-  return !isAnswerComplete(value, starterCode);
-}
+// What a stored answer's readers share, and the key a turn's draft is kept under.
 
 /** The blank marker, as `services/assessment_formats/types.BLANK_MARKER`
  *  writes it. Each occurrence is one blank, in order. */
 export const BLANK_MARKER = "___";
 
-/** The template with the candidate's values in place of the markers. An
- *  unanswered blank is shown as the marker so the reader sees a gap rather
- *  than a sentence that silently closed over it. */
-export function fillTemplate(template: string, values: string[]): string {
-  const parts = template.split(BLANK_MARKER);
-  return parts
-    .map((part, index) => {
-      if (index === parts.length - 1) return part;
-      const value = (values[index] ?? "").trim();
-      return part + (value.length > 0 ? value : BLANK_MARKER);
-    })
-    .join("");
-}
-
 /**
  * How each coding language is written for a person.
  *
- * The paper offers a few of these; the rest are keys an older stored answer
- * may carry, so the recruiter's transcript can still name them.
+ * These are the keys a stored answer may carry, so the recruiter's transcript
+ * can name them.
  */
 export const CODING_LANGUAGE_LABELS: Record<string, string> = {
   python: "Python 3",

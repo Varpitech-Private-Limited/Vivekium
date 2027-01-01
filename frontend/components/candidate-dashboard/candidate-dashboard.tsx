@@ -152,8 +152,8 @@ function AddCandidatesSheet({
 }
 
 export function CandidateDashboard() {
-  const { jobs, loading: jobsLoading, error: jobsError } = useVisibleJobs();
-  const [jobParam, setJobParam] = useJobParam();
+  const { jobs, loading: jobsLoading, error: jobsError, reload: reloadJobs } = useVisibleJobs();
+  const [jobParam, setJobParam, search, clearSearch] = useJobParam();
   // The URL's job when it is one the caller can see, otherwise the newest
   // job. An unknown id is said out loud below rather than silently swapped.
   const job = jobs.find((item) => item.id === jobParam) ?? (jobParam ? null : jobs[0] ?? null);
@@ -226,7 +226,15 @@ export function CandidateDashboard() {
       {jobsLoading ? (
         <LoadingRows rows={3} label="Loading your jobs" />
       ) : jobsError ? (
-        <ErrorState title="Your jobs could not be loaded" description={jobsError} />
+        <ErrorState
+          title="Your jobs could not be loaded"
+          description={jobsError}
+          action={
+            <Button variant="outline" onClick={reloadJobs}>
+              Try again
+            </Button>
+          }
+        />
       ) : jobs.length === 0 ? (
         <EmptyState icon={Users} title="No jobs yet" description="Jobs appear here when you are added to the team." />
       ) : unknownJob ? (
@@ -247,6 +255,14 @@ export function CandidateDashboard() {
               What you may do on this job could not be checked, so some controls may be missing. {access.error}
             </InlineError>
           ) : null}
+          {search && can(CAP.viewReviewScreen) ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <p>Only candidates whose name contains &quot;{search}&quot; are shown.</p>
+              <Button size="sm" variant="outline" className="h-8" onClick={clearSearch}>
+                Show all candidates
+              </Button>
+            </div>
+          ) : null}
           {access.access && !can(CAP.viewReviewScreen) ? (
             <EmptyState
               icon={Users}
@@ -259,7 +275,7 @@ export function CandidateDashboard() {
               key={job.id}
               jobId={job.id}
               reloadKey={reloadKey}
-              filters={filters}
+              filters={{ ...filters, search }}
               canOpenReport={canReadReports}
               onOpenTranscript={can(CAP.viewDetailedAnalysis) ? setTranscriptRow : undefined}
               onOpenEvidence={canReadReports ? (row) => setEvidenceRow(panelRow(row)) : undefined}

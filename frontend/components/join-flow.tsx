@@ -19,13 +19,12 @@
 import { seatTitle } from "@/lib/staff-roles";
 import * as React from "react";
 import { Check, Eye, EyeOff, Loader2, MailCheck } from "lucide-react";
-import { signInWithEmailAndPassword } from "@/lib/firebase-auth";
 import { useRouter } from "next/navigation";
 
 import { cn } from "@/lib/utils";
 import { ApiError, apiGet, apiPost } from "@/lib/api";
 import { demoModeEnabled } from "@/lib/demo-mode";
-import { firebaseAuth } from "@/lib/firebase";
+import { loadFirebase } from "@/lib/firebase-lazy";
 import {
   exchangeFirebaseSession,
   friendlyAuthError,
@@ -124,6 +123,7 @@ export function JoinFlow({ token }: { token: string }) {
 
   const signInExisting = async () => {
     if (!invite) return;
+    const { firebaseAuth, signInWithEmailAndPassword } = await loadFirebase();
     const credential = await signInWithEmailAndPassword(
       firebaseAuth,
       invite.email,

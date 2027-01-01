@@ -5,11 +5,11 @@
 // number; V-HINT results are counts of the engine's own words.
 import { ACTION_TYPES, ALLOCATION_METHODS, CALCULATION_VERSION, CHANNELS, DEFAULT_PRIORITIES, EXPENSE_CATEGORIES, EXPENSE_FIELDS, EXPENSE_KINDS, KINDS, METRICS, SECTIONS, STAGE_LABELS, type DictKind, type DictMetric } from "@/lib/demo-backend/handlers/intelligence-dictionary";
 import type { FilterChoices, IntelligenceOverview, MetricCard, MetricDetail } from "@/lib/intelligence";
-import type { Configuration, Expenses } from "@/lib/intelligence-forms";
+import type { Expenses } from "@/lib/intelligence-forms";
 import type { FormFieldSpec } from "@/lib/schema-form";
 import { moveStage } from "./actions";
 import { setupOf, visibleJobs } from "./hiring";
-import { DAY, dayOf, HOUR, isCurrentStore, PROFILES, sampleHistory, seedIntelligence, type IntelligenceStore, type StoredChange, type StoredExpense, type StoredItem, type StoredRequisition } from "./seed-intelligence";
+import { DAY, dayOf, HOUR, isCurrentStore, PROFILES, sampleHistory, seedIntelligence, type IntelligenceStore, type StoredChange, type StoredItem, type StoredRequisition } from "./seed-intelligence";
 import { getState, update } from "./store";
 import type { Application, DemoState, Job } from "./types";
 import { findStaff, holds, type StaffMember } from "./workspace";
@@ -1155,7 +1155,6 @@ export function detail(ctx: Ctx, id: string, segmentBy: string | null, word: str
     found = judge(ctx, metric, spec, spec.rows(ctx));
     if (metric.shape === "words") {
       const rows = counted(ctx, spec, spec.rows(ctx));
-      const words = new Map<string, number>();
       const byJob = by === "job";
       const groups = new Map<string, { word: string; job_id: string | null; n: number }>();
       for (const row of rows) {

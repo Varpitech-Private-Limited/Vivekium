@@ -7,7 +7,6 @@
 // that each tab hands the SAME candidate id to the panel behind it, and that
 // switching candidates cannot leave the previous person's tab open.
 
-import * as React from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

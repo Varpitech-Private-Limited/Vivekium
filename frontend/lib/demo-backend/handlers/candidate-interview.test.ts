@@ -6,8 +6,7 @@
 // waits for a question once; and a report with a word and a reason for each.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { seedCycles } from "@/lib/demo-sim/evaluation-inputs";
-import { FOLLOW_UP_UNDER, inspect, readInterview, SAYS, writeInterview, type Label } from "@/lib/demo-sim/interview";
-import { GRADES, type Grade } from "@/lib/demo-sim/types";
+import { FOLLOW_UP_UNDER, inspect, SAYS, writeInterview } from "@/lib/demo-sim/interview";
 import { createSeed } from "@/lib/demo-sim/seed";
 import { getState, resetDemo, update } from "@/lib/demo-sim/store";
 import { balance } from "@/lib/demo-sim/workspace";

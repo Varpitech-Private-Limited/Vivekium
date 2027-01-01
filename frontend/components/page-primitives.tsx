@@ -329,49 +329,6 @@ export function LoadingFields({
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Field                                                                      */
-/* -------------------------------------------------------------------------- */
-
-/**
- * A labelled form row. One vertical rhythm for every form in the product:
- * label, control, then an optional single line of help. Help text is ink like
- * everything else, it is separated by size and not by colour.
- */
-export function Field({
-  label,
-  htmlFor,
-  hint,
-  required,
-  children,
-  className,
-}: {
-  label: React.ReactNode;
-  htmlFor?: string;
-  hint?: React.ReactNode;
-  required?: boolean;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <div className={cn("space-y-1.5", className)}>
-      <label
-        htmlFor={htmlFor}
-        className="text-label font-medium peer-disabled:cursor-not-allowed"
-      >
-        {label}
-        {required ? (
-          <span className="ml-0.5 text-destructive" aria-hidden="true">
-            *
-          </span>
-        ) : null}
-      </label>
-      {children}
-      {hint ? <p className="max-w-prose text-body-sm">{hint}</p> : null}
-    </div>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
 /*  Definition list                                                            */
 /* -------------------------------------------------------------------------- */
 

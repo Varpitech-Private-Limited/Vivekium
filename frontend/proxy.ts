@@ -1,20 +1,11 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { signInPath } from "@/lib/next-destination";
+import { SESSION_COOKIES } from "@/lib/session-cookies";
 import { APP_URL, SITE_URL } from "@/lib/site";
 
 // Cookie-presence gate only, the JWT is verified server-side by the backend;
 // the Next.js edge cannot validate the signature (no shared secret by design).
-
-/**
- * Which cookies count as "this browser still has a session".
- *
- * Both `pr_access` and `pr_session` are browser-session cookies at path "/",
- * named with the `__Host-` prefix over https (V-51).
- * The refresh cookie stays scoped to /api/v1/auth. Presence grants nothing:
- * the page calls /auth/me, which checks the signed JWT and server-side idle
- * deadline. An expired access JWT can refresh while the browser stays open.
- */
-const SESSION_COOKIES = ["__Host-pr_access", "__Host-pr_session", "pr_access", "pr_session"] as const;
 
 function hasSession(request: NextRequest): boolean {
   return SESSION_COOKIES.some((name) => request.cookies.has(name));
@@ -336,14 +327,12 @@ export function proxy(request: NextRequest) {
 
   // Deny by default: an address that is neither public nor a signed-in area
   // is not a page, and gets the 404 rather than a sign-in form (owner brief
-  // 2026-12-24: an unknown address used to open Login).
+  // 2026-12-24).
   if (!under(pathname, SIGNED_IN)) return notFound(request);
 
   // The signed-in areas require an auth cookie.
   if (!hasSession(request)) {
-    // A company page sends a signed-out visitor to the COMPANY sign-in page,
-    // because a company account cannot sign in on the candidate one.
-    return signInFirst(request, under(pathname, ["/org"]) ? "/company/login" : "/login");
+    return signInFirst(request, signInPath(pathname));
   }
 
   // Somebody else's portal would render its menu around a page of refusals.

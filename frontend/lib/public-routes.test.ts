@@ -33,11 +33,10 @@ import { describe, expect, it } from "vitest";
 import { llmsTxt } from "../app/llms.txt/route";
 import sitemap from "../app/sitemap";
 import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const appDir = resolve(here, "..", "app");
 
 /** Every path literal the sitemap publishes, as a route. */
 function sitemapRoutes(): string[] {

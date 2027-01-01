@@ -8,7 +8,6 @@
 // refusals themselves (409 live, 410 purged, the capability) are the API's
 // and are tested there.
 
-import * as React from "react";
 import {
   act,
   cleanup,

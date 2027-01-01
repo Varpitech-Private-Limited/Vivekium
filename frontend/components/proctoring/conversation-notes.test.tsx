@@ -4,7 +4,6 @@
 // notes" and never a verdict, a warning, a camera, or the old names (owner,
 // 2026-12-28: name it Conversation notes; build document section 8's words).
 
-import * as React from "react";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 

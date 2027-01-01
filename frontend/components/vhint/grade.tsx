@@ -1,6 +1,5 @@
 // How a grade is drawn in the V-HINT Analysis: a word, a shape and a colour
 // together, so none of them carries it alone. No number anywhere.
-import * as React from "react";
 
 import { cn } from "@/lib/utils";
 import type { Grade, Proof } from "@/lib/vhint-report-v14";

@@ -26,7 +26,7 @@
 
 import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
-import { AlertCircle, Clock } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 
 import { ApiError, apiGet } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
@@ -39,7 +39,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PublicNotice, PublicShell } from "@/components/public-shell";
 import { JsonLd, compact } from "@/components/json-ld";
-import { CompanyMark } from "@/components/company-mark";
 import { JdDocument } from "@/components/jd-document";
 import { POSTING_NARRATIVE } from "@/components/job-posting";
 import { JobPostingHeader } from "@/components/job-posting-header";
@@ -295,7 +294,7 @@ export default function PublicApplyPage() {
 
   // ----- Render states -----
 
-  if (loadingJob || authLoading) {
+  if (loadingJob) {
     return <BrandLoader label="Loading this role" className="min-h-screen" />;
   }
 
@@ -467,7 +466,10 @@ export default function PublicApplyPage() {
             {/* The second panel's level-2 heading. Same reasoning as the JD
                 panel above: it names the panel and closes the h1-to-h3 gap. */}
             <h2 className="sr-only">Apply for this role</h2>
-            {!isCandidate ? (
+            {authLoading ? (
+              // Not known yet who this is: a signed-in person never sees the form.
+              <BrandLoader label="Checking your sign-in" />
+            ) : !isCandidate ? (
               <Section
                 title="Sign in to apply"
                 description={

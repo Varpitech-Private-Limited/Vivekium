@@ -7,7 +7,6 @@
 // It comes BEFORE the interview's readiness is asked for, because the
 // questions draw on the projects.
 
-import * as React from "react";
 import Link from "next/link";
 
 import { LegalCard } from "@/components/legal/legal-card";

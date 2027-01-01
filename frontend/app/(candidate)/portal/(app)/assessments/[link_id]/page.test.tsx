@@ -4,9 +4,6 @@ import * as React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  AssessmentProgress,
-} from "@/components/assessment-progress";
 import { ProctoringProvider } from "@/components/proctoring/proctoring-context";
 import { ApiError } from "@/lib/api";
 import type { ProctoringBridge } from "@/lib/assessment/contracts";
@@ -145,17 +142,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-});
-
-describe("candidate assessment progress", () => {
-  it("states the exact answered count and draws no bar", () => {
-    render(<AssessmentProgress answered={7} total={45} />);
-
-    expect(screen.getByText("Assessment Progress")).toBeTruthy();
-    expect(screen.getByText("7 / 45 Questions Answered")).toBeTruthy();
-    expect(screen.queryByRole("progressbar")).toBeNull();
-  });
-
 });
 
 describe("the assessment page", () => {

@@ -10,19 +10,16 @@
 import * as React from "react";
 import { ChevronDown, Loader2 } from "lucide-react";
 
-import { apiGet, apiPost } from "@/lib/api";
-import { errorStatus } from "@/lib/job-access";
+import { apiPost } from "@/lib/api";
 import {
   PIPELINE_LABELS,
   PIPELINE_SHORT_LABELS,
   type ApplicationStatusResponse,
-  type CandidatePipeline,
   type PipelineStage,
   type TransitionOption,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { JoinerExit, OfferDialog } from "@/components/offer-actions";
-import { InlineError } from "@/components/page-primitives";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -259,89 +256,5 @@ export function StatusActions({
         </DialogContent>
       </Dialog>
     </>
-  );
-}
-
-/**
- * The funnel (spec §8.2). Every stage is rendered even at zero, so the shape
- * does not shift as candidates move, an empty column is information.
- */
-export function PipelineFunnel({
-  jobId,
-  reloadKey = 0,
-}: {
-  jobId: string;
-  reloadKey?: number;
-}) {
-  const [data, setData] = React.useState<CandidatePipeline | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
-  const [attempt, setAttempt] = React.useState(0);
-
-  React.useEffect(() => {
-    let cancelled = false;
-    setError(null);
-    apiGet<CandidatePipeline>(`/pipeline/jobs/${jobId}/candidate-pipeline`)
-      .then((res) => !cancelled && setData(res))
-      .catch((cause) => {
-        if (cancelled) return;
-        setData(null);
-        // Not theirs to see is an answer, not a failure; anything else is said.
-        if (errorStatus(cause) === 403) return;
-        setError(cause instanceof Error ? cause.message : "The request did not complete.");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [jobId, reloadKey, attempt]);
-
-  if (error) {
-    return (
-      <InlineError
-        className="mb-6"
-        action={
-          <Button size="sm" variant="outline" onClick={() => setAttempt((count) => count + 1)}>
-            Try again
-          </Button>
-        }
-      >
-        The candidate pipeline could not be loaded. {error}
-      </InlineError>
-    );
-  }
-  if (!data || data.total === 0) return null;
-  const peak = Math.max(...data.stages.map((s) => s.count), 1);
-
-  return (
-    <section aria-label="Candidate pipeline" className="mb-6">
-      <h3 className="mb-2 text-sm font-semibold">
-        Pipeline, {data.total} candidate{data.total === 1 ? "" : "s"}
-      </h3>
-      {/* Twelve stages, so every one of these widths fills whole rows. */}
-      <ol className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6 min-[1440px]:grid-cols-12">
-        {data.stages.map((stage) => (
-          <li
-            key={stage.status}
-            className="min-w-0 rounded-md border px-2 py-1.5"
-          >
-            {/* An empty stage is de-emphasised by WEIGHT, not by opacity.
-                Dimming the tile greyed its words, which the token layer
-                deliberately refuses to do (`--muted-foreground` resolves to
-                `--ink`); a zero rendered at normal weight beside a filled
-                stage's semibold reads the same and stays fully legible. */}
-            <p
-              className={cn(
-                "text-lg tabular-nums",
-                stage.count === 0 ? "font-normal" : "font-semibold"
-              )}
-            >
-              {stage.count}
-            </p>
-            <p className="whitespace-nowrap text-chip leading-tight">
-              {PIPELINE_SHORT_LABELS[stage.status] ?? stage.label}
-            </p>
-          </li>
-        ))}
-      </ol>
-    </section>
   );
 }

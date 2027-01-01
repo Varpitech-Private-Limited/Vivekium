@@ -45,7 +45,8 @@ const api = vi.hoisted(() => ({
   apiDelete: vi.fn(),
 }));
 const fixtures = vi.hoisted(() => ({
-  setup: null as unknown as JobSetupStatus,
+  setup: null as JobSetupStatus | null,
+  setupHeld: false,
   skills: null as unknown as SkillsOut,
   skillsProps: [] as { reloadKey?: number }[],
   preview: null as unknown as PostingPreview,
@@ -119,10 +120,11 @@ vi.mock("@/components/ai-activity", () => ({
   useAiActivity: () => activity,
 }));
 vi.mock("@/components/job-publish-card", () => ({
-  JobPublishCard: ({ onSetup }: { onSetup?: (setup: JobSetupStatus) => void }) => {
+  JobPublishCard: ({ onSetup }: { onSetup?: (setup: JobSetupStatus | null) => void }) => {
+    const held = fixtures.setupHeld;
     React.useEffect(() => {
-      onSetup?.(fixtures.setup);
-    }, [onSetup]);
+      if (!held) onSetup?.(fixtures.setup);
+    }, [onSetup, held]);
     return <section aria-label="Publish stub" />;
   },
 }));
@@ -217,6 +219,7 @@ beforeEach(() => {
     throw new Error(`unexpected read ${path}`);
   });
   fixtures.setup = setup();
+  fixtures.setupHeld = false;
   fixtures.skills = skills();
   fixtures.preview = preview();
   fixtures.skillsProps = [];
@@ -490,6 +493,37 @@ describe("a frozen job", () => {
     expect(within(banner).getByText(SENTENCE)).toBeTruthy();
   });
 
+  const held = () => {
+    const box = screen.queryByText("This job is frozen")?.closest("[role='status']");
+    return box ? box.className.split(" ").includes("invisible") : null;
+  };
+  const published = () => {
+    const usual = api.apiGet.getMockImplementation() as (path: string) => Promise<unknown>;
+    api.apiGet.mockImplementation(async (path: string) =>
+      path === "/jobs/job-1" ? { ...JOB, ratified_at: FROZEN_AT } : usual(path)
+    );
+  };
+
+  it("keeps the notice's space on a published job until the checklist has answered", async () => {
+    published();
+    fixtures.setupHeld = true;
+    const { rerender } = render(<OrgJobDetailPage />);
+    await screen.findByRole("region", { name: "Publish stub" });
+    expect(held()).toBe(true);
+    fixtures.setupHeld = false;
+    rerender(<OrgJobDetailPage />);
+    await waitFor(() => expect(held()).toBe(false));
+    expect(screen.getByText(SENTENCE)).toBeTruthy();
+  });
+
+  it("gives the space back when the checklist could not be read", async () => {
+    published();
+    fixtures.setup = null;
+    render(<OrgJobDetailPage />);
+    await screen.findByRole("region", { name: "Publish stub" });
+    await waitFor(() => expect(held()).toBeNull());
+  });
+
   it("says the date from frozen_at when the server sends no sentence", async () => {
     fixtures.setup = setup({
       skills_locked: true,
@@ -633,6 +667,28 @@ describe("the four section cards", () => {
     try {
       await renderPage();
       expect(expanded(/^Skills/)).toBe("true");
+    } finally {
+      window.location.hash = "";
+    }
+  });
+
+  it("wait for the job, so its header does not push them down", async () => {
+    const usual = api.apiGet.getMockImplementation() as (path: string) => Promise<unknown>;
+    let arrive: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (arrive = resolve));
+    api.apiGet.mockImplementation(async (path: string) => {
+      if (path === "/jobs/job-1") await held;
+      return usual(path);
+    });
+    window.location.hash = "#job-skills";
+    try {
+      render(<OrgJobDetailPage />);
+      expect(screen.getByRole("status", { name: "Loading the job" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Job description/ })).toBeNull();
+      arrive();
+      expect(await screen.findByRole("button", { name: /^Job description/ })).toBeTruthy();
+      expect(expanded(/^Skills/)).toBe("true");
+      expect(screen.queryByRole("status", { name: "Loading the job" })).toBeNull();
     } finally {
       window.location.hash = "";
     }

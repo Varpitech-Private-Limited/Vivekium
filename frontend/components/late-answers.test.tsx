@@ -144,7 +144,7 @@ describe("the candidate table", () => {
   it("re-reads with the filter on screen when a write ends after it changed", async () => {
     const { rerender } = render(table());
     await answer(await request(/page=1/), rankedPage([ranked("Old", { profile_age: "old" })]));
-    fireEvent.click(screen.getByRole("button", { name: "AI Match details for Old" }));
+    fireEvent.click(screen.getByRole("button", { name: /AI Match details for Old$/ }));
     const review = await request(/\/review$/);
     rerender(table({ sourceType: "databank" }));
     await answer(await request(/source_type=databank/), rankedPage([ranked("Filtered")]));

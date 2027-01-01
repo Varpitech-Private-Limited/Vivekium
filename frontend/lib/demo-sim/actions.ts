@@ -1,9 +1,8 @@
 // What the simulated product does when somebody acts. Every function edits the
 // draft handed to it, so call them inside `act` or `update` from `store.ts`.
-import { JOHN, STAGE_NOTES, blankProfile, newAssessment } from "./seed";
+import { JOHN, STAGE_NOTES, newAssessment } from "./seed";
 import { newId } from "./store";
 import {
-  STAGES,
   type Application,
   type Company,
   type DemoEmail,
@@ -99,13 +98,6 @@ export function moveStage(draft: DemoState, applicationId: string, stage: Stage,
   announce(draft, application);
 }
 
-/** The demo's "Advance status" control: one stage forward. */
-export function advance(draft: DemoState, applicationId: string, outcome: Outcome = "Selected"): void {
-  const application = draft.applications.find((item) => item.id === applicationId);
-  const next = application && STAGES[STAGES.indexOf(application.stage) + 1];
-  if (next) moveStage(draft, applicationId, next, outcome);
-}
-
 export function apply(draft: DemoState, candidateId: string, jobId: string): string {
   const existing = draft.applications.find((item) => item.jobId === jobId && item.candidateId === candidateId);
   if (existing) return existing.id;
@@ -192,17 +184,6 @@ export function companyReply(draft: DemoState, threadId: string): void {
   sendMessage(draft, threadId, "company", name, REPLIES.find((reply) => reply.heard.test(last.body))?.body ?? DEFAULT_REPLY);
 }
 
-/** The thread for a job, opened if the candidate has not written before. */
-export function openThread(draft: DemoState, candidateId: string, jobId: string): string | null {
-  const job = findJob(draft, jobId);
-  if (!job) return null;
-  const existing = draft.threads.find((t) => t.candidateId === candidateId && t.companyId === job.companyId && t.subject === job.title);
-  if (existing) return existing.id;
-  const id = newId("thread");
-  draft.threads.unshift({ id, candidateId, companyId: job.companyId, subject: job.title, messages: [], unreadByCandidate: false, unreadByCompany: false });
-  return id;
-}
-
 /** Remove everything held about the demo candidate and sign them out. */
 export function deleteCandidate(draft: DemoState, candidateId: string): void {
   const candidate = findCandidate(draft, candidateId);
@@ -223,18 +204,4 @@ export function deleteCandidate(draft: DemoState, candidateId: string): void {
   draft.consents = draft.consents.filter((consent) => !consent.key.startsWith(ASSESSMENT_CONSENT));
   sendEmail(draft, { to: email, toName: name, from: "Vivekium", template: "account_deleted", data: {} });
   draft.session.candidate = null;
-}
-
-export function signUp(draft: DemoState, name: string, email: string): void {
-  deleteCandidate(draft, JOHN);
-  draft.emails = draft.emails.filter((e) => e.template !== "account_deleted");
-  draft.candidates.unshift({ id: JOHN, profile: blankProfile(name, email) });
-  draft.session.candidate = JOHN;
-  const at = now();
-  draft.consents.forEach((consent) => {
-    consent.given = true;
-    consent.history = [{ given: true, at }];
-  });
-  draft.candidateSettings = { emailUpdates: true, keepProfile: true, confirmedAt: at };
-  notify(draft, JOHN, "Welcome", "Add your resume and finish your profile, then browse the open jobs.", "/portal/profile");
 }

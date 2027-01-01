@@ -223,7 +223,6 @@ export interface StaffMember {
   email_dispatch?: "queued" | null;
 }
 
-
 /** Row from GET /companies/me/staff/audit. `summary` is shown verbatim. */
 export interface StaffAuditEntry {
   id: string;
@@ -366,9 +365,6 @@ export interface Job {
   department: string;
   /** The job's department row (the leadership release, spec 13). */
   department_id?: string | null;
-  // `level` is gone (ReadyPick release, Phase 1): nothing writes or reads the
-  // free-text seniority any more. The grade and the experience band replaced
-  // it; the column survives in the database as history only.
   /** The experience band this role expects, in years. */
   experience_min_years?: number | null;
   experience_max_years?: number | null;
@@ -400,15 +396,8 @@ export interface Job {
   credit_cost_per_report?: number;
   status: JobStatus;
   jd: JobJD;
-  compensation?: Record<string, unknown> | null;
-  /**
-   * Legacy/raw column names still emitted by the backend alongside the
-   * canonical `jd` / `compensation` aliases. Read defensively via
-   * `jobJd(job)` / `jobCompensation(job)` so the UI never silently degrades
-   * to "-" when only one of the two names is present.
-   */
+  /** The column's own name, which some answers carry in place of `jd`: read through `jobJd(job)`. */
   jd_json?: Partial<JobJD> | null;
-  compensation_json?: Record<string, unknown> | null;
   created_at?: string;
   archived_at?: string | null;
   /**
@@ -543,18 +532,6 @@ export interface StatusEvent {
   at: string;
 }
 
-export interface PipelineStageCount {
-  status: PipelineStage;
-  label: string;
-  count: number;
-}
-
-export interface CandidatePipeline {
-  job_id: string;
-  stages: PipelineStageCount[];
-  total: number;
-}
-
 export interface ApplicationStatusResponse {
   link_id: string;
   status: PipelineStage;
@@ -566,11 +543,7 @@ export interface ApplicationStatusResponse {
 }
 
 // ── The one rating scale (spec §10.2) ────────────────────────────────────────
-// FOUR grades, and only four. They replaced the product's two parallel
-// five-label scales on 2026-07-30: the matching scale that labelled the ranking
-// comments, and the assessment scale that labelled report dimensions. Those had
-// to be kept in step by hand, and a reader had no way to know that a "High" and
-// a "Matching" meant the same thing.
+// FOUR grades, and only four, for the matching comments and the report alike.
 //
 // Numbers never appear on it. The backend (services/rating.py) converts its
 // internal score to a word and only the word crosses the API boundary.
@@ -854,27 +827,11 @@ export interface CompanyProfileResearchStart {
 export const jobJd = (job: Job | null | undefined): Partial<JobJD> =>
   (job?.jd ?? job?.jd_json ?? {}) as Partial<JobJD>;
 
-/** The compensation object, whichever field name the backend used. */
-export const jobCompensation = (
-  job: Job | null | undefined
-): Record<string, unknown> =>
-  (job?.compensation ?? job?.compensation_json ?? {}) as Record<string, unknown>;
-
 // ---- Candidates & matching ----
 
 export type CandidateSource = "fresh" | "databank";
 
-export type PipelineStatus =
-  | "rejected"
-  | "shortlisted"
-  | "hold"
-  | "offered"
-  | "joined"
-  | "pending"
-  | string;
-
 // ---- Portal ----
-
 
 export interface PortalJob {
   id: string;
@@ -960,22 +917,7 @@ export interface DashboardSummary {
   total: number;
 }
 
-// ---- AI Dashboard: REMOVED (spec 30) ----
-// `AIGradeCount`, `AIAssessmentFunnel`, `AIFrameworkHealth` and `AIDashboard`
-// lived here. The feature was removed from the Company Workspace entirely: the
-// page, the component, the route and its response schemas all went in the same
-// change, so these types described a payload nothing sends.
-
 // ---- Billing and credits (per-credit only since 2026-09-29) ----
-
-/**
- * Credits are exchanged in SUB-UNITS everywhere except display. One credit is
- * 60 sub-units, so 1/3, 1/15 and 1/20 of a credit are all whole numbers and no
- * arithmetic on this side of the wire ever touches a float. The server also
- * sends `*_credits` already rounded to two decimals: render those, compute with
- * the sub-units.
- */
-export const SUBUNITS_PER_CREDIT = 60;
 
 export type CreditEventType =
   | "grant"

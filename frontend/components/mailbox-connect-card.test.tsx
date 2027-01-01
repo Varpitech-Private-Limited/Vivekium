@@ -3,7 +3,6 @@
 // What the card owns: which controls it offers, where they post, and that the
 // callback banner is shown as text then cleared. Provider rules are the server's.
 
-import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

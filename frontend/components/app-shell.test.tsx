@@ -6,10 +6,10 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { Briefcase, FileText, Users } from "lucide-react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const place = vi.hoisted(() => ({ path: "/org/hiring-team" }));
+const place = vi.hoisted(() => ({ path: "/org/hiring-team", client: vi.fn() }));
 vi.mock("next/navigation", () => ({
   usePathname: () => place.path,
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ replace: place.client, push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
 const session = vi.hoisted(() => ({
@@ -53,6 +53,31 @@ describe("AppShell", () => {
   });
 });
 
+describe("the navigation pill", () => {
+  const shell = <AppShell title="Company Workspace" nav={NAV}><p>content</p></AppShell>;
+  const pill = () => {
+    const active = screen.getByRole("navigation", { name: "Company Workspace" }).querySelector("a[aria-current]");
+    return [active?.textContent, active?.querySelector<HTMLElement>(".vk-nav-pill")?.style.getPropertyValue("--pill-from")];
+  };
+
+  it("slides from the link that was active before, and not on arrival", () => {
+    // jsdom lays nothing out: 40 px for each link, in the order of the rail.
+    const top = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+      return 40 * NAV.findIndex((item) => item.href === this.getAttribute("href"));
+    });
+    const { rerender } = render(shell);
+    expect(pill()).toEqual(["Hiring Team", "0px"]);
+    place.path = "/org/jobs";
+    rerender(<AppShell title="Company Workspace" nav={NAV}><p>content</p></AppShell>);
+    expect(pill()).toEqual(["Jobs", "-40px"]);
+    place.path = "/org/profile";
+    rerender(<AppShell title="Company Workspace" nav={NAV}><p>content</p></AppShell>);
+    expect(pill()).toEqual(["Company Profile", "80px"]);
+    place.path = "/org/hiring-team";
+    top.mockRestore();
+  });
+});
+
 describe("AppShell on an assessment", () => {
   it("leaves the place of the search to the assessment's own clock", () => {
     place.path = "/portal/assessments/app-1";
@@ -71,6 +96,27 @@ describe("AppShell while the session is checked", () => {
     expect(screen.getByRole("status", { name: "Loading" }).querySelector(".vk-loader-mark")).toBeTruthy();
     expect(screen.queryByText("content")).toBeNull();
     Object.assign(session, signedIn);
+  });
+});
+
+describe("AppShell without a session", () => {
+  it.each([
+    ["/org/jobs", "/company/login?next=%2Forg%2Fjobs"],
+    ["/portal/updates", "/login?next=%2Fportal%2Fupdates"],
+    ["/bd/customers", "/login?next=%2Fbd%2Fcustomers"],
+  ])("sends %s to the sign-in page of that account with a full load, and back after it", (path, expected) => {
+    const signedIn = { ...session };
+    const real = window.location;
+    const replace = vi.fn();
+    place.path = path;
+    Object.defineProperty(window, "location", { configurable: true, value: { pathname: path, search: "", replace } });
+    Object.assign(session, { user: null, loading: false });
+    render(<AppShell title="Workspace" nav={NAV}><p>content</p></AppShell>);
+    expect(replace).toHaveBeenCalledWith(expected);
+    expect(place.client).not.toHaveBeenCalled();
+    Object.defineProperty(window, "location", { configurable: true, value: real });
+    Object.assign(session, signedIn);
+    place.path = "/org/hiring-team";
   });
 });
 

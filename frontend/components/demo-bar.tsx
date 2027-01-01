@@ -4,7 +4,6 @@
 // data is invented, who you are viewing as, and how to switch or start again.
 // It takes its own room at the bottom of the window (`--demo-bar` in
 // globals.css) and lies under dialogs and menus, so it covers none of them.
-import * as React from "react";
 import Link from "next/link";
 import { Mail, RotateCcw, Users } from "lucide-react";
 

@@ -2,19 +2,13 @@
 
 import * as React from "react";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
-import {
-  createUserWithEmailAndPassword,
-  isNewFirebaseUser,
-  signInWithPopup,
-  updateProfile,
-} from "@/lib/firebase-auth";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { ApiError, apiPost } from "@/lib/api";
 import { firebaseAttempt, useCandidateSignUp, useInvitation } from "@/lib/candidate-sign-up";
 import { isDemoRuntime } from "@/lib/demo-backend/runtime";
 import { demoModeEnabled } from "@/lib/demo-mode";
-import { createCandidateGoogleProvider, firebaseAuth } from "@/lib/firebase";
+import { loadedFirebase, loadFirebase, useFirebaseOnIntent } from "@/lib/firebase-lazy";
 import {
   friendlyAuthError,
   isAlreadyHaveAccount,
@@ -26,6 +20,7 @@ import {
 import { homePathForRole, useAuth } from "@/lib/auth-context";
 import { MOBILE_REFUSED, canonicalMobile } from "@/lib/candidate-account-rules";
 import { currentNextPath, safeNextPath, withNext } from "@/lib/next-destination";
+import { useTypedBeforeHydration } from "@/lib/typed-before-hydration";
 import type { AuthContextsResponse, AuthSession } from "@/lib/types";
 import { AuthDivider, AuthLink, AuthShell, REQUIRED_LABEL, RequiredLegend } from "@/components/auth-shell";
 import { CandidateMobilePage, MobileField, UsernameNotice } from "@/components/candidate-sign-up-parts";
@@ -53,6 +48,7 @@ export function RegisterFlow() {
   // From the router, not the address bar: the server renders this link too.
   const nextPath = safeNextPath(useSearchParams().get("next"));
   const { setSession } = useAuth();
+  useFirebaseOnIntent(true);
   const [name, setName] = React.useState("");
   const invitation = useInvitation(nextPath);
   const [typedEmail, setEmail] = React.useState("");
@@ -61,6 +57,12 @@ export function RegisterFlow() {
   const email = invitation.email ?? typedEmail;
   const [mobile, setMobile] = React.useState("");
   const [password, setPassword] = React.useState("");
+  useTypedBeforeHydration({
+    "register-name": setName,
+    "register-email": setEmail,
+    "register-mobile": setMobile,
+    "register-password": setPassword,
+  });
   const [showPassword, setShowPassword] = React.useState(false);
   const [contexts, setContexts] = React.useState<AuthContextsResponse | null>(
     null
@@ -74,9 +76,7 @@ export function RegisterFlow() {
     (session: AuthSession) => {
       setSession(session.user, session.capabilities ?? []);
       // Registering from an assessment invitation must land on the assessment,
-      // not on the jobs board. This flow used to ignore `next` entirely, so
-      // "Create one" threw away a destination the sign-in page beside it
-      // honoured.
+      // not on the jobs board.
       router.replace(currentNextPath() ?? homePathForRole(session.user.role));
     },
     [router, setSession]
@@ -165,6 +165,7 @@ export function RegisterFlow() {
           return;
         }
       }
+      const { createUserWithEmailAndPassword, firebaseAuth, updateProfile } = await loadFirebase();
       const credential = await createUserWithEmailAndPassword(
         firebaseAuth,
         email.trim(),
@@ -181,6 +182,9 @@ export function RegisterFlow() {
   const registerGoogle = () => {
     // The popup must open on the click itself or the browser blocks it.
     run(async () => {
+      // Loaded by now unless the click came first; the await is the fallback.
+      const { createCandidateGoogleProvider, firebaseAuth, isNewFirebaseUser, signInWithPopup } =
+        loadedFirebase() ?? (await loadFirebase());
       const credential = await signInWithPopup(
         firebaseAuth,
         createCandidateGoogleProvider()
@@ -270,7 +274,8 @@ export function RegisterFlow() {
 
           <AuthDivider />
 
-          <form className="space-y-4" onSubmit={registerPassword}>
+          {/* "dialog": as on the sign-in form, nothing is sent before the scripts run. */}
+          <form method="dialog" className="space-y-4" onSubmit={registerPassword}>
             <RequiredLegend />
             <div className="space-y-1.5">
               <Label htmlFor="register-name" className={REQUIRED_LABEL}>Full name</Label>

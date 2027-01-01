@@ -4,7 +4,6 @@
 // release's addition: a DEGRADED run is shown as degraded, with the server's
 // own sentences, and is never announced as a plain "finished".
 
-import * as React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 

@@ -40,6 +40,16 @@ export function currentNextPath(): string | null {
 }
 
 /**
+ * The sign-in page for somebody who has to sign in to see `pathname`: a company
+ * account cannot sign in on the candidate page. Read by the proxy, the session
+ * provider and the shell, so an expired session and a signed-out visitor are
+ * sent to the same place. On the staff host `/login` is the staff form.
+ */
+export function signInPath(pathname: string): string {
+  return pathname === "/org" || pathname.startsWith("/org/") ? "/company/login" : "/login";
+}
+
+/**
  * Add `next` to an auth link so switching between Sign in and Create account
  * does not drop the destination.
  */

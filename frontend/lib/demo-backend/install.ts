@@ -19,6 +19,17 @@ function answeredHere(url: URL): boolean {
 /** What the assessment page calls while an interview runs. */
 const EXAM = /\/api\/v2\/(assessments\/|proctoring\/sessions\/)/;
 
+const loadBackend = () => import("./backend");
+
+/**
+ * Starts the download of the demo's backend, the largest file a demo page
+ * waits for, without waiting for the first request to ask for it. A failure
+ * here is left to that request, which loads it again and reports it.
+ */
+export function preloadDemoBackend(): void {
+  if (isDemoRuntime()) void loadBackend().catch(() => undefined);
+}
+
 async function answer(request: Request): Promise<Response> {
   // An assessment without a connection fails as it does in the product, so what
   // the page says and what the report records can be seen here too.
@@ -27,7 +38,7 @@ async function answer(request: Request): Promise<Response> {
     const { handleBlob } = await import("./blobs");
     return handleBlob(request);
   }
-  const { handle } = await import("./backend");
+  const { handle } = await loadBackend();
   return handle(request);
 }
 

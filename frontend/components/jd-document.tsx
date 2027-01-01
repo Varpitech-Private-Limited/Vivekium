@@ -2,9 +2,8 @@
 
 // The unified job description document (client change, 2026-07-28).
 //
-// The JD used to be seven separate text boxes. It is now ONE markdown document:
-// the AI drafts it, the recruitment team edits it with an explicit Edit button,
-// and only then can the job be published.
+// The JD is ONE markdown document: the AI drafts it, the recruitment team edits
+// it with an explicit Edit button, and only then can the job be published.
 //
 // This renders a deliberately small subset of markdown, headings, bullets and
 // paragraphs, because that is all the JD prompt emits. A full markdown parser

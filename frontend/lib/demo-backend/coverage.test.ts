@@ -12,6 +12,8 @@ type Call = { method: string; path: string; file: string };
 const FROM_THE_SERVER = [
   "components/company-mark.tsx: `${API_BASE}${logoUrl}`",
 ];
+/** Read by the web server for a shared link's title, and never on the demo host. */
+const BY_THE_WEB_SERVER = ["lib/public-read.ts: url"];
 /** Answered by this site itself, never by the API. */
 const NOT_THE_API = ["/demo/slots"];
 
@@ -36,7 +38,7 @@ describe("demo backend coverage", () => {
   }, 60_000);
 
   it("reads every call in the source", () => {
-    expect(unreadCalls()).toEqual(FROM_THE_SERVER);
+    expect(unreadCalls()).toEqual([...FROM_THE_SERVER, ...BY_THE_WEB_SERVER]);
   }, 60_000);
 
   it("follows a path through a constant, a condition, a helper and a prop", () => {

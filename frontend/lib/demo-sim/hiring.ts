@@ -2,13 +2,12 @@
 // draft edits it, so call it inside `act` or `update`. One that refuses throws
 // an Error whose message is the sentence to show; nothing is then saved.
 // The words of an analysis are in `hiring-report.ts`.
-import { findCandidate, findCompany, findJob, moveStage, openThread, sendEmail, sendMessage } from "./actions";
+import { findCompany, findJob } from "./actions";
 import { day } from "./format";
-import { JOHN } from "./seed";
 import { CHECK_ITEMS, newSetup, type AnalysisSettings, type JobSetup } from "./seed-hiring";
 import { newId } from "./store";
 import type { Application, Candidate, Company, DemoEmail, DemoState, Grade, Job, JobFamily } from "./types";
-import { acceptInvite, addOwner, buyPlan, departmentsOf, findStaff, holds, type StaffMember } from "./workspace";
+import { departmentsOf, findStaff, holds, type StaffMember } from "./workspace";
 
 const now = () => new Date().toISOString();
 
@@ -25,9 +24,6 @@ export function reaches(state: DemoState, member: StaffMember, job: Job): boolea
 /** The jobs this person may see. Every page reads jobs, and so candidates and analyses, through this. */
 export const visibleJobs = (state: DemoState, me: StaffMember | undefined): Job[] =>
   me ? state.jobs.filter((job) => reaches(state, me, job)) : [];
-
-/** The same, without the archived ones: for summaries. */
-export const currentJobs = (state: DemoState): Job[] => workspace(state).jobs.filter((job) => !setupOf(state, job.id).archivedAt);
 
 /** The person viewing the workspace, their company and the jobs they may see. */
 export function workspace(state: DemoState): { me: StaffMember | undefined; company: Company | undefined; jobs: Job[] } {
@@ -235,14 +231,6 @@ export function publishJob(draft: DemoState, jobId: string): void {
   syncStatus(job, setup);
 }
 
-export const applyPath = (jobId: string) => `/apply/${jobId}`;
-
-export function createApplyLink(draft: DemoState, jobId: string): void {
-  const { setup } = edit(draft, jobId);
-  if (jobStatus(setup) !== "Published") throw new Error("Publish this job before sharing it.");
-  setup.linkAt = now();
-}
-
 // The pipeline ----------------------------------------------------------------
 
 /** How many of the must-have skills the profile names, as a word. A skill that
@@ -257,14 +245,6 @@ export function aiMatch(setup: JobSetup, candidate: Candidate | undefined, lifte
   return { grade: part >= 1 ? "Very High" : part >= 0.6 ? "High" : part > 0 ? "Medium" : "Low", shown };
 }
 
-export const canInvite = (application: Application) => application.stage === "Applied" || application.stage === "In process";
-
-export function writeToCandidate(draft: DemoState, application: Application, body: string): void {
-  const thread = openThread(draft, application.candidateId, application.jobId);
-  const { me } = workspace(draft);
-  if (thread && me) sendMessage(draft, thread, "company", me.name, body);
-}
-
 // The analysis settings and decision ------------------------------------------
 
 export function missingForLock({ grade, outcomes, payMin, payMax, joinStay }: AnalysisSettings): string[] {
@@ -277,17 +257,6 @@ export function missingForLock({ grade, outcomes, payMin, payMax, joinStay }: An
     payMin && payMax ? "" : "the pay range",
     complete ? "" : "every required Join and Stay answer",
   ].filter(Boolean);
-}
-
-export function saveAnalysis(draft: DemoState, jobId: string, settings: AnalysisSettings, lock: boolean): void {
-  if (settings.payMin && settings.payMax && Number(settings.payMin) > Number(settings.payMax)) {
-    throw new Error("The lowest pay is above the highest pay.");
-  }
-  const missing = lock ? missingForLock(settings) : [];
-  if (missing.length) throw new Error(`Before locking, fill in ${missing.join(", ")}.`);
-  const { setup } = edit(draft, jobId);
-  if (setup.analysis.locked) throw new Error("These settings are locked.");
-  setup.analysis = { ...settings, locked: lock };
 }
 
 export function draftOutcomes(job: Job): string[] {
@@ -311,25 +280,6 @@ export function employersToAsk(state: DemoState, candidate: Candidate) {
   return candidate.profile.experience.slice(0, 2).filter((job) => job.company.trim() && !asked.has(job.company));
 }
 
-export function sendCheck(draft: DemoState, candidateId: string, employer: string): void {
-  const candidate = findCandidate(draft, candidateId);
-  const job = candidate?.profile.experience.find((item) => item.company === employer);
-  const { company } = workspace(draft);
-  if (!candidate || !job || !company) throw new Error("That employer is no longer on the candidate's profile.");
-  // The consents in the demo belong to its one signed-in candidate.
-  if (candidateId === JOHN && !draft.consents.find((consent) => consent.key === "hr_contact_dpdp")?.given) {
-    throw new Error(`${candidate.profile.name} has not agreed to their previous employers being contacted.`);
-  }
-  const token = newId("check");
-  const slug = employer.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  const hrEmail = `hr@${slug || "employer"}.example`;
-  draft.hiring.checks.push({ id: token, token, candidateId, employer, title: job.title, from: job.from, to: job.to, hrEmail, sentAt: now(), answeredAt: null, answers: {} });
-  sendEmail(draft, {
-    to: hrEmail, toName: `${employer} HR`, from: company.name, template: "employment_check",
-    data: { company: company.name, candidate: candidate.profile.name, candidateId, employer, link: `/verify-employment/${token}` },
-  });
-}
-
 export const CHECK_DONE = "This verification has already been completed. Thank you; nothing further is needed.";
 
 export function answerCheck(draft: DemoState, token: string, answers: Record<string, boolean>): void {
@@ -343,29 +293,9 @@ export function answerCheck(draft: DemoState, token: string, answers: Record<str
 
 // Joining a workspace ---------------------------------------------------------
 
-export function registerCompany(draft: DemoState, given: { name: string; email: string; company: string; industry: string }): void {
-  if (draft.companies.some((item) => item.name.toLowerCase() === given.company.toLowerCase())) {
-    throw new Error(`${given.company} is already registered. Choose another name.`);
-  }
-  const companyId = newId("co");
-  draft.companies.push({ id: companyId, name: given.company, industry: given.industry, location: "", about: "", culture: "", benefits: "" });
-  const owner = addOwner(draft, companyId, given.name, given.email);
-  acceptInvite(draft, owner.id);
-  buyPlan(draft, owner.id, "trial");
-  draft.session.company = owner.id;
-}
-
 /** The invitation behind a staff email, while the person it names still has an account. */
 export function staffInvitation(state: DemoState, emailId: string | null): { email: DemoEmail; member: StaffMember } | null {
   const email = state.emails.find((item) => item.id === emailId && item.template === "staff_invite");
   const member = state.staff.find((item) => item.email === email?.to && item.status !== "disabled");
   return email && member ? { email, member } : null;
-}
-
-/** Join, or come back to a workspace already joined, as the person the email was sent to. */
-export function acceptInvitation(draft: DemoState, emailId: string, name: string): void {
-  const found = staffInvitation(draft, emailId);
-  if (!found) throw new Error("This invitation is no longer valid. Ask for a new one.");
-  if (found.member.status === "invited") acceptInvite(draft, found.member.id, name);
-  draft.session.company = found.member.id;
 }

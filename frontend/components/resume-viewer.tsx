@@ -24,17 +24,12 @@ export interface ResumeDescriptor {
 }
 
 /**
- * Derive a display filename and a preview strategy from a storage URL.
- * Legacy `raw` uploads are frequently extension-less, those are optimistic
- * framing attempts, guarded by the load/timeout fallback below.
- */
-/**
  * Preview strategy for a stored MIME type, when the filename cannot decide.
  *
  * Private-storage object names carry no extension, so a DOCX whose original
- * filename was not recorded used to be classified "framable" and handed to an
- * iframe, which renders nothing. The MIME type recorded at upload is the more
- * reliable signal and is checked first.
+ * filename was not recorded would be handed to an iframe, which renders
+ * nothing. The MIME type recorded at upload is the more reliable signal and is
+ * checked first.
  */
 export function kindFromMimeType(mimeType?: string | null): ResumeKind | null {
   const value = (mimeType ?? "").toLowerCase().split(";")[0].trim();

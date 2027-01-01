@@ -154,7 +154,7 @@ const ROWS = [
 ];
 
 function route(path: string) {
-  if (path === "/jobs?include_archived=true") return Promise.resolve(JOBS);
+  if (path.startsWith("/jobs?")) return Promise.resolve(JOBS);
   if (path === "/companies/me/profile") return Promise.resolve({ company_name: "Acme" });
   if (path.endsWith("/access")) {
     return Promise.resolve({ permissions: [...granted.caps], job_role: "recruiter", reach: "assigned" });
@@ -229,11 +229,74 @@ describe("the job selector", () => {
     expect(screen.getByRole("option", { name: /Talent Partner.*archived/ })).toBeTruthy();
   });
 
+  it("opens a job older than the server's first page", async () => {
+    const many = Array.from({ length: 205 }, (_, n) => ({ ...JOBS[0], id: `job-${n}` }));
+    api.apiGet.mockImplementation((path: string) => {
+      if (!path.startsWith("/jobs?")) return route(path);
+      const query = new URLSearchParams(path.split("?")[1]);
+      const skip = Number(query.get("skip") ?? 0);
+      return Promise.resolve(many.slice(skip, skip + Number(query.get("limit") ?? 100)));
+    });
+    nav.search = "job=job-204";
+    render(<CandidateDashboard />);
+    await screen.findByText("Asha Applied");
+    expect(screen.queryByText("This job is not available")).toBeNull();
+  });
+
+  it("offers to read the jobs again when the list fails", async () => {
+    let down = true;
+    api.apiGet.mockImplementation((path: string) =>
+      path.startsWith("/jobs?") && down ? Promise.reject(new Error("The server is busy.")) : route(path)
+    );
+    render(<CandidateDashboard />);
+    expect(await screen.findByText("Your jobs could not be loaded")).toBeTruthy();
+    down = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Asha Applied")).toBeTruthy();
+    expect(screen.queryByText("Your jobs could not be loaded")).toBeNull();
+  });
+
   it("says so when the linked job is not one the caller can see", async () => {
     nav.search = "job=someone-elses";
     render(<CandidateDashboard />);
     expect(await screen.findByText("This job is not available")).toBeTruthy();
     expect(candidateCalls()).toEqual([]);
+  });
+});
+
+describe("the header search's link", () => {
+  const searches = () => candidateCalls().map((path) => new URLSearchParams(path.split("?")[1]).get("search"));
+
+  it("asks for the searched person only, says so, and can be cleared", async () => {
+    nav.search = "job=j2&search=Asha%20Applied";
+    const { rerender } = render(<CandidateDashboard />);
+    await screen.findByText("Asha Applied");
+    expect(searches().length).toBeGreaterThan(0);
+    expect(searches().every((name) => name === "Asha Applied")).toBe(true);
+    expect(screen.getByText('Only candidates whose name contains "Asha Applied" are shown.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show all candidates" }));
+    expect(nav.replace).toHaveBeenCalledWith("/org/candidates?job=j2", { scroll: false });
+    nav.search = "job=j2";
+    rerender(<CandidateDashboard />);
+    await waitFor(() => expect(searches().at(-1)).toBeNull());
+    expect(screen.queryByRole("button", { name: "Show all candidates" })).toBeNull();
+  });
+
+  it("follows a second search made from the same page", async () => {
+    nav.search = "job=j1&search=Asha";
+    const { rerender } = render(<CandidateDashboard />);
+    await screen.findByText("Asha Applied");
+    nav.search = "job=j1&search=Ravi";
+    rerender(<CandidateDashboard />);
+    await waitFor(() => expect(searches().at(-1)).toBe("Ravi"));
+  });
+
+  it("does not carry the name to another job", async () => {
+    nav.search = "job=j1&search=Asha";
+    render(<CandidateDashboard />);
+    fireEvent.change(await screen.findByLabelText("Job"), { target: { value: "j2" } });
+    expect(nav.replace).toHaveBeenCalledWith("/org/candidates?job=j2", { scroll: false });
   });
 });
 
@@ -345,7 +408,7 @@ describe("changing the job", () => {
     const { rerender } = render(<CandidateDashboard />);
     await waitFor(() => expect(answers.j1).toBeTruthy());
     await act(async () => answers.j1(rankedPage(ROWS)));
-    fireEvent.click(screen.getByRole("button", { name: "AI Match details for Asha Applied" }));
+    fireEvent.click(screen.getByRole("button", { name: /AI Match details for Asha Applied$/ }));
 
     nav.search = "job=j2";
     rerender(<CandidateDashboard />);

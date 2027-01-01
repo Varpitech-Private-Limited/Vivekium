@@ -12,9 +12,6 @@ export type ItemKind = "Must-have" | "Nice-to-have" | "Capability" | "AI skills"
 export type Reply = "Replied" | "Waiting" | "Not asked";
 export type Settled = "Meets the need" | "Please discuss";
 
-/** The grades best first, for ordering and for the meaning table. */
-export const GRADES: readonly Grade[] = ["Very High", "High", "Medium", "Low", "Not enough information"];
-
 export type Header = {
   title: string;
   company: string;

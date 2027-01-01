@@ -4,7 +4,6 @@
 // their stacked-card layout under `md`. Kept here so the table and the cards
 // render the same thing rather than two drifting copies.
 
-import * as React from "react";
 import { Check, X } from "lucide-react";
 
 import {
