@@ -251,6 +251,42 @@ describe("the job selector", () => {
   });
 });
 
+describe("the header search's link", () => {
+  const searches = () => candidateCalls().map((path) => new URLSearchParams(path.split("?")[1]).get("search"));
+
+  it("asks for the searched person only, says so, and can be cleared", async () => {
+    nav.search = "job=j2&search=Asha%20Applied";
+    const { rerender } = render(<CandidateDashboard />);
+    await screen.findByText("Asha Applied");
+    expect(searches().length).toBeGreaterThan(0);
+    expect(searches().every((name) => name === "Asha Applied")).toBe(true);
+    expect(screen.getByText('Only candidates whose name contains "Asha Applied" are shown.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show all candidates" }));
+    expect(nav.replace).toHaveBeenCalledWith("/org/candidates?job=j2", { scroll: false });
+    nav.search = "job=j2";
+    rerender(<CandidateDashboard />);
+    await waitFor(() => expect(searches().at(-1)).toBeNull());
+    expect(screen.queryByRole("button", { name: "Show all candidates" })).toBeNull();
+  });
+
+  it("follows a second search made from the same page", async () => {
+    nav.search = "job=j1&search=Asha";
+    const { rerender } = render(<CandidateDashboard />);
+    await screen.findByText("Asha Applied");
+    nav.search = "job=j1&search=Ravi";
+    rerender(<CandidateDashboard />);
+    await waitFor(() => expect(searches().at(-1)).toBe("Ravi"));
+  });
+
+  it("does not carry the name to another job", async () => {
+    nav.search = "job=j1&search=Asha";
+    render(<CandidateDashboard />);
+    fireEvent.change(await screen.findByLabelText("Job"), { target: { value: "j2" } });
+    expect(nav.replace).toHaveBeenCalledWith("/org/candidates?job=j2", { scroll: false });
+  });
+});
+
 describe("what the person may do on the chosen job", () => {
   it("follows the job, not the account: view alone offers no write and no report", async () => {
     granted.caps = new Set(["view_review_screen", "view_candidate_ratings"]);

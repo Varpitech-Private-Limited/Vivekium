@@ -19,8 +19,12 @@ import { cn } from "@/lib/utils";
 export const SELECT_CLASS =
   "h-10 w-full rounded-lg border border-input bg-surface px-3 text-sm transition-[border-color,box-shadow] duration-150 hover:border-field-hover focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-ring/30";
 
-/** `[job id or "", setter]`, read from and written to `?job=`. */
-export function useJobParam(): [string, (id: string) => void] {
+/**
+ * `[job id or "", setter, searched name or "", clear]`, read from and written
+ * to `?job=` and `&search=` (the header search's link). Choosing another job
+ * drops the name, which belonged to the job it was found in.
+ */
+export function useJobParam(): [string, (id: string) => void, string, () => void] {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -28,6 +32,7 @@ export function useJobParam(): [string, (id: string) => void] {
   const setJob = React.useCallback(
     (id: string) => {
       const next = new URLSearchParams(params.toString());
+      next.delete("search");
       if (id) next.set("job", id);
       else next.delete("job");
       const query = next.toString();
@@ -35,7 +40,9 @@ export function useJobParam(): [string, (id: string) => void] {
     },
     [params, pathname, router]
   );
-  return [current, setJob];
+  // 100 characters is the most the server takes, and it matches part of a name.
+  const search = (params.get("search") ?? "").trim().slice(0, 100);
+  return [current, setJob, search, () => setJob(current)];
 }
 
 /** The jobs the caller may see, the archived ones last: their candidates can
