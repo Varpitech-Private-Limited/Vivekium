@@ -97,7 +97,7 @@ Code comments and older documents cite these paths. Use this table to find where
 | Old path | Now |
 |---|---|
 | `docs/verification/<dated record>.md` | [verification/](verification/), moved 2026-12-19 |
-| `docs/engineering/rebuild-prompt.md`, `docs/engineering/rebuild/phase-*.md` | [rebuild/](rebuild/), moved 2026-12-19: the rebuild is released |
+| `docs/engineering/rebuild-prompt.md`, `docs/engineering/rebuild/phase-*.md` | [rebuild/](rebuild/), moved 2026-12-19: the rebuild is released; shortened to brief records 2027-01-01, full text `git show 6c681b6f:docs/history/rebuild/<file>` |
 | `docs/engineering/rebuild/sign-in-across-hosts.md` | [../architecture/sign-in-across-hosts.md](../architecture/sign-in-across-hosts.md) |
 | `docs/engineering/handoff/`, `docs/history/handoff/` | Removed 2027-01-01, the work shipped: `git show 6c681b6f:docs/history/handoff/EMAIL_MAILBOXES_AND_STRAFT_HANDOFF_2026-12-14.md` |
 | `docs/FINISH_REPORT.md`, `docs/FINISH_LEDGER.md` | [verification/FINISH_REPORT_2026-12-19.md](verification/FINISH_REPORT_2026-12-19.md), moved 2027-01-01; the ledger is in Git |

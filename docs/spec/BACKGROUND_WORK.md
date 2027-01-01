@@ -190,7 +190,7 @@ The sweep checks the row again just before it re-sends, and every write it makes
 
 - `GET /api/v1/job-status/resource/{resource_type}/{resource_id}`, `GET /api/v1/job-status/{job_id}`, `POST /api/v1/job-status/{job_id}/retry` (`api/job_status.py`). Rows are tenant rows under RLS; each names a `required_capability` checked through RBAC per request (none named means only the user who started it); every refusal is a 404. A candidate-owned or platform job carries the all-zero tenant (the bypass scope's), so it is no company's row and is not readable here: the domain endpoint that has authorised its own resource calls `jobs.latest` and `jobs.public_view`.
 - `percent` exists only when a task reported a measurable `done` and `total` through `ctx.stage(...)`. `estimate` exists only while running and only when at least 5 of the last 20 finished runs of the same kind support a middle-half range. Otherwise the screen says "Time estimate unavailable".
-- No screen shows these rows: the component that did (`job-status.tsx`) was removed on 2027-01-01 because no page rendered it.
+- No screen shows these rows: the component that did (`job-status.tsx`) was removed on 2026-12-23 because no page rendered it.
 - A `bind=True` task reports its stage with `ctx.stage("Reading the repository", done=2, total=5)`. It does nothing for an untracked run.
 
 ### 10.7 Debugging a job that did not finish

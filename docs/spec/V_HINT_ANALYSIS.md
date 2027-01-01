@@ -1,6 +1,6 @@
 # V-HINT Analysis
 
-**Status:** current. Report 5.0, the Version 14 report, built 2026-12-28 on branch `lane/grading-report-v14` (Final Build Document items 1, 3 to 7 and 17, sections 7 and 8); not yet released, no live evidence in `docs/verification/`. **Reviewed:** 2026-12-28 against `services/vhint/`, `schemas/vhint_report_v14.py` and the Version 14 sample. Report 4.0, which it replaces: [record](../history/removal-vhint-report-4-2026-12-28.md).
+**Status:** current. Report 5.0, the Version 14 report, built 2026-12-28 on branch `lane/grading-report-v14` (Final Build Document items 1, 3 to 7 and 17, sections 7 and 8); released 2026-12-28 (register W-121, [evidence](../verification/FINAL_BUILD_RELEASE_2026-12-28.md)). **Reviewed:** 2026-12-28 against `services/vhint/`, `schemas/vhint_report_v14.py` and the Version 14 sample. Report 4.0, which it replaces: [record](../history/removal-vhint-report-4-2026-12-28.md).
 **Source:** the Final Build Document of 27 December 2026 and its Version 14 sample report, which replace every earlier specification where they conflict; the earlier decisions are V-01 to V-58 and W-94 to W-106 in [../decisions/REGISTER.md](../decisions/REGISTER.md). Code cites the section numbers of this page.
 
 ## 1. What it is

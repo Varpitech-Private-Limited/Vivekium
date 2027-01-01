@@ -11,7 +11,7 @@ Provenance only, never instructions. Owner, 2027-01-01: remove old, dead and use
 - **Symbols and one setting:** the context slot budgets, the router's provider write-off, Miti's claim attribution and tier modifiers, the interview turn and end events, the evaluation metrics nobody reported, `EMBEDDING_DIMENSIONS`, and about 200 constants, schemas and helpers.
 - **Dependencies:** `langchain` (only `langgraph` is imported), `aiosqlite`, and `ffmpeg` in the backend image (its last user, the recording pipeline, went with W-106).
 - **Images:** `frontend/pk-login3.png`, and `banner300.jpeg`, `logo300.jpeg`, `vhint-report-full.webp`, `vhint-report-short.webp`, `vivekium-logo.webp` in `frontend/public/brand/`. No page or email ever linked to them.
-- **Papers:** the ledger and the screenshots of the 2026-12-19 finish run, the shipped mailbox handoff, `rebuild/phase-0.md`, and the raw artifacts of `diagnostics/` and `baseline/`.
+- **Papers:** the ledger and the screenshots of the 2026-12-19 finish run, the shipped mailbox handoff, `rebuild/phase-0.md` (phases 1 to 4 and the kickoff prompt are now brief records), and the raw artifacts of `diagnostics/` and `baseline/`.
 
 **Replaced by.** Nothing. `backend/tests/test_dead_code_2027_removed.py` keeps the modules gone; `test_dead_routes_removed.py` keeps the routes gone.
 
