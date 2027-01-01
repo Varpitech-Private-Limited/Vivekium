@@ -7,15 +7,18 @@ import type { PlanQuote } from "@/lib/types";
 /** One plan on the company's billing page. A First Time Purchase the company has used stays visible and cannot be bought. */
 export function PlanCard({
   plan,
+  chosen = false,
   disabled,
   onBuy,
 }: {
   plan: PlanQuote;
+  /** The plan the company pressed Buy Now for on the website. */
+  chosen?: boolean;
   disabled: boolean;
   onBuy: (plan: PlanQuote) => void;
 }) {
   return (
-    <div className="flex flex-col rounded-xl border border-border bg-surface p-4">
+    <div className={`flex flex-col rounded-xl bg-surface p-4 ${chosen ? "border-2 border-brand-600" : "border border-border"}`}>
       <h3 className="flex flex-wrap items-center justify-between gap-2 font-semibold">
         {plan.name}
         {plan.one_time ? <Badge variant="outline">{FIRST_TIME_PURCHASE}</Badge> : null}
@@ -32,7 +35,7 @@ export function PlanCard({
       </p>
       <Button
         className="mt-4 w-full"
-        variant="outline"
+        variant={chosen ? "default" : "outline"}
         disabled={disabled || !plan.available}
         onClick={() => onBuy(plan)}
       >

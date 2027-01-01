@@ -176,6 +176,7 @@ export function RegisterFlow() {
 
   return (
     <AuthShell
+      backToHome
       title={contexts ? "Choose your workspace" : "Create your account"}
       description={
         contexts

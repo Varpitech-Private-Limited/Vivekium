@@ -20,14 +20,14 @@ describe("proxy across hosts", () => {
   });
 
   it("sends every product page on the business site to the product host", () => {
-    for (const path of ["/org", "/portal?a=1", "/register?next=%2Forg", "/company/register", "/apply/x"]) {
+    for (const path of ["/org", "/portal?a=1", "/register?next=%2Forg", "/company/register?plan=growth", "/org/billing?plan=growth", "/apply/x"]) {
       expect(go("vivekium.com", path)).toBe(`https://app.vivekium.com${path}`);
     }
   });
 
   it("sends the sign-in pages on the product host to the business site", () => {
     expect(go("app.vivekium.com", "/login?next=%2Forg")).toBe("https://vivekium.com/login?next=%2Forg");
-    expect(go("app.vivekium.com", "/company/login")).toBe("https://vivekium.com/company/login");
+    expect(go("app.vivekium.com", "/company/login?plan=growth")).toBe("https://vivekium.com/company/login?plan=growth");
   });
 
   it("opens the product for the prefixed session cookie", () => {

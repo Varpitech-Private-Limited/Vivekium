@@ -150,6 +150,53 @@ describe("register your company", () => {
     expect(posted().filter((path) => path.startsWith("/billing"))).toEqual([]);
   });
 
+  it("carries the plan through every step, to sign-in and across a reload", async () => {
+    window.history.replaceState({}, "", "/company/register?plan=starter");
+    serve();
+    const first = render(<CompanyRegisterFlow />);
+    await screen.findByLabelText("First name");
+    expect(screen.getByRole("link", { name: "Client login" }).getAttribute("href")).toBe("/company/login?plan=starter");
+    expect(screen.getByRole("link", { name: "Back to Home" }).getAttribute("href")).toBe("https://vivekium.com/");
+    first.unmount();
+
+    stage = { stage: "verify_email", email: "founder@circa.com" };
+    render(<CompanyRegisterFlow />);
+    fireEvent.change(await screen.findByLabelText("Security code"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify email" }));
+    expect(await screen.findByRole("heading", { name: "Pay for the Starter plan" })).toBeTruthy();
+    cleanup();
+
+    stage = { stage: "done" };
+    render(<CompanyRegisterFlow />);
+    expect((await screen.findByRole("link", { name: "Go to company login" })).getAttribute("href")).toBe(
+      "/company/login?plan=starter",
+    );
+  });
+
+  it("offers every plan when the address names one that is not published", async () => {
+    window.history.replaceState({}, "", "/company/register?plan=platinum");
+    stage = { stage: "choose_pack", email: "founder@circa.com", company_name: "Circa Corp" };
+    serve();
+    render(<CompanyRegisterFlow />);
+    expect(await screen.findAllByRole("button", { name: /^Buy / })).toHaveLength(2);
+    expect(screen.getByRole("heading", { name: "Choose your plan" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says a refused Trial in the server's words and keeps the other plans", async () => {
+    window.history.replaceState({}, "", "/company/register?plan=trial");
+    stage = { stage: "choose_pack", email: "founder@circa.com", company_name: "Circa Corp" };
+    serve({
+      "/company-onboarding/purchase": () => {
+        throw new ApiError(422, {}, "The Trial is available once for each company.");
+      },
+    });
+    render(<CompanyRegisterFlow />);
+    fireEvent.click(await screen.findByRole("button", { name: "Buy Trial" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("The Trial is available once for each company.");
+    expect((screen.getByRole("button", { name: "Buy Starter" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("does not invite a second payment when the verify call fails after Razorpay took the money", async () => {
     stage = { stage: "choose_pack", email: "founder@circa.com", company_name: "Circa Corp" };
     serve({
