@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AlertCircle, ArrowLeft, RotateCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { isChunkLoadFailure, reloadOnChunkFailure } from "@/lib/chunk-reload";
 import { cn } from "@/lib/utils";
 
 /**
@@ -27,7 +28,9 @@ import { cn } from "@/lib/utils";
  *
  * 2. IT ALWAYS OFFERS A WAY OUT, and two of them. `reset()` re-renders the
  *    segment, which is the right first move for a transient fault and costs
- *    nothing. The second is a link somewhere that is known to work, because a
+ *    nothing. A chunk that failed to load cannot be rendered again, so for that
+ *    the page reloads itself once and the button reloads it after that.
+ *    The second is a link somewhere that is known to work, because a
  *    retry that keeps failing is a trap, and the boundary cannot know whether
  *    the fault is transient.
  *
@@ -67,6 +70,8 @@ export function RouteError({
     }
   }, [error, surface]);
 
+  React.useEffect(() => reloadOnChunkFailure(error), [error]);
+
   return (
     <div
       role="alert"
@@ -90,7 +95,7 @@ export function RouteError({
       </p>
 
       <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-        <Button onClick={reset} className="gap-2">
+        <Button onClick={isChunkLoadFailure(error) ? () => window.location.reload() : reset} className="gap-2">
           <RotateCw className="h-4 w-4" aria-hidden="true" />
           Try again
         </Button>

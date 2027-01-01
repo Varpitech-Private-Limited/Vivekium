@@ -13,6 +13,7 @@ Design authority: [../../DESIGN.md](../../DESIGN.md) and [../../PRODUCT.md](../.
 - A poll of something the user picks (a thread) passes `subject` to `useVisibleInterval`, so a stop or backoff earned by one is not carried to the next. A load whose inputs change (job, candidate, thread, filter, page) drops an answer that arrives after a newer request: a ticket or a ref of what is on screen, as `app/(super-admin)/admin/bookings/page.tsx` does.
 - A page that reads a fresh answer the shell also shows (the billing overview, the unread updates count) announces it through `lib/shell-events.ts` instead of the shell asking again.
 - The first `/auth/me` answers only 401 or 403 with a sign-out; a 5xx or a dropped connection shows "We could not reach the server" and retries (`lib/auth-context.tsx`). A logout the server did not confirm is retried once, then said, and the page stays. The browser draws a radar spoke from the band word (`bandRadius`); no index travels for it.
+- A JavaScript chunk that fails to load is handled in one place, `lib/chunk-reload.ts`: the error screens (`RouteError`, `app/global-error.tsx`) reload the page once per address, and after that "Try again" loads it again, because rendering again cannot bring back a failed module. With session storage off nothing reloads by itself. The interview writes its draft to this browser as the page goes away.
 
 ## Permissions in the UI
 

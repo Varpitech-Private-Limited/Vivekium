@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ProctoringProvider } from "@/components/proctoring/proctoring-context";
 import { ApiError } from "@/lib/api";
-import { draftKey } from "@/lib/assessment/autosave";
+import { AUTOSAVE_DEBOUNCE_MS, draftKey } from "@/lib/assessment/autosave";
 import type {
   AnswerBehaviour,
   InterviewClock,
@@ -437,6 +437,32 @@ describe("reload", () => {
         text: "Draft",
       })
     );
+  });
+});
+
+describe("the last words before the page goes away", () => {
+  const kept = () => JSON.parse(window.localStorage.getItem(draftKey(LINK, TURN_KEY)) ?? "{}").text;
+
+  it.each([
+    ["the page reloads", () => window.dispatchEvent(new Event("pagehide"))],
+    ["the screen fails and is replaced", cleanup],
+  ])("are kept when %s", async (_name, leave) => {
+    server([interview()]);
+    mount();
+    fireEvent.change(await screen.findByLabelText("Your answer"), { target: { value: "Just typed" } });
+    leave();
+    expect(kept()).toBe("Just typed");
+  });
+
+  it("are kept while the answer is on its way", async () => {
+    window.localStorage.setItem(draftKey(LINK, TURN_KEY), JSON.stringify({ text: "Sent" }));
+    server([interview()]);
+    mount();
+    await waitFor(() => expect(box().value).toBe("Sent"));
+    apiPost.mockImplementation(() => new Promise(() => undefined));
+    fireEvent.click(sendButton());
+    await act(() => new Promise((resolve) => setTimeout(resolve, AUTOSAVE_DEBOUNCE_MS + 100)));
+    expect(kept()).toBe("Sent");
   });
 });
 
