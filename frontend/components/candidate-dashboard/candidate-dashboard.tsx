@@ -152,7 +152,7 @@ function AddCandidatesSheet({
 }
 
 export function CandidateDashboard() {
-  const { jobs, loading: jobsLoading, error: jobsError } = useVisibleJobs();
+  const { jobs, loading: jobsLoading, error: jobsError, reload: reloadJobs } = useVisibleJobs();
   const [jobParam, setJobParam, search, clearSearch] = useJobParam();
   // The URL's job when it is one the caller can see, otherwise the newest
   // job. An unknown id is said out loud below rather than silently swapped.
@@ -226,7 +226,15 @@ export function CandidateDashboard() {
       {jobsLoading ? (
         <LoadingRows rows={3} label="Loading your jobs" />
       ) : jobsError ? (
-        <ErrorState title="Your jobs could not be loaded" description={jobsError} />
+        <ErrorState
+          title="Your jobs could not be loaded"
+          description={jobsError}
+          action={
+            <Button variant="outline" onClick={reloadJobs}>
+              Try again
+            </Button>
+          }
+        />
       ) : jobs.length === 0 ? (
         <EmptyState icon={Users} title="No jobs yet" description="Jobs appear here when you are added to the team." />
       ) : unknownJob ? (

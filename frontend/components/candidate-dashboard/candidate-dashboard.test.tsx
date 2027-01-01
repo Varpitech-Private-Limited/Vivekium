@@ -243,6 +243,19 @@ describe("the job selector", () => {
     expect(screen.queryByText("This job is not available")).toBeNull();
   });
 
+  it("offers to read the jobs again when the list fails", async () => {
+    let down = true;
+    api.apiGet.mockImplementation((path: string) =>
+      path.startsWith("/jobs?") && down ? Promise.reject(new Error("The server is busy.")) : route(path)
+    );
+    render(<CandidateDashboard />);
+    expect(await screen.findByText("Your jobs could not be loaded")).toBeTruthy();
+    down = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Asha Applied")).toBeTruthy();
+    expect(screen.queryByText("Your jobs could not be loaded")).toBeNull();
+  });
+
   it("says so when the linked job is not one the caller can see", async () => {
     nav.search = "job=someone-elses";
     render(<CandidateDashboard />);

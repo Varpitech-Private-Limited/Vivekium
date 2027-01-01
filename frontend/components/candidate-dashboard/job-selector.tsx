@@ -52,13 +52,17 @@ export function useVisibleJobs(): {
   jobs: Job[];
   loading: boolean;
   error: string | null;
+  reload: () => void;
 } {
   const [jobs, setJobs] = React.useState<Job[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+  const [attempt, setAttempt] = React.useState(0);
   React.useEffect(() => {
     let active = true;
     const leaving = new AbortController();
+    setLoading(true);
+    setError(null);
     fetchAllJobs(leaving.signal)
       .then(
         (list) =>
@@ -75,8 +79,8 @@ export function useVisibleJobs(): {
       active = false;
       leaving.abort();
     };
-  }, []);
-  return { jobs, loading, error };
+  }, [attempt]);
+  return { jobs, loading, error, reload: () => setAttempt((n) => n + 1) };
 }
 
 export function JobSelector({
