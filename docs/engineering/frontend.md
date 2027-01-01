@@ -25,7 +25,7 @@ Design authority: [../../DESIGN.md](../../DESIGN.md) and [../../PRODUCT.md](../.
 ## Copy
 
 - No number ever appears beside an assessment: grades are words. A countdown shown as `m:ss` is a deadline, not an assessment number.
-- No em dash anywhere, including seeded and generated content. Never name a storage vendor in user copy. Page titles do not repeat the site name (`%s | Vivekium`).
+- No em dash anywhere, including seeded and generated content. Never name a storage vendor in user copy. Page titles do not repeat the site name (`%s | Vivekium`), and every signed-in page has its own (`lib/page-titles.test.ts`): a small `layout.tsx` beside a Client Component page.
 - Use only the recruiter vocabulary of decision P-05. `lib/user-facing-copy.test.ts` reads structure and asserts a floor on what it swept.
 - A promise printed on a control is a claim about the code. A failed read is never rendered as an empty answer; `apiErrorMessage` reads the server's `detail`.
 - A deleted feature leaves no screen, route, nav entry or string. A server sentence is shown verbatim, never paraphrased.
