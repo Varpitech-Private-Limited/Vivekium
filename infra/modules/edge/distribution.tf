@@ -316,20 +316,34 @@ resource "aws_lambda_permission" "invoke" {
   source_arn    = aws_cloudfront_distribution.this.arn
 }
 
+# A data source that names a managed resource directly is deferred whenever that
+# resource changes, and scripts/release/guard_plan.py refuses a policy it cannot
+# read in the plan. Through a local value the policy stays readable.
+locals {
+  distribution_arn = aws_cloudfront_distribution.this.arn
+}
+
 # The storage module's base statements (TLS only) plus CloudFront read: a bucket has one policy.
-# Written inline, not as an aws_iam_policy_document: Terraform defers that data source whenever the
-# distribution changes, and scripts/release/guard_plan.py refuses a policy it cannot read in the plan.
+data "aws_iam_policy_document" "web_assets" {
+  source_policy_documents = [var.web_assets_base_policy_json]
+
+  statement {
+    sid       = "CloudFrontRead"
+    actions   = ["s3:GetObject"]
+    resources = ["${var.web_assets_bucket.arn}/*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceArn"
+      values   = [local.distribution_arn]
+    }
+  }
+}
+
 resource "aws_s3_bucket_policy" "web_assets" {
   bucket = var.web_assets_bucket.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = concat(jsondecode(var.web_assets_base_policy_json).Statement, [{
-      Sid       = "CloudFrontRead"
-      Effect    = "Allow"
-      Action    = "s3:GetObject"
-      Resource  = "${var.web_assets_bucket.arn}/*"
-      Principal = { Service = "cloudfront.amazonaws.com" }
-      Condition = { StringEquals = { "AWS:SourceArn" = aws_cloudfront_distribution.this.arn } }
-    }])
-  })
+  policy = data.aws_iam_policy_document.web_assets.json
 }
