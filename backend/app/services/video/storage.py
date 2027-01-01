@@ -50,14 +50,7 @@ def abort_multipart(*, key: str, upload_id: str) -> None:
         raise _error("AbortMultipartUpload", exc) from exc
 
 
-
 # ── Reads and verified deletion ──────────────────────────────────────────────
-
-
-def exists(key: str) -> bool:
-    """Whether an object is at `key`, by the strict HEAD below: a denied HEAD
-    raises rather than reading as absent."""
-    return head_size(key) is not None
 
 
 #: The answers S3 gives a HEAD on a key that is not there. Nothing else means

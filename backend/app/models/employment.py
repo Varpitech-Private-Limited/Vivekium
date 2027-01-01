@@ -104,34 +104,3 @@ class CandidateEmployment(Base, UUIDPKMixin, CreatedAtMixin):
     #: recruiter is asking a specific person to confirm a specific claim.
     hr_name: Mapped[str] = mapped_column(String(200), nullable=False)
     hr_email: Mapped[str] = mapped_column(String(320), nullable=False)
-
-
-class EmploymentHistoryLocked(RuntimeError):
-    """A write was attempted after final submission.
-
-    Raised by the service layer so a route can answer 409 with a sentence the
-    candidate can act on. The database refuses the same write independently;
-    this exists so the refusal has an explanation, not so it has a gate.
-    """
-
-
-def finalized(candidate) -> bool:
-    """Whether this candidate's employment history is closed to edits.
-
-    One reading of the stamp, shared by every caller, so a route cannot invent
-    a second definition of "submitted".
-    """
-    return getattr(candidate, "employment_history_finalized_at", None) is not None
-
-
-def bgv_required(candidate) -> bool:
-    """Whether an offer to this candidate must wait for verification.
-
-    NOT the same question as "has this candidate any employment rows". A
-    candidate who has answered `fresher` is never blocked, and a candidate who
-    has not answered at all is not blocked either: the absence of an answer is
-    an unanswered question, and refusing an offer over it would let an
-    unfinished profile field end somebody's candidacy. What blocks is an
-    explicit `experienced`, which is a statement the candidate made.
-    """
-    return getattr(candidate, "employment_background", None) == BACKGROUND_EXPERIENCED

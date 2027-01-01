@@ -385,10 +385,6 @@ def _system(
 # ── Shared validators ────────────────────────────────────────────────────────
 
 
-def _normalised(text: str) -> str:
-    return " ".join(str(text or "").split()).casefold()
-
-
 def _name_defects(name: str, location: str) -> list[Defect]:
     defects: list[Defect] = []
     if not name:

@@ -696,13 +696,13 @@ def test_every_task_has_a_cost_ceiling_above_its_own_worst_case() -> None:
 
     A ceiling below what a legitimate maximal call costs would refuse ordinary
     work, which is exactly the failure `reliability/budget.py` warns about. The
-    worst case is a prompt filling the whole context budget plus the task's own
+    worst case is the W4.4 prompt allowance (14k tokens) plus the task's own
     output ceiling.
     """
     for task, model in sorted(llm_providers.MODEL_FOR_TASK.items()):
         worst_case = llm_providers.estimate_cost_usd(
             model,
-            context_budget.TOTAL_CONTEXT_BUDGET_TOKENS,
+            14336,
             llm_providers.max_tokens_for(task),
         )
         ceiling = llm_providers.cost_ceiling_for(task)

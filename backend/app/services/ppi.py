@@ -80,7 +80,6 @@ __all__ = [
     "RUBRIC_SCORED_CATEGORIES",
     "is_forbidden_competency",
     "load_framework",
-    "requirement_word",
 ]
 
 # ── Aspects ──────────────────────────────────────────────────────────────────
@@ -109,7 +108,6 @@ CATEGORY_LABELS: dict[str, str] = {
 RUBRIC_SCORED_CATEGORIES: frozenset[str] = frozenset(
     {CATEGORY_MUST_HAVE, CATEGORY_NICE_TO_HAVE}
 )
-
 
 
 # ── The Culture refusal (spec §5) ────────────────────────────────────────────
@@ -205,20 +203,6 @@ async def load_framework(session: AsyncSession, job_id: Any) -> list[JobCompeten
         )
     ).scalars().all()
     return sorted(rows, key=lambda row: (CATEGORIES.index(row.category), row.ordinal))
-
-
-def requirement_word(required_level: Any) -> str:
-    """The required level as a WORD.
-
-    An integer here would be a number crossing an agent boundary on its way
-    towards a report, and the point at which it stops being convertible is the
-    point at which somebody renders it. The internal score exists so the radar
-    has a radius; nothing downstream of this artifact needs it.
-    """
-    for label, score in REQUIRED_LEVEL_SCORES.items():
-        if score == required_level:
-            return label
-    return GRADE_MATCHING
 
 
 # Import-time integrity checks.

@@ -759,9 +759,7 @@ def test_a_job_may_hold_several_interview_managers() -> None:
         if assignment == "interview_manager"
     ]
     assert len(interview_managers) >= 2
-    assert not rbac.assignment_is_singular("interview_manager")
-    assert rbac.assignment_is_singular(rbac.ASSIGNMENT_RECRUITER)
-    assert rbac.assignment_is_singular(rbac.ASSIGNMENT_HIRING_MANAGER)
+    assert rbac.SINGULAR_ASSIGNMENTS == {rbac.ASSIGNMENT_RECRUITER, rbac.ASSIGNMENT_HIRING_MANAGER}
 
 
 # ── 7. The Interview Manager's eleven restrictions (RBAC 13.5) ───────────────

@@ -42,18 +42,6 @@ class Evidence(_Strict):
     text: str
 
 
-#: The words after the source of an evidence line, as the page says them. What
-#: was seen in the assessment names its own place, so it has none.
-EVIDENCE_STANDING = {
-    "Verified": "verified",
-    "Candidate-reported": "as the candidate stated it",
-    "Employer-reported": "as the employer reported it",
-    "Document-supported": "supported by a document",
-    "Pending": "not confirmed yet",
-    "Contradictory": "does not agree with other evidence",
-}
-
-
 class Line(_Strict):
     name: str
     grade: Match

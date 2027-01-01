@@ -39,12 +39,10 @@ from app.services.login_context import (
     ContextTokenConsumed,
     ContextTokenInvalid,
     ContextUserMismatch,
-    UserNotFound,
     decode_context_token,
     eligible_login_users,
     make_context_token,
     portal_for_role,
-    resolve_login,
 )
 
 OWNER_EMAIL = "owner@vivekium.test"
@@ -71,34 +69,10 @@ def test_portal_mapping() -> None:
         assert portal_for_role(role) == PORTAL_ORG
 
 
-def test_single_user_resolves_to_session_shape() -> None:
-    user = make_user()
-    resolution = resolve_login([user], owner_email=OWNER_EMAIL)
-    assert resolution.user is user
-    assert resolution.is_multi is False
-    assert resolution.contexts == []
-
-
-def test_multiple_users_resolve_to_contexts_shape() -> None:
-    a = make_user(role=Role.recruiter, tenant_id=uuid.uuid4())
-    b = make_user(role=Role.hr_manager, tenant_id=uuid.uuid4())
-    resolution = resolve_login([a, b], owner_email=OWNER_EMAIL)
-    assert resolution.user is None
-    assert resolution.is_multi is True
-    assert resolution.contexts == [a, b]
-
-
 def test_disabled_users_are_filtered_out() -> None:
     active = make_user()
     disabled = make_user(status=UserStatus.disabled)
-    assert resolve_login([active, disabled], owner_email=OWNER_EMAIL).user is active
-
-
-def test_nobody_eligible_raises_user_not_found() -> None:
-    with pytest.raises(UserNotFound):
-        resolve_login([make_user(status=UserStatus.disabled)], owner_email=OWNER_EMAIL)
-    with pytest.raises(UserNotFound):
-        resolve_login([], owner_email=OWNER_EMAIL)
+    assert eligible_login_users([active, disabled], owner_email=OWNER_EMAIL) == [active]
 
 
 def test_invited_users_are_eligible() -> None:
@@ -110,7 +84,7 @@ def test_a_fake_owner_is_treated_as_nonexistent() -> None:
     impostor = make_user(role=Role.super_admin, email="evil@example.com")
     assert eligible_login_users([impostor], owner_email=OWNER_EMAIL) == []
     org = make_user(role=Role.client, tenant_id=uuid.uuid4())
-    assert resolve_login([impostor, org], owner_email=OWNER_EMAIL).user is org
+    assert eligible_login_users([impostor, org], owner_email=OWNER_EMAIL) == [org]
 
 
 def test_the_real_owner_is_eligible_case_insensitively() -> None:

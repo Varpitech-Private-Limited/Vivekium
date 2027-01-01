@@ -70,7 +70,6 @@ import uuid
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime as datetime_type
-from datetime import timezone
 from decimal import Decimal
 from typing import Any
 
@@ -88,7 +87,6 @@ from app.config.llm_providers import (
 )
 from app.models.cost import (
     COST_BASIS_ESTIMATED,
-    COST_BASIS_FINALIZED,
     AssessmentCostRecord,
 )
 
@@ -879,46 +877,3 @@ async def pricing_tier_for(
     if found is None:
         return None
     return ROLE_STEM if found.role_classification == ROLE_STEM else ROLE_NON_STEM
-
-
-async def finalize(
-    session: AsyncSession,
-    *,
-    link_id: uuid.UUID,
-    media_cost_usd: Decimal | None = None,
-    proctoring_cost_usd: Decimal | None = None,
-    note: str | None = None,
-) -> bool:
-    """Write real figures over the estimate for one application.
-
-    Nothing calls this yet, and that is deliberate rather than an oversight.
-    The two costs it exists to carry are not measurable per assessment today:
-    the media vendor's invoice arrives per account per month, not per candidate. What
-    this provides is the SHAPE that makes those figures writable the day
-    somebody has them, without a migration and without the estimate having been
-    presented as a fact in the meantime.
-
-    A None argument leaves its column alone, so the two costs can be settled
-    independently. `cost_basis` only flips to `finalized` when at least one real
-    figure has actually been written.
-    """
-    row = (
-        await session.execute(
-            select(AssessmentCostRecord).where(
-                AssessmentCostRecord.job_candidate_link_id == link_id
-            )
-        )
-    ).scalars().first()
-    if row is None:
-        return False
-    if media_cost_usd is not None:
-        row.media_cost_usd = _money(media_cost_usd)
-    if proctoring_cost_usd is not None:
-        row.proctoring_cost_usd = _money(proctoring_cost_usd)
-    if note is not None:
-        row.notes = note
-    if media_cost_usd is not None or proctoring_cost_usd is not None:
-        row.cost_basis = COST_BASIS_FINALIZED
-        row.finalized_at = datetime_type.now(timezone.utc)
-    await session.flush()
-    return True

@@ -56,7 +56,7 @@ from app.services.activity.events import (
 # function where it asked for a module. claude.md records this exact trap from
 # the Miti test harness; here it would break `stream.py`'s own import.
 from app.services.activity.render import render as render_line
-from app.services.activity.stream import ActivityStream, idle_payload
+from app.services.activity.stream import ActivityStream
 from app.services.activity.workflows import WORKFLOWS, Workflow, workflow_for
 
 __all__ = [
@@ -81,7 +81,6 @@ __all__ = [
     "UnknownTask",
     "WORKFLOWS",
     "Workflow",
-    "idle_payload",
     "render_line",
     "workflow_for",
 ]

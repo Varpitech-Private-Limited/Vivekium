@@ -134,7 +134,6 @@ LEADERSHIP_NEED_SOURCES: tuple[str, ...] = (
     "leadership_functional_head",
 )
 MAX_LEADERSHIP_NEEDS = 4
-NEED_SOURCES: tuple[str, ...] = LEADERSHIP_NEED_SOURCES
 
 # ── Grounding and tags ───────────────────────────────────────────────────────
 

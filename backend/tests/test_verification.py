@@ -1,4 +1,4 @@
-"""The domain critics: what they refuse, and the two spec checks they replace.
+"""The domain critics: what they refuse.
 
 A verifier is only worth having if it fails the outputs a human reviewer would
 fail and passes the ones they would pass. Both directions are asserted here,
@@ -8,7 +8,6 @@ critic at all -- and only one of those two failure modes is visible in
 production.
 """
 from __future__ import annotations
-
 
 import pytest
 
@@ -51,45 +50,20 @@ def test_a_verdict_hands_itself_to_the_loop_as_a_critique() -> None:
     assert base.verdict("v", []).to_critique().ok
 
 
-def test_combining_verdicts_accumulates_cost_rather_than_resetting_it() -> None:
-    merged = base.combine(
-        "all",
-        [
-            base.verdict("a", [base.medium("i", "l", "d", "r")]),
-            base.verdict("b", [base.medium("i", "l", "d", "r")]),
-            base.verdict("c", [base.medium("i", "l", "d", "r")]),
-        ],
-    )
-    assert not merged.passed
-
-
 # ── generic language ─────────────────────────────────────────────────────────
 
 
 def test_filler_is_caught_and_real_content_is_not() -> None:
-    """Calibration matters more than coverage.
-
-    A detector that fires on genuine content teaches its callers to ignore it,
-    which is worse than not having one.
-    """
-    assert generic_language.findings("A proven track record of delivery.", location="x")
-    assert not generic_language.findings(
-        "Led the shard rebalance after the Kafka consumer group stalled.",
-        location="x",
+    """A detector that fires on genuine content teaches its callers to ignore
+    it, which is worse than not having one."""
+    assert generic_language.matched_phrases("A proven track record of delivery.")
+    assert not generic_language.matched_phrases(
+        "Led the shard rebalance after the Kafka consumer group stalled."
     )
 
 
 def test_cosmetic_rewording_does_not_evade_the_detector() -> None:
-    assert generic_language.findings("They are a Strong  Communicator!", location="x")
-
-
-def test_the_rate_metric_counts_outputs_not_occurrences() -> None:
-    """Two filler phrases in one remark is one bad remark."""
-    texts = [
-        "A team player and a quick learner.",
-        "Rebuilt the ingestion path after the regional failover.",
-    ]
-    assert generic_language.rate(texts) == 0.5
+    assert generic_language.matched_phrases("They are a Strong  Communicator!")
 
 
 # ── contradiction ────────────────────────────────────────────────────────────

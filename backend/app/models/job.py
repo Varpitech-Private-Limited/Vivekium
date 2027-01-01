@@ -34,10 +34,6 @@ REPORTING_TO_OPTIONS: tuple[str, ...] = (
     "Others",
 )
 
-#: The sentinel the UI sends when the recruiter chooses to type their own
-#: value. It is never itself stored as the reporting line.
-REPORTING_TO_OTHER = "Others"
-
 #: `jobs.skills_draft_status` (0118). Mirrored by `ck_jobs_skills_draft_status`.
 SKILLS_DRAFT_NOT_STARTED = "not_started"
 SKILLS_DRAFT_DRAFTING = "drafting"

@@ -3,11 +3,10 @@ from datetime import datetime
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.proctoring import ProctoringReportOut, ProctoringStateOut
 from app.schemas.reports import NumberFreeDelivery
-from app.services.assessment_formats import types as question_types
 from app.services.ppi import CATEGORIES
 
 
@@ -507,30 +506,6 @@ class AnswerBehaviourIn(BaseModel):
 # `ConversationOut`) live in `schemas/assessment_conversation.py` with the
 # routes that speak them (2026-09-24). `ConversationAnswerEditIn` is DELETED:
 # past answers are viewable and never editable (Appendix B section 3).
-
-
-class QuestionOut(BaseModel):
-    """The question on screen, as the candidate may see it (formats spec 5).
-
-    `payload` is the CANDIDATE VIEW (`assessment_formats.types.candidate_view`):
-    an MCQ's options in this candidate's order and no correct id, a
-    fill-blank's template and blank sizes and no accepted answers, a coding
-    question's language and starter code and no expected approach. The answer
-    key never crosses this boundary.
-    """
-
-    id: uuid.UUID
-    question_type: str
-    payload: dict[str, Any] = {}
-    #: Suggested time, shown as guidance. Navigation, not a score.
-    time_allocation_seconds: int
-
-    @field_validator("question_type")
-    @classmethod
-    def _known_type(cls, value: str) -> str:
-        if value not in question_types.QUESTION_TYPES:
-            raise ValueError(f"unknown question type {value!r}")
-        return value
 
 
 class TranscriptAnswerDetailOut(BaseModel):

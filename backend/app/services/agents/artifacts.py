@@ -75,8 +75,6 @@ READABLE_STATUSES: frozenset[str] = frozenset({STATUS_PUBLISHED, STATUS_LOCKED})
 
 # ── Classification ───────────────────────────────────────────────────────────
 CLASSIFICATION_INTERNAL = "internal"
-CLASSIFICATION_CUSTOMER = "customer_visible"
-CLASSIFICATION_CANDIDATE = "candidate_visible"
 
 #: The fields a consumer is entitled to find. Checked at publish AND at consume:
 #: at publish so a malformed artifact never lands, and at consume because an

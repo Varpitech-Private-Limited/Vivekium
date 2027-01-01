@@ -33,13 +33,6 @@ import uuid
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services.tools.policy import RiskClass
-
-#: The vocabulary the table's CHECK constraint pins, restated here so a row
-#: carrying something else is visible as a defect rather than silently matching
-#: nothing.
-KNOWN_RISK_CLASSES: frozenset[str] = frozenset(risk.value for risk in RiskClass)
-
 
 async def required_risk_classes(
     session: AsyncSession, tenant_id: uuid.UUID | str | None

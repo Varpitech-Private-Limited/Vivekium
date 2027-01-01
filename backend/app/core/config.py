@@ -343,11 +343,6 @@ class Settings(BaseSettings):
     # destroying a secret is irreversible once its recovery window passes and
     # is the owner's decision (CONTRACT v2), not a side effect of a cleanup.
 
-    # Embedding output width. Pinned to 1024 because `profiles.embedding`,
-    # `jobs.embedding` and `context_chunks.embedding` are vector(1024) columns
-    # already holding vectors. Changing this is a re-embed of every row, not a
-    # config change.
-    embedding_dimensions: int = 1024
     #: AI-04: semantic reads compare only vectors stamped with the current
     #: model and contract, and log how many they excluded. Off is the earlier
     #: behaviour (every vector compared). Turn on only after

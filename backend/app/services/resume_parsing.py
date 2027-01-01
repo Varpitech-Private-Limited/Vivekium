@@ -71,15 +71,6 @@ UNREAD = "This resume could not be read just now. You can still apply with it, o
 #: attempts of one task run, and those of a second run.
 MAX_READS = 6
 
-#: The fixed extraction schema (ESD §9): keep in sync with the prompt below.
-PARSED_FIELDS_SCHEMA: dict[str, Any] = {
-    "skills": [],
-    "total_experience_years": None,
-    "education": [],
-    "employment_history": [],  # [{company, title, start, end}]
-}
-
-
 class ResumeParsingError(RuntimeError):
     pass
 

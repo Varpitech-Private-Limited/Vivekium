@@ -113,20 +113,3 @@ def _reset_for_tests() -> dict[str, ToolSpec]:
 def _restore_for_tests(snapshot: dict[str, ToolSpec]) -> None:
     _REGISTRY.clear()
     _REGISTRY.update(snapshot)
-
-
-def describe() -> list[dict[str, Any]]:
-    """The registry as plain data, for an operator view or a test."""
-    return [
-        {
-            "name": spec.name,
-            "description": spec.description,
-            "risk": spec.risk.value,
-            "idempotent": spec.idempotent,
-            "timeout_seconds": spec.timeout_seconds,
-            "cache_ttl_seconds": spec.cache_ttl_seconds,
-            "max_attempts": spec.max_attempts,
-            "deadline_seconds": spec.deadline_seconds,
-        }
-        for spec in specs()
-    ]

@@ -40,9 +40,7 @@ __all__ = [
     "PROBE_THRESHOLD",
     "band_index_for",
     "grade_for_percent",
-    "grade_for_ten",
     "parameter_grade_for_percent",
-    "parameter_word_for_phrase",
 ]
 
 GRADE_HIGHLY = "Highly Matching"
@@ -142,16 +140,6 @@ def parameter_word_for_phrase(phrase: str | None) -> str | None:
 def parameter_grade_for_percent(score: int | float | None) -> str | None:
     """V-18 grade word for an internal 0-100 score, on the same cut-points."""
     return parameter_word_for_phrase(grade_for_percent(score))
-
-
-def grade_for_ten(score: int | float | None) -> str | None:
-    """Grade for a 1-10 matching-parameter score. None in, None out."""
-    if score is None or isinstance(score, bool):
-        return None
-    try:
-        return grade_for_percent(float(score) * 10.0)
-    except (TypeError, ValueError):
-        return None
 
 
 # `cap_to_moderately` was DELETED on 2026-08-29, not deprecated. It was the

@@ -60,19 +60,16 @@ from app.services.rating import GRADES
 
 __all__ = [
     "SECTION_KEY",
-    "SECTION_TITLE",
     "MAX_POINTS",
     "DRIVER_CONFIDENCE",
     "DRIVER_BORDERLINE",
     "DRIVER_CONTRADICTION",
-    "DRIVERS",
     "NO_POINTS_STATEMENT",
     "ValidationPoint",
     "build",
 ]
 
 SECTION_KEY = "validation_points"
-SECTION_TITLE = "Recommended Human Validation Points"
 
 #: The ceiling the brief states. A list longer than this is not a
 #: prioritisation, it is the whole report restated, and an interviewer with
@@ -85,12 +82,6 @@ MAX_POINTS = 5
 DRIVER_CONFIDENCE = "confidence"
 DRIVER_BORDERLINE = "borderline"
 DRIVER_CONTRADICTION = "contradiction"
-
-DRIVERS: tuple[str, ...] = (
-    DRIVER_CONFIDENCE,
-    DRIVER_BORDERLINE,
-    DRIVER_CONTRADICTION,
-)
 
 #: Worst first inside the confidence driver. An area nothing addressed is a
 #: sharper call on an interviewer's time than one that was answered but not

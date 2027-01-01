@@ -135,9 +135,3 @@ def load_into_environment() -> int:
     _loaded = True
     logger.info("secrets.loaded count=%d names=%s", len(missing), sorted(missing))
     return len(missing)
-
-
-def reset() -> None:
-    """Forget that the fetch happened. Tests only."""
-    global _loaded
-    _loaded = False

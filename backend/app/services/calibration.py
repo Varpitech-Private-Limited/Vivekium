@@ -37,7 +37,7 @@ import json
 import logging
 import uuid
 from datetime import datetime
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -438,8 +438,3 @@ async def anonymise_job_outcomes(session: AsyncSession, job_id: uuid.UUID) -> in
         {"jid": str(job_id), "source": SOURCE_OUTCOME},
     )
     return len(result.fetchall())
-
-
-def sources_are_exhaustive(values: Sequence[str]) -> bool:
-    """Every stored `source` is one this module knows about."""
-    return set(values) <= set(CALIBRATION_SOURCES)

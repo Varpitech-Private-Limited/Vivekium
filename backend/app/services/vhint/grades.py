@@ -97,13 +97,6 @@ def at_most(grade: str, ceiling: str) -> str:
     return grade if _rank(grade) >= _rank(ceiling) else ceiling
 
 
-def lower(a: str, b: str) -> str:
-    """The lower of two grades; unknown when either is."""
-    if NOT_ENOUGH in (a, b):
-        return NOT_ENOUGH
-    return a if _rank(a) >= _rank(b) else b
-
-
 def must_haves(grades: Sequence[str]) -> str:
     """The middle grade, never more than one above the weakest must-have."""
     known = graded(grades)

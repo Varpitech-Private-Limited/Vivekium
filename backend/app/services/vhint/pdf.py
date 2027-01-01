@@ -67,7 +67,6 @@ NONE = (INK, WHITE, LINE)
 #: Teal only for what a previous employer confirmed (W-105).
 CONFIRMED = (TEAL_INK, TEAL_PALE, None)
 SETTLED = (INK, WHITE, INK)
-OPEN = (INK, PALE, LINE)
 PROOF = (TEXT, WHITE, VIOLET_MID)
 
 #: The four graded words, best first. Not enough information has no step.
@@ -176,14 +175,6 @@ def _bullet_rows(items: Sequence[str], *, numbered: bool = False) -> list[Any]:
         for number, item in enumerate(items, start=1)
         for at, piece in enumerate(_pieces(item) or [""])
     ]
-
-
-def _bullets(title: str, items: Sequence[str], *, numbered: bool = False) -> list[Any]:
-    """Rows for a card. The title shares a row with the first item."""
-    if not items:
-        return []
-    rows = _bullet_rows(items, numbered=numbered)
-    return [[_p(title, "h3"), rows[0]], *rows[1:], Spacer(1, 2 * mm)]
 
 
 class _Chip(Flowable):

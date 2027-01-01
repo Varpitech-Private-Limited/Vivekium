@@ -18,7 +18,6 @@ __all__ = [
     "ActivateIn",
     "CodeResendIn",
     "CodeVerifyIn",
-    "OnboardingPurchaseIn",
     "OnboardingStateOut",
     "DemoCompanyIn",
     "RegistrationAcceptedOut",
@@ -182,15 +181,6 @@ class OnboardingStateOut(BaseModel):
     email: str | None = None
     first_name: str | None = None
     company_name: str | None = None
-
-
-class OnboardingPurchaseIn(BaseModel):
-    """A named pack. The custom amount is Enterprise, by conversation and never
-    self-serve (the billing page's rule), so it is not offered here either."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    pack_slug: str = Field(min_length=1, max_length=30)
 
 
 class ActivateIn(BaseModel):

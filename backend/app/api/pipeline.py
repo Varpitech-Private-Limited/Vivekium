@@ -77,18 +77,6 @@ class ApplicationStatusOut(BaseModel):
     email_queued: bool = False
 
 
-class TransitionsOut(BaseModel):
-    """Everything the "Move to" dropdown needs for one application."""
-
-    link_id: uuid.UUID
-    status: str
-    stage_label: str
-    #: True when the application is at a terminal stage and nothing may be
-    #: picked. The UI disables the control rather than showing an empty menu.
-    is_terminal: bool = False
-    options: list[TransitionOptionOut] = []
-
-
 class ScheduleInterviewIn(BaseModel):
     scheduled_at: datetime
     stage_name: str = Field(default="Interview", max_length=100)
@@ -346,54 +334,6 @@ async def change_status(
         ],
         timeline=await pipeline.timeline(session, link_id),
         email_queued=queued,
-    )
-
-
-@router.get("/applications/{link_id}/status", response_model=ApplicationStatusOut)
-async def application_status(
-    link_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
-    session: AsyncSession = Depends(get_tenant_db, scope="function"),
-) -> ApplicationStatusOut:
-    """Current stage plus the full history."""
-    row = await _link_or_404(session, user, link_id)
-    current = pipeline.normalize(row["status"])
-    return ApplicationStatusOut(
-        link_id=link_id,
-        status=current,
-        stage_label=pipeline.STAGE_LABELS.get(current, current),
-        status_updated_at=row["status_updated_at"],
-        allowed_transitions=sorted(pipeline.manual_transitions(current)),
-        allowed_transition_options=[
-            TransitionOptionOut(**opt) for opt in pipeline.transition_options(current)
-        ],
-        timeline=await pipeline.timeline(session, link_id),
-    )
-
-
-@router.get("/applications/{link_id}/transitions", response_model=TransitionsOut)
-async def application_transitions(
-    link_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
-    session: AsyncSession = Depends(get_tenant_db, scope="function"),
-) -> TransitionsOut:
-    """The Decision / "Move to" options for one application.
-
-    The UI must not carry its own copy of the stage list: the moment it does,
-    a change here (such as withdrawing "Shortlisted" as a manual choice on
-    2026-07-28) has to be made twice and one of the two will be forgotten.
-    This endpoint is the single answer to "what may I pick right now".
-    """
-    row = await _link_or_404(session, user, link_id)
-    current = pipeline.normalize(row["status"])
-    return TransitionsOut(
-        link_id=link_id,
-        status=current,
-        stage_label=pipeline.STAGE_LABELS.get(current, current),
-        is_terminal=current in pipeline.TERMINAL,
-        options=[
-            TransitionOptionOut(**opt) for opt in pipeline.transition_options(current)
-        ],
     )
 
 

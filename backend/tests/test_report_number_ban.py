@@ -29,7 +29,6 @@ import pytest
 from pydantic import ValidationError
 
 from app.schemas.assessments import FunctionalReportOut
-from app.schemas.reports import ReadyPickNoteOut
 from app.services.siddhi import numbers
 
 GENERATED_AT = datetime(2026, 8, 29, tzinfo=timezone.utc)
@@ -364,14 +363,6 @@ def test_ordinary_technical_language_in_a_remark_is_not_refused() -> None:
     assert numbers.scan(payload) == []
 
 
-def test_a_score_in_an_email_body_is_refused() -> None:
-    with pytest.raises(numbers.NumberInDeliveredReport):
-        numbers.assert_text_clean(
-            "The candidate scored 82 and is Highly Matching.",
-            where="vhint.email_body",
-        )
-
-
 # ── The two exemptions, both narrow ──────────────────────────────────────────
 
 
@@ -432,17 +423,3 @@ def test_a_timestamp_and_a_uuid_are_not_scores() -> None:
     assert numbers.scan(
         {"synthesized_at": GENERATED_AT, "id": uuid.uuid4()}
     ) == []
-
-
-# ── The note the dashboard renders ───────────────────────────────────────────
-
-
-def test_the_ready_pick_note_response_carries_the_sentence_and_no_refs() -> None:
-    """A ref is an internal audit locator. It identifies a row and authorises
-    nothing, and a locator shipped to a browser is one somebody will eventually
-    read back as permission."""
-    note = ReadyPickNoteOut(sentence="Strongest on Distributed Systems, graded Matching.")
-    assert note.model_dump() == {
-        "sentence": "Strongest on Distributed Systems, graded Matching."
-    }
-    assert "evidence_refs" not in note.model_dump()

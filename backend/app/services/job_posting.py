@@ -131,11 +131,6 @@ def posting_status(
     return STATUS_EXPIRED
 
 
-def is_active(*args: Any, **kwargs: Any) -> bool:
-    """True only during the 30-day active window."""
-    return posting_status(*args, **kwargs) == STATUS_ACTIVE
-
-
 def days_remaining(end: datetime | None, now: datetime | None = None) -> int:
     """Whole days from `now` until `end`, floored at 0.
 

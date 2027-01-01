@@ -22,12 +22,10 @@ from app.services.verification.base import (
     SEVERITY_MEDIUM,
     Finding,
     Verdict,
-    combine,
     high,
     low,
     medium,
     verdict,
-    words_in,
 )
 
 __all__ = [
@@ -37,12 +35,10 @@ __all__ = [
     "SEVERITY_MEDIUM",
     "Finding",
     "Verdict",
-    "combine",
     "contradiction",
     "generic_language",
     "high",
     "low",
     "medium",
     "verdict",
-    "words_in",
 ]

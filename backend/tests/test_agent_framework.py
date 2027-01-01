@@ -141,23 +141,3 @@ def test_ndcg_punishes_putting_the_best_candidate_last() -> None:
     assert metrics.ndcg(["a", "b", "c"], relevance, k=3) > metrics.ndcg(
         ["b", "c", "a"], relevance, k=3
     )
-
-
-def test_diversity_is_the_metric_precision_cannot_see() -> None:
-    """A ranker that found five copies of one profile scores well on precision
-    and has told the recruiter nothing."""
-    assert metrics.diversity([["kafka", "aws"], ["kafka", "aws"]]) == 0.0
-    assert metrics.diversity([["kafka"], ["react"], ["figma"]]) == 1.0
-
-
-def test_behavioural_rate_separates_what_someone_did_from_what_they_would_do() -> None:
-    probes = [
-        "What did the rebalance cost you?",
-        "What would you do if the cluster failed?",
-    ]
-    assert metrics.behavioural_rate(probes) == 0.5
-
-
-def test_spearman_handles_ties_without_inventing_a_correlation() -> None:
-    assert metrics.spearman([1, 1, 1], [1, 1, 1]) == 1.0
-    assert metrics.spearman([1, 2, 3], [3, 2, 1]) == -1.0

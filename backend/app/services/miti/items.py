@@ -451,7 +451,6 @@ CRITERIA_BANDS: tuple[tuple[str, float, float], ...] = (
     (rating.GRADE_NOT, 0.0, 0.3),
 )
 _POSITION_ORDER = ("low", "mid", "high")
-FAILURE_UNGROUNDED = "quote_not_in_answer"
 
 
 def criteria_of(rubric: Mapping[str, Any]) -> list[str]:

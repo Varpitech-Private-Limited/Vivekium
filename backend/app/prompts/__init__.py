@@ -78,8 +78,3 @@ def render(name: str, /, **values: object) -> str:
             f"prompt {name!r} needs a value for {exc.args[0]!r}; "
             f"got {sorted(values)}"
         ) from exc
-
-
-def available() -> list[str]:
-    """Names of every registered prompt template."""
-    return sorted(p.stem for p in _PROMPT_DIR.glob("*.txt"))

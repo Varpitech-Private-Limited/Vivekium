@@ -132,4 +132,3 @@ def test_candidates_on_one_job_do_not_collide():
 def test_job_reference_is_the_first_two_segments():
     full = rc.reference_code(TENANT, JOB, CANDIDATE)
     assert full.startswith(rc.job_reference(TENANT, JOB) + rc.SEPARATOR)
-    assert rc.company_segment(TENANT) == full.split(rc.SEPARATOR)[0]

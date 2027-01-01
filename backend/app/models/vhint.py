@@ -85,7 +85,7 @@ class JobVHintSettings(Base, UUIDPKMixin, CreatedAtMixin):
     #: The hiring team agreed the meaning of the grades. The lock needs it.
     grades_agreed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     #: The hiring manager's inputs outside the locked set: shape in
-    #: `job_settings.INPUT_KEYS`. Pasted results are deleted at publish.
+    #: `vhint/job_settings.py`. Pasted results are deleted at publish.
     inputs_json: Mapped[dict] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )

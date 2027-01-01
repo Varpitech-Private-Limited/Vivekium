@@ -134,10 +134,6 @@ async def given_up(
     return {link: PROCTORING_FAILED if lost else WRITING_FAILED for link, lost in rows}
 
 
-async def running(session: AsyncSession, link_id: uuid.UUID) -> bool:
-    return bool(await session.scalar(select(_open(str(link_id)))))
-
-
 async def reason_without_analysis(session: AsyncSession, link_id: uuid.UUID) -> str | None:
     """Why an application has no Analysis, for a reader: the missing part, or
     that it failed. None while one is simply being written."""

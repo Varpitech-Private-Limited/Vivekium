@@ -32,13 +32,11 @@ FOLLOW_UP = "follow_up"
 
 CONCEPT, PROJECT, SITUATION = "concept", "project", "situation"
 DEPTH, STRATEGY, LEADERSHIP = "depth", "strategy", "leadership"
-SLOT_TYPES = (CONCEPT, PROJECT, SITUATION, DEPTH, STRATEGY, LEADERSHIP)
 #: The rubric slot a question of each kind is graded with.
 RUBRIC_SLOT: dict[str, str] = {
     PAST_EXPERIENCE: PROJECT, WORK_SITUATION: SITUATION, BUSINESS: STRATEGY, CODE_READING: CONCEPT,
 }
 
-EARLY_LEVELS = frozenset({"Entry Level", "Junior"})
 #: Levels that answer one real business situation from this job (section 5).
 BUSINESS_LEVELS = frozenset({"Managerial", "Leadership", "CXO"})
 #: Levels never shown code (section 5).

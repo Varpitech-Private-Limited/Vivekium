@@ -25,16 +25,6 @@ class CompanyProfileIn(BaseModel):
     benefits: str | None = Field(default=None, max_length=_PROFILE_MAX)
 
 
-#: The company-size bands the profile form offers (owner 2026-12-21).
-EMPLOYEE_BANDS: tuple[str, ...] = (
-    "1 to 10",
-    "11 to 50",
-    "51 to 200",
-    "201 to 500",
-    "501 to 1,000",
-    "1,001 to 5,000",
-    "More than 5,000",
-)
 EmployeeBand = Literal[
     "1 to 10",
     "11 to 50",

@@ -122,9 +122,6 @@ EMBEDDING_CONTRACT_VERSION = "v1-1024-doc"
 #: `tests/test_llm_task_routing.py` greps the source for any other model string.
 ALLOWED_MODELS: frozenset[str] = frozenset(MODEL_REGISTRY)
 
-#: Kept as a single-element tuple: the admin health endpoint's key roster and
-#: `matching`'s reasoning trace answer "which vendor served this" from it.
-PROVIDERS: tuple[str, ...] = ("openai",)
 PROVIDER = "openai"
 
 #: WHICH CREDENTIAL EACH MODEL IS CALLED WITH: one key per model, named in the
@@ -1121,19 +1118,3 @@ def configured_key_count() -> dict[str, int]:
         if (getattr(settings, attribute, "") or "").strip()
     )
     return {PROVIDER: present}
-
-
-def configured_models() -> dict[str, bool]:
-    """{model id: whether its credential is set}. Never the key material.
-
-    The per-model view `configured_key_count` deliberately flattens. Two of
-    two and zero of two are unambiguous; one of two is not, and this is what
-    says which one.
-    """
-    from app.core.config import get_settings  # noqa: PLC0415 -- avoids an import cycle
-
-    settings = get_settings()
-    return {
-        model: bool((getattr(settings, attribute, "") or "").strip())
-        for model, attribute in sorted(SETTINGS_ATTR_FOR_MODEL.items())
-    }

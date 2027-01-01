@@ -91,8 +91,6 @@ from app.workers.dispatch import dispatch_after_commit
 logger = logging.getLogger(__name__)
 
 FORMAT = restart.FORMAT
-#: `candidate_questions.question_type` of a main question.
-INTERVIEW_TYPE = "interview"
 
 # States of an interview, for the readiness route.
 PREPARING = "preparing"

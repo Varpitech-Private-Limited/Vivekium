@@ -98,7 +98,7 @@ def test_the_chooser_survived_the_extraction() -> None:
     from app.services import login_context
 
     for name in (
-        "eligible_login_users", "resolve_login", "find_users", "build_contexts",
+        "eligible_login_users", "find_users", "build_contexts",
         "make_context_token", "decode_context_token", "select_context",
     ):
         assert callable(getattr(login_context, name)), name

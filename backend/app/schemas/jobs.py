@@ -13,12 +13,6 @@ from app.models.job import REPORTING_TO_OPTIONS
 from app.schemas.matching import ActivityOut
 from app.services.intelligence_requisitions import RequisitionIn
 
-# Job grade (spec §5/§6) — REQUIRED on the Create Job form, stored on the
-# existing jobs.assessment_grade column (additive: no duplicate column).
-# Drives the technical question count (20/17/15/12) and the PPI question count
-# (25/20/15/10). The PPI framework itself comes from the JD, not the grade.
-JobGrade = Literal["non_managerial", "managerial", "leadership", "cxo"]
-
 #: The job level a recruiter picks (owner 2026-12-21), the V-HINT `job_grade`.
 #: `assessment_grade` above is derived from it (spec.ASSESSMENT_GRADE_FOR_LEVEL).
 #: Pinned to `spec.JOB_GRADES` by tests/test_job_levels.py.

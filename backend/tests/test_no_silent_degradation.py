@@ -634,7 +634,7 @@ def test_the_part_a_packages_have_no_silent_broad_handler() -> None:
 def test_no_new_module_acquires_a_silent_broad_handler() -> None:
     """The ratchet. A file fixed on 2026-09-24 (`api/email_senders.py`,
     `services/answer_classification.py`, `services/interview_telemetry.py`,
-    `services/verification/email.py`, `services/agent_loop.py`) is NOT in the
+    `services/agent_loop.py`) is NOT in the
     inventory, so any of them regrowing a silent handler fails here."""
     found = _files_with_silent_broad_handlers()
     new = sorted(set(found) - LEGACY_SILENT_HANDLER_FILES)

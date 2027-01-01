@@ -4,10 +4,11 @@ THE DEFECT THIS PINS, and why it was nearly invisible.
 
 Importing a partially initialised module is legal in Python. Reading an
 attribute off one while it is still executing is not, and it fails as
-`AttributeError: partially initialized module`. Two modules did exactly that:
+`AttributeError: partially initialized module`. Two modules, since removed, did
+exactly that:
 
-    verification/ppi_report.py:  _REMARK_MIN, _REMARK_MAX = functional_assessment.PPI_REMARK_WORDS
-    verification/probes.py:      _PROBE_MIN, _PROBE_MAX  = gap_analysis.PROBE_WORDS
+    ppi_report:  _REMARK_MIN, _REMARK_MAX = functional_assessment.PPI_REMARK_WORDS
+    probes:      _PROBE_MIN, _PROBE_MAX  = gap_analysis.PROBE_WORDS
 
 Harmless for as long as nothing closed a cycle through them. Wiring the agent
 runtime into the service layer closed one:
@@ -151,6 +152,6 @@ def test_no_cycle_prone_module_reads_another_service_at_import_time() -> None:
     assert not offenders, (
         "These read another service module's attribute at import time, which is "
         "an AttributeError the moment a cycle forms. Read it inside a function "
-        "instead, as ppi_report._remark_bounds and probes._probe_bounds do:\n  "
+        "instead:\n  "
         + "\n  ".join(sorted(set(offenders)))
     )

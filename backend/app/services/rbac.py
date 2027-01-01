@@ -914,24 +914,10 @@ class CurrentUserProtocol:
 # lives only in application code is one a second writer, a backfill script or
 # a background-task race walks straight past.
 
-CARDINALITY_ONE_ACTIVE_SUPER_ADMIN = "uq_users_one_active_super_admin_per_tenant"
-CARDINALITY_ONE_RECRUITER_PER_JOB = "uq_job_assignments_one_active_recruiter"
-CARDINALITY_ONE_HIRING_MANAGER_PER_JOB = "uq_job_assignments_one_active_hiring_manager"
-
 #: Assignment roles that admit exactly one active holder per job (5, 39).
 SINGULAR_ASSIGNMENTS: frozenset[str] = frozenset(
     {ASSIGNMENT_RECRUITER, ASSIGNMENT_HIRING_MANAGER}
 )
-
-
-def assignment_is_singular(assignment_role: str) -> bool:
-    """Whether a job admits exactly one active holder of this assignment.
-
-    Interview Manager is the one that is not (13.1), and it is not an
-    oversight: a job MAY have several, and the review model in 29 draws three
-    of them.
-    """
-    return assignment_role in SINGULAR_ASSIGNMENTS
 
 
 # ═══════════════════════════════════════════════════════════════════════════

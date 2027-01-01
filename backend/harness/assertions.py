@@ -386,8 +386,3 @@ def evaluate_dispatched(expected: Mapping[str, int] | None) -> list[Check]:
         )
         for task, count in sorted(expected.items())
     ]
-
-
-#: Exported for the engine test, which asserts the grammar refuses what it
-#: should rather than that a mock was called.
-OPERATORS: tuple[str, ...] = _OPERATORS

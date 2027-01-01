@@ -90,27 +90,6 @@ def test_an_answer_too_short_to_be_an_account_is_refused() -> None:
     assert not observable.is_observable("shipped it")
 
 
-def test_a_refusal_shows_the_difference_rather_than_only_refusing() -> None:
-    """A refusal that teaches nothing gets the same adjective back, rephrased."""
-    message = observable.rejection_message("we want someone with an ownership mindset")
-    assert "ownership" in message, "the refusal does not name the phrase it caught"
-    assert "has taken a project" in message.lower(), (
-        "the refusal shows no accepted example, so there is nothing to convert "
-        f"towards: {message!r}"
-    )
-    # A character class that MATCHES a dash is data, not prose: built from
-    # chr(8212) so a repo-wide sweep cannot rewrite the check itself.
-    assert chr(8212) not in message, "em dash in a user-facing string"
-
-
-def test_a_refusal_with_no_named_trait_still_shows_an_example() -> None:
-    """The other branch. "Driven" is caught by the word list; "does good work"
-    is caught by length alone, and that refusal must still teach."""
-    message = observable.rejection_message("does good work")
-    assert "has taken a project" in message.lower()
-    assert chr(8212) not in message
-
-
 # ── The protected-attribute detector ─────────────────────────────────────────
 
 @pytest.mark.parametrize(
