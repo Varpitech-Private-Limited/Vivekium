@@ -113,7 +113,16 @@ function AddCandidatesSheet({
           <SheetDescription>{job.title}</SheetDescription>
         </SheetHeader>
         <div className="mt-6 space-y-6">
-          {canUpload ? <DatabankUpload jobId={job.id} onUploaded={onChanged} /> : null}
+          {!canUpload ? null : job.ratified_at ? (
+            <DatabankUpload jobId={job.id} onUploaded={onChanged} />
+          ) : (
+            <p className="text-sm">
+              Publish this job first. Resumes can be uploaded only after the job is published.{" "}
+              <Link href={`/org/jobs/${job.id}`} className="font-semibold underline underline-offset-4">
+                Open job details
+              </Link>
+            </p>
+          )}
           {canMatch ? <AiMatchingPanel jobId={job.id} canRun onChanged={onChanged} /> : null}
           <section aria-label="Filters" className="space-y-3">
             <h2 className="text-sm font-semibold">Filters</h2>

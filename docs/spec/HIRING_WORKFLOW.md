@@ -134,6 +134,13 @@ The Hiring Manager (or HR and Recruitment Managers) owns the Skills. Sutra draft
   uploaded resume as `applied`. That row says a person read this job, wanted
   it, and submitted an application with their notice period in it. None of that
   happened. Every count, funnel and "applicants" figure inherited the claim.
+- **Resumes go onto a published job only** (change document 2026-12-31,
+  section 12). Both upload routes, one resume and the data bank, refuse a job
+  that is not published with one sentence (`job_posting.upload_refusal`), and
+  Add candidates shows that sentence instead of the upload. A job activated as
+  new keeps its earlier candidates and takes new resumes once it is published.
+  The job's 30 days start at publishing (`posting_start_date` is written from
+  `ratified_at`), never at creation. Tests: `tests/test_job_upload_rules.py`.
 - **Each uploaded resume is shown being read.** Under the upload button, every
   file the upload accepted lists the milestones `pickready.parse_resume`
   really reaches (workflow "Reading this resume" in `services/activity/`):

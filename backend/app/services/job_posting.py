@@ -389,6 +389,9 @@ INVITE_OVER_DETAIL = (
     "as a new job to send more."
 )
 
+#: Resumes go onto a published job only (change document 2026-12-31, section 12).
+UPLOAD_UNPUBLISHED_DETAIL = "Publish this job first. Resumes can be uploaded only after the job is published."
+
 
 @dataclass(frozen=True)
 class Validity:
@@ -424,6 +427,13 @@ def validity(job: Any, now: datetime | None = None) -> Validity:
     if field("held_at") is not None:
         return Validity(VALIDITY_ON_HOLD, left, sentence)
     return Validity(VALIDITY_ACTIVE, left, sentence)
+
+
+def upload_refusal(job: Any) -> str | None:
+    """Why the team may not put a resume on this job, or None. Every route that
+    does asks it: a draft, a job awaiting approval and any other unpublished
+    job refuse. `ratified_at` is stamped by publishing and by nothing else."""
+    return UPLOAD_UNPUBLISHED_DETAIL if job.ratified_at is None else None
 
 
 def start_refusal(job: Any, now: datetime | None = None) -> str | None:
