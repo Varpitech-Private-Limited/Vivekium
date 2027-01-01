@@ -44,7 +44,6 @@ from app.api import (
     admin,
     assessment_conversation,
     assessment_reports,
-    assessment_voice,
     auth,
     bd,
     billing,
@@ -72,8 +71,6 @@ ROUTERS = {
     # Carved out of `assessments` on 2026-09-24 (PLAN-p3 WP0). Listed so the
     # moved routes stay under this sweep rather than leaving it with the move.
     "assessment_conversation": assessment_conversation,
-    # The Transcribe streaming URL and the voice limit report (W-106).
-    "assessment_voice": assessment_voice,
     "auth": auth,
     "bd": bd,
     "billing": billing,

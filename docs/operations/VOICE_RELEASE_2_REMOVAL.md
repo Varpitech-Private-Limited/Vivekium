@@ -1,13 +1,15 @@
 # Release 2 of the voice change
 
-**Status:** decided, pending (owner, 2027-01-01). Nothing below is deleted yet.
+**Status:** built, release pending (owner gate O-V6 in [../decisions/OPEN.md](../decisions/OPEN.md)). Nothing is deleted in production until the steps below are done. What was removed from the code: [../history/removal-server-speech-2027-01-01.md](../history/removal-server-speech-2027-01-01.md).
 
-Since release 1 the browser turns a spoken answer into text ([../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md), "Speaking an answer"). The old speech routes stay for one release, because a page opened before the deploy can still call them. Release 2 deletes them with their settings, secrets and infrastructure.
+Release 1 made the browser turn a spoken answer into text and kept the old speech routes for pages opened before it. This release deletes those routes, their settings, the relay function and the Transcribe permissions.
 
-## When it may run
+## When it may ship
 
-1. Release 1 has been live for more than 24 hours, so no interview begun on the old page can still be open (one clock and its two returns end within 24 hours each: allow three days).
-2. No review is open and no stored voice is left. All three are 0:
+All of these hold:
+
+1. Release 1 has been live for three days. By then no interview begun on the old page is open, and every chunk of voice the old relay held (26 hours at most) has expired.
+2. All three counts are 0:
 
    ```sql
    SELECT count(*) FROM voice_deletions WHERE deleted_at IS NULL;
@@ -16,44 +18,44 @@ Since release 1 the browser turns a spoken answer into text ([../spec/ASSESSMENT
    WHERE c.started_at IS NOT NULL AND c.submit_reason IS NULL AND a.consent_version < '2027-01-01.1';
    ```
 
-3. `/aws/lambda/vivekium-voice-relay` has had no request for a day, and `/aws/lambda/vivekium-api` has logged no `voice_sarvam_grant` or `voice_transcribe_grant`.
+3. `/aws/lambda/vivekium-voice-relay` has had no request for a day, and `/aws/lambda/vivekium-api` has logged no `voice_sarvam_grant` or `voice_transcribe_grant` in that day.
 
-If the second count is not 0, keep `voice_audio.undeleted_audio_keys`, `assessment_media_retention._voice_keys` and the `voice_answers` model, and delete the rest.
+## The owner's steps in order
 
-## Backend
+1. Check the three conditions above. Export `/aws/lambda/vivekium-voice-relay` first if its log lines are wanted: the log group is deleted with the function.
+2. Approve the pull request of `feat/browser-voice-removal` and read its Terraform plan. It may only:
+   - delete the `voice-relay` function with its alias, URL, role, role policy, invoke permissions, log group, function alarms and model vendor metric filters; the metric filters `voice_stream_limit_hit` and `voice_provider_fallback` (two) and their two alarms; the budget `vivekium-transcribe-monthly`;
+   - update in place: the distribution (one origin and one behaviour fewer), the description of its origin access control, the api role's policy, and the functions' environment.
 
-| File | What goes |
-|---|---|
-| `app/services/voice_stream.py`, `app/services/voice_relay.py` | the file |
-| `app/api/assessment_voice.py`, `app/api/voice_relay.py`, `app/schemas/assessment_voice.py` | the file |
-| `app/main.py` | the two imports, `RelayOnlyMiddleware` and its use, the three router includes |
-| `app/core/config.py` and `.env.example` | `sarvam_*`, `voice_primary_provider`, `voice_relay_*`, `transcribe_*`, `voice_stream_*`, `sarvam_data_opt_out_confirmed`, `aws_ai_opt_out_confirmed` and their validator. `voice_input_enabled` stays |
-| `app/services/assessment_consent.py` | `SERVER_SPEECH_VERSION` and the `version` argument of `voice_agreed` |
-| `app/services/assessment_conversation/voice_audio.py` | `close_review`, `due_reviews`, `purge_held`, `provider_retention`; then the callers `tasks_interview._close_voice_reviews`, `returns` and `assessment_media_retention._voice_keys` |
-| `app/schemas/assessment_conversation.py` | `TurnTimingOut.speak` and the ignored `input` of `InterviewAnswerIn` |
-| `app/scripts/voice_wer.py` | the file, with its section in [EVALUATION.md](EVALUATION.md) |
-| `app/scripts/gap_report.py`, `app/scripts/review_sheet.py` | the typed or spoken split, once no report needs answers from before 2027-01-01 |
-| tests | `test_voice_stream.py`, `test_voice_relay.py`, `test_voice_relay_only.py`, `test_voice_wer.py`, `test_voice_review_closed.py`; the relay lines of `test_foundation_terraform.py`, `test_infra_code_contract.py`, `test_websocket_removed.py`, `test_authorization_surface.py`, `test_rbac_conformance.py`, `test_env_example_parity.py`, `test_voice_consent.py` and `test_interview_engine.py`. In `test_server_speech_removed.py` empty `LEGACY_SPEECH` and `LEGACY_ROUTES`, which list every live file and route below exactly |
+   Stop if it deletes or replaces anything else.
+3. Merge it. The release pipeline applies the plan.
+4. After the release is checked live, apply `infra/bootstrap` from the administrator profile ([AWS_BOOTSTRAP.md](AWS_BOOTSTRAP.md), plan, read, then apply the saved plan). It changes only two policies: the workload boundary loses four `transcribe:` actions and the release role loses `transcribe:*`.
+5. Delete both copies of the speech key:
 
-The tables `voice_answers` and `voice_deletions` stay until the owner approves a drop.
+   ```powershell
+   aws ssm delete-parameter --name /vivekium/production/voice-relay/SARVAM_API_KEY --profile vivekium-admin --region ap-south-1
+   aws ssm delete-parameter --name /vivekium/production/SARVAM_API_KEY --profile vivekium-admin --region ap-south-1
+   ```
 
-## Frontend
+   Delete the `SARVAM_API_KEY` line from the local `.env`, and `SARVAM_DATA_OPT_OUT_CONFIRMED` and `AWS_AI_OPT_OUT_CONFIRMED` from Parameter Store if W-128 put them there.
+6. Revoke the key in the Sarvam account, ask Sarvam to confirm that it keeps no voice, then close the account. Withdraw the Transcribe quota request of 2026-12-24 if it is still open.
 
-Nothing: release 1 removed it all (`frontend/components/assessment/voice-sweep.test.ts`).
+## Lines to approve in `infra/destroy-overrides.txt`
 
-## Infrastructure
+None. `scripts/release/guard_plan.py` protects databases, DNS, mail identities, buckets, tables, queues and the distribution. This release deletes none of them, and the distribution is changed in place. If the guard refuses an address, the plan holds something that is not in this change: stop and read it, do not add the line.
 
-| File | What goes |
-|---|---|
-| `infra/modules/functions/main.tf`, `outputs.tf`, `iam.tf` | the `voice-relay` function, its URL output, its policy and key prefixes, the `voice_stream` policy (`transcribe:StartStreamTranscriptionWebSocket`) |
-| `infra/modules/edge/distribution.tf`, `variables.tf`, `waf.tf` | the origin, the `/api/voice-relay/*` behaviour, the two variables, the `/audio` body rule |
-| `infra/modules/observability/assessment.tf` | the filters and alarms `voice_stream_limit_hit` and `voice_provider_fallback` |
-| `infra/production/main.tf`, `variables.tf`, `budget.tf` | the two module arguments, the Transcribe budget and its variable |
-| `infra/bootstrap/boundary.tf`, `roles.tf`, `infra/check-no-wildcard-iam.py` | the Transcribe and relay permissions and exceptions |
-| `.github/workflows/ci.yml`, `release.yml`, `scripts/load-secrets.ps1` | the relay image, function and secret steps |
+## Rolling back after it
 
-The owner then deletes every SSM parameter that holds `SARVAM_API_KEY` (`scripts/load-secrets.ps1` writes it) and closes the Sarvam account.
+`rollback.yml` still works to a release made before this one: its record names `voice-relay`, and `move_live.py` leaves that function out with a warning. Going back to release 1 loses nothing. Going back to a release before release 1 leaves the mic of that page without a service, so its candidates type.
 
-## Documents
+## What stays and until when
 
-Move [TRANSCRIBE_STREAMING.md](TRANSCRIBE_STREAMING.md) and this file to `docs/history/`, and remove the relay from [../ARCHITECTURE.md](../ARCHITECTURE.md), [../architecture/ESD.md](../architecture/ESD.md), [../architecture/CLOUD_WORKLOADS.md](../architecture/CLOUD_WORKLOADS.md), [INFRA_TOPOLOGY.md](INFRA_TOPOLOGY.md), [ALARM_RUNBOOK.md](ALARM_RUNBOOK.md), [ASSESSMENT_RUNBOOK.md](ASSESSMENT_RUNBOOK.md) and [DEPLOY_AWS.md](DEPLOY_AWS.md).
+| Kept | Why | May go when |
+|---|---|---|
+| `voice_audio.py` (`undeleted_audio_keys`, `close_review`, `due_reviews`), `assessment_media_retention._voice_keys`, the sweep's `_close_voice_reviews`, the abandon call in `returns.py` | An erasure or a purge must still delete a spoken answer stored before W-106, and an open old review would otherwise never be graded. That no such row is left was not proven from the repository | The first two counts are 0 in production, recorded in `docs/verification/` |
+| The ignored `input` of `InterviewAnswerIn`, and `TurnTimingOut.speak` | A candidate in the middle of an interview on a page opened before release 1 goes on by typing; without these fields that page breaks | The third count is 0 |
+| The typed or spoken split in `gap_report.py` and `review_sheet.py` | Reports still read answers given before 2027-01-01 | No report needs them |
+| The tables `voice_answers` and `voice_deletions` with every column, and their models | Customer rows and deletion records | The owner approves a drop |
+| `websockets` in the lock files | Not ours: `uvicorn`, `langsmith` and `langgraph-sdk` need it. It was never a direct dependency, so nothing was removed from `requirements.in` | Never by this change |
+
+`backend/tests/test_server_speech_removed.py` keeps the rest out of the code, the settings, the infrastructure and the pipeline. When the last row above is done, move this file to `docs/history/`.

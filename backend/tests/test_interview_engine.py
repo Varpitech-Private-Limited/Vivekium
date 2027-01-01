@@ -1034,25 +1034,3 @@ async def test_a_heartbeat_after_time_away_leaves_a_mark_newer_heartbeats_cannot
     with iw.client(candidate) as http:
         back = iw.ok(iw.Tab(http, world).start())
     assert back["resume_code_required"] is True
-
-
-async def test_no_voice_stream_before_ready_or_while_a_resume_code_is_outstanding(
-    candidate, verdicts, monkeypatch,
-) -> None:
-    from app.core.config import get_settings
-    from app.services.assessment_conversation import resume_code
-
-    monkeypatch.setattr(get_settings(), "transcribe_streaming_enabled", True)
-    # Agreed in the words that said the voice is sent here: the last who may stream.
-    world = await _world(candidate, voice_version=2)
-    try:
-        with iw.client(candidate) as http:
-            tab = iw.Tab(http, world)
-            iw.ok(tab.start())
-            stream = f"{iw.BASE}/conversations/{world.conversation}/voice/stream"
-            assert http.post(stream).status_code == 409
-            iw.ok(tab.ready())
-            await resume_code.require(world.conversation)
-            assert http.post(stream).status_code == 409
-    finally:
-        await cw.cleanup(cw.sessions(), world)

@@ -188,61 +188,11 @@ def test_each_function_runs_the_image_of_its_runtime():
 
 def test_only_the_http_functions_start_the_web_adapter_in_the_python_image():
     """backend/lambda-adapter-gate.sh starts the adapter where AWS_LWA_PORT is
-    set; on the worker it would take the runtime away from awslambdaric. The
-    api and the Sarvam relay (the api app, streaming) serve HTTP."""
+    set; on the worker it would take the runtime away from awslambdaric."""
     source = _module_source("functions")
-    assert len(re.findall(r"AWS_LWA_PORT\s*=", source)) == 2
+    assert len(re.findall(r"AWS_LWA_PORT\s*=", source)) == 1
     api = re.search(r"\n\s*api\s*=\s*\{(.*?)\n\s*\}", source, re.S)
     assert api and "AWS_LWA_PORT" in api.group(1)
-    relay = re.search(r"\n\s*voice-relay\s*=\s*\{(.*?)\n    \}", source, re.S)
-    assert relay and "AWS_LWA_PORT" in relay.group(1)
-
-
-def test_the_sarvam_relay_streams_from_the_api_image_behind_cloudfront():
-    """AI_INTERVIEW_DESIGN 7.1: the relay runs the api image and app, streams its
-    NDJSON through a RESPONSE_STREAM URL behind origin access control, holds
-    only its parameters and the relay store (no database, bucket, model,
-    queue or Transcribe grant) and serves only the relay routes, and CloudFront sends only
-    GET /api/voice-relay/* to it, before the /api/* behaviour."""
-    functions = _module_source("functions")
-    relay = re.search(r"\n\s*voice-relay\s*=\s*\{(.*?)\n    \}", functions, re.S).group(1)
-    assert 'command = ["api"], timeout = 330, memory = 512, reserved = 30, image = "api"' in relay
-    assert 'AWS_LWA_INVOKE_MODE          = "response_stream"' in relay
-    assert 'VOICE_RELAY_ONLY             = "true"' in relay
-    assert functions.count('VOICE_RELAY_ONLY             = "true"') == 1
-    assert "var.images[try(each.value.image, each.key)].uri" in functions
-    assert 'voice-relay = "RESPONSE_STREAM"' in functions
-    assert 'authorization_type = "AWS_IAM"' in functions
-    iam = _source(MODULES / "functions" / "iam.tf")
-    assert 'contains(["api", "worker", "worker-long"], each.key) ? data.aws_iam_policy_document.data.json' in iam
-    assert 'each.key == "voice-relay" ? data.aws_iam_policy_document.relay.json' in iam
-    start = iam.index('data "aws_iam_policy_document" "relay"')
-    narrow = iam[start: iam.index('data "aws_iam_policy_document"', start + 1)]
-    granted = set(re.findall(r'"((?:\w|-)+:\w+)"', "".join(re.findall(r"actions\s*=\s*\[(.*?)\]", narrow, re.S))))
-    assert granted == {
-        "ssm:GetParametersByPath", "dynamodb:DeleteItem", "dynamodb:GetItem",
-        "dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem",
-    }, granted
-    # Its own parameter path and its own key namespaces, not the platform's.
-    assert "parameter${local.relay_parameter_path}" in narrow and "var.parameter_path" not in narrow
-    assert 'variable = "dynamodb:LeadingKeys"' in narrow and "values   = local.relay_key_prefixes" in narrow
-    assert "PARAMETER_PATH               = local.relay_parameter_path" in relay
-    assert "REQUIRE_JWT_SECRET" not in relay
-    assert 'each.key == "api" ? data.aws_iam_policy_document.voice_stream.json' in iam
-
-    edge = _source(MODULES / "edge" / "distribution.tf")
-    assert '"voice-relay" = var.voice_relay_function_url_domain' in edge
-    assert '"voice-relay" = var.voice_relay_function_name' in edge
-    relay_at = edge.index('path_pattern               = "/api/voice-relay/*"')
-    assert relay_at < edge.index('path_pattern               = "/api/*"')
-    behaviour = edge[relay_at: edge.index("ordered_cache_behavior", relay_at)]
-    assert 'target_origin_id           = "voice-relay"' in behaviour
-    assert 'allowed_methods            = ["GET", "HEAD"]' in behaviour
-    assert "cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id" in behaviour
-    assert "all_except_host.id" in behaviour
-    assert "body_hash" not in behaviour
-    call = _module_call(_source(PRODUCTION / "main.tf"), "edge")
-    assert "voice_relay_function_url_domain = module.functions.voice_relay_function_url_domain" in call
 
 
 def test_only_the_migration_function_reads_the_master_secret():
@@ -332,16 +282,14 @@ def test_the_parameter_path_is_granted_as_the_loader_asks_for_it():
     """The loader calls GetParametersByPath with the trailing slash."""
     iam = (REPO / "infra" / "modules" / "functions" / "iam.tf").read_text(encoding="utf-8")
     assert iam.count('parameter${var.parameter_path}",') == 2  # api and workers, migrate
-    assert iam.count('parameter${local.relay_parameter_path}",') == 1
-    assert iam.count('sid     = "OwnParameters"') == 3
-    assert 'relay_parameter_path = "${var.parameter_path}voice-relay/"' in iam
+    assert iam.count('sid     = "OwnParameters"') == 2
     main = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
     assert re.search(r'parameter_path\s+= "/vivekium/production/"', main)
 
 
 def test_no_function_may_read_its_parameter_path_recursively():
     """The loader reads one level; a recursive read of /vivekium/production/
-    would return the webhooks' and the relay's parameters too."""
+    would return the webhooks' parameters too."""
     iam = _source(MODULES / "functions" / "iam.tf")
     base = iam[iam.index('data "aws_iam_policy_document" "base"'): iam.index('data "aws_iam_policy_document" "data"')]
     deny = re.search(r'sid\s*=\s*"NoRecursiveParameters"(.*?)\n  \}', base, re.S).group(1)
@@ -349,31 +297,6 @@ def test_no_function_may_read_its_parameter_path_recursively():
     assert 'variable = "ssm:Recursive"' in deny and 'values   = ["true"]' in deny
     config = _source(REPO / "backend" / "app" / "core" / "config.py")
     assert "Path=path, WithDecryption=True, Recursive=False" in config
-
-
-def test_the_relay_key_prefixes_cover_every_key_the_relay_uses():
-    """dynamodb:LeadingKeys on the relay role: a new relay key outside these
-    prefixes would be refused live, so the prefixes are checked against the code."""
-    import fnmatch
-
-    from app.services import voice_relay
-
-    iam = _source(MODULES / "functions" / "iam.tf")
-    prefixes = re.findall(r'"([^"]+)"', re.search(r"relay_key_prefixes = \[(.*?)\]", iam).group(1))
-    keys = [
-        voice_relay._session_pk("s"), voice_relay._audio_pk("s"), voice_relay._open_pk("c", "u"),
-        voice_relay._COOLDOWN_KEY, f"{voice_relay._PREFIX}:failures:1", f"{voice_relay._PREFIX}:failed:1",
-        voice_relay.failed_key("c", 1),
-        "ratelimit:voice_relay_events:ip:203.0.113.9",
-    ]
-    for key in keys:
-        assert any(fnmatch.fnmatchcase(key, p) for p in prefixes), key
-    assert not any(fnmatch.fnmatchcase("ratelimit:login:ip:203.0.113.9", p) for p in prefixes)
-    # The two strings the rate-limit key is built from.
-    assert '"voice_relay_events"' in _source(REPO / "backend" / "app" / "api" / "voice_relay.py")
-    assert 'f"ratelimit:{bucket}:{identifier}"' in _source(REPO / "backend" / "app" / "services" / "rate_limit.py")
-    relay_source = _source(REPO / "backend" / "app" / "services" / "voice_relay.py")
-    assert set(re.findall(r'f"(voice:\w+):', relay_source)) == {"voice:failed"}
 
 
 def test_every_queue_has_one_worker_whose_timeout_fits_it():
@@ -452,50 +375,17 @@ def test_every_aws_service_the_code_calls_is_granted_somewhere():
     assert not missing, missing
 
 
-def test_only_the_api_may_open_a_transcribe_stream_and_nothing_runs_a_batch_job():
-    """Spoken answers stream from the browser over a WebSocket the api presigns;
-    batch transcription (StartTranscriptionJob) is removed from the product."""
-    iam = _source(MODULES / "functions" / "iam.tf")
-    (voice,) = [b for b in _blocks(iam, "data", "aws_iam_policy_document") if "transcribe:" in b]
-    assert '"transcribe:StartStreamTranscriptionWebSocket"' in voice
-    assert 'each.key == "api" ? data.aws_iam_policy_document.voice_stream.json' in iam
-    for path in (MODULES, PRODUCTION):
-        for tf in path.rglob("*.tf"):
-            text = _source(tf)
-            assert "transcribe:StartTranscriptionJob" not in text, tf
-            assert "transcribe:GetTranscriptionJob" not in text, tf
-    call = _module_call(_source(PRODUCTION / "main.tf"), "functions")
-    assert 'TRANSCRIBE_STREAMING_ENABLED = "true"' in call
-    assert 'TRANSCRIBE_REGION            = var.region' in call
-    assert 'TRANSCRIBE_LANGUAGE_CODE     = "en-IN"' in call
-    assert "TRANSCRIBE_BUCKET" not in call and "TRANSCRIBE_ENABLED " not in call
-
-
-def test_a_voice_stream_cap_pages_and_transcribe_spend_has_its_own_budget():
-    observability = _module_source("observability")
-    (metric_filter,) = [
-        b for b in _blocks(observability, "resource", "aws_cloudwatch_log_metric_filter")
-        if "voice_stream_limit_hit" in b
-    ]
-    assert 'var.function_names["api"]' in metric_filter
-    assert any(
-        "VoiceStreamLimitHit" in b or "voice_stream_limit_hit" in b
-        for b in _blocks(observability, "resource", "aws_cloudwatch_metric_alarm")
-    )
-    # A fallback from Sarvam to Transcribe, from the relay or the browser, alarms.
-    (fallback,) = [
-        b for b in _blocks(observability, "resource", "aws_cloudwatch_log_metric_filter")
-        if "voice_provider_fallback" in b
-    ]
-    assert 'toset(["api", "voice-relay"])' in fallback and "VoiceProviderFallback" in fallback
-    assert any(
-        "VoiceProviderFallback" in b for b in _blocks(observability, "resource", "aws_cloudwatch_metric_alarm")
-    )
-    budget = _source(PRODUCTION / "budget.tf")
-    (transcribe,) = [b for b in _blocks(budget, "resource", "aws_budgets_budget") if "Amazon Transcribe" in b]
-    assert "var.transcribe_monthly_budget_usd" in transcribe
-    assert "subscriber_email_addresses = [var.alert_email]" in transcribe
-    assert _variable_default(_source(PRODUCTION / "variables.tf"), "transcribe_monthly_budget_usd") == "10"
+def test_the_functions_have_two_buffered_urls_and_no_role_may_change_speech_into_text():
+    """The browser turns speech into text (owner, 2027-01-01): no streaming URL,
+    no speech to text grant in a role, the boundary or the release role."""
+    functions = _module_source("functions")
+    assert 'for_each           = toset(["api", "web"])' in functions
+    assert 'invoke_mode        = "BUFFERED"' in functions and "RESPONSE_STREAM" not in functions
+    assert 'authorization_type = "AWS_IAM"' in functions
+    sources = [tf for root in (MODULES, PRODUCTION, REPO / "infra" / "bootstrap") for tf in root.rglob("*.tf")]
+    assert len(sources) > 20
+    for tf in sources:
+        assert not re.search(r"\btranscribe:", _source(tf)), tf
 
 
 def test_the_nightly_sweeps_are_switched_on():
@@ -641,10 +531,9 @@ def test_public_and_worker_functions_hold_reserved_concurrency():
     """W-34: no WAF, so a flood is bounded by reservation (the account pool is 400,
     AWS keeps 100 unreserved) and the budget warns at 50 and 80 percent."""
     main = _source(MODULES / "functions" / "main.tf")
-    values = dict(re.findall(r'\b(api|web|worker|worker-long|migrate|voice-relay)\s*=\s*\{[^{}]*?reserved = (\d+|null)', main))
+    values = dict(re.findall(r'\b(api|web|worker|worker-long|migrate)\s*=\s*\{[^{}]*?reserved = (\d+|null)', main))
     assert values == {
         "api": "100", "web": "100", "worker": "20", "worker-long": "15", "migrate": "null",
-        "voice-relay": "30",
     }, values
     assert sum(int(v) for v in values.values() if v != "null") <= 300
     assert "reserved_concurrent_executions = each.value.reserved" in main

@@ -28,8 +28,6 @@ locals {
   waf_size_rules = {
     # A form carrying one upload id.
     resume-body = { priority = 20, bytes = 8192, path = "/portal/me/resume" }
-    # services/voice_relay.MAX_CHUNK_BYTES.
-    voice-audio-body = { priority = 21, bytes = 16000, path = "/audio" }
   }
 
   waf_managed_rules = {

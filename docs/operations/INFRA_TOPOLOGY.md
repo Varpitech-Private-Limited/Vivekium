@@ -1,6 +1,6 @@
 # Infrastructure topology
 
-**Status:** current. **Reviewed:** 2026-12-14 against `infra/production/` and `infra/modules/` (read, not re-measured in AWS); 2026-12-23 (hosts, the project rule and the paper schedule); 2026-12-25 (the voice-relay function and its narrow role; the media task removed, W-106, released 2026-12-25). Live state was last recorded in [PRODUCTION_WIRING_AUDIT_2026-12-11.md](../history/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md) and [WAVE1_RELEASES_2026-12-10.md](../history/verification/WAVE1_RELEASES_2026-12-10.md). Why each piece sits where it does: [CLOUD_WORKLOADS.md](../architecture/CLOUD_WORKLOADS.md). Releasing: [DEPLOY_AWS.md](DEPLOY_AWS.md). Recovery: [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md).
+**Status:** current. **Reviewed:** 2026-12-14 against `infra/production/` and `infra/modules/` (read, not re-measured in AWS); 2026-12-23 (hosts, the project rule and the paper schedule); 2026-12-25 (the media task removed, W-106, released 2026-12-25); 2027-01-01 (the voice-relay function, its alarms and the Transcribe budget removed by release 2 of W-147, release pending). Live state was last recorded in [PRODUCTION_WIRING_AUDIT_2026-12-11.md](../history/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md) and [WAVE1_RELEASES_2026-12-10.md](../history/verification/WAVE1_RELEASES_2026-12-10.md). Why each piece sits where it does: [CLOUD_WORKLOADS.md](../architecture/CLOUD_WORKLOADS.md). Releasing: [DEPLOY_AWS.md](DEPLOY_AWS.md). Recovery: [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md).
 
 One environment, production: AWS account `646145579297`, region `ap-south-1`, composed by `infra/production/main.tf` from the modules in `infra/modules/`. Name prefix `vivekium`. There is no staging site and no standing server; idle cost is meant to be close to zero (register I-31, I-38).
 
@@ -22,14 +22,13 @@ All functions run container images from ECR repository `vivekium-app`, by digest
 | Function | Image | Timeout | Role |
 |---|---|---|---|
 | `api` | python | 120 s | FastAPI behind a function URL |
-| `voice-relay` | python (the api image) | 330 s | The Sarvam relay for spoken answers (W-107): CloudFront sends only `GET /api/voice-relay/*` here, a RESPONSE_STREAM function URL; `VOICE_RELAY_ONLY` answers every other path with 404. Its role reads only its own parameter path, `/vivekium/production/voice-relay/` (the Sarvam key), and the DynamoDB item actions on its own key namespaces of the short-lived store (`dynamodb:LeadingKeys`), nothing else. It signs nothing and holds no `JWT_SECRET` |
 | `web` | node | 30 s | Next.js behind a function URL |
 | `worker` | python | 120 s | Consumes `waiting-person` and `mail` |
 | `worker-long` | python | 900 s | Consumes `scoring`, `bulk` and `data-duties` |
 | `migrate` | python | 900 s | `alembic upgrade head`, invoked by the release |
 | `webhooks` | python | | Checks the signature, queues one message, answers; outside the VPC, no database |
 
-Memory is 1024 MB for each function in `functions` (512 MB for `voice-relay`). Nothing runs in a container task: the media task left with the session recording (W-106), and its removal from Terraform is applied with that release.
+Memory is 1024 MB for each function in `functions`. Nothing runs in a container task: the media task left with the session recording (W-106), and its removal from Terraform is applied with that release.
 
 ## 3. Data (`database`, `tables`)
 
@@ -66,7 +65,7 @@ SES identity `vivekium.com` with DKIM and MAIL FROM, configuration set named on 
 
 ## 8. Watching and cost (`observability`, `budget.tf`)
 
-CloudWatch alarms on functions (crashes and HTTP 5xx), queues, the database, NAT forwarding, scoring, and the assessment's tasks, paper sweep and AI check ([runbook](ASSESSMENT_RUNBOOK.md)); with W-106 (released 2026-12-25) also the `voice_stream_limit_hit` alarm and a Budgets alert on Amazon Transcribe spend ([TRANSCRIBE_STREAMING.md](TRANSCRIBE_STREAMING.md)), to an SNS topic mailed to the alert address; the CloudFront 5xx rate alarm lives in us-east-1 with its own topic to the same address; cost anomaly detection; a monthly budget (default 25 USD) alerting at 80 and 100 percent. Function and database logs are kept 30 days.
+CloudWatch alarms on functions (crashes and HTTP 5xx), queues, the database, NAT forwarding, scoring, and the assessment's tasks, paper sweep and AI check ([runbook](ASSESSMENT_RUNBOOK.md)), to an SNS topic mailed to the alert address; the CloudFront 5xx rate alarm lives in us-east-1 with its own topic to the same address; cost anomaly detection; a monthly budget (default 25 USD) alerting at 80 and 100 percent. Function and database logs are kept 30 days.
 
 ## 9. Secrets
 

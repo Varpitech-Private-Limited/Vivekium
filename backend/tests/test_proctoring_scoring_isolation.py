@@ -49,8 +49,6 @@ PERMITTED_IMPORTERS: dict[str, str] = {
     # Carved out of api/assessments.py on 2026-09-24 (PLAN-p3 WP0), carrying
     # the same narrow permission: the gate on the conversation, and nothing else.
     "api/assessment_conversation.py": "the gate on the conversation",
-    # The voice stream URL is issued only while the session runs (W-106).
-    "api/assessment_voice.py": "the gate on the conversation",
     # The interview engine (W-106): the gate, the typed answer's timings to
     # the behaviour log, and a confirmed violation's server event. It writes
     # and reads nothing back.

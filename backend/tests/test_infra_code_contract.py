@@ -74,7 +74,6 @@ NOT_IN_TERRAFORM: dict[str, str] = {
     "OPENAI_GPT_ASTRA": "offline only (prompt optimisation, draft adjudication); no production task uses it",
     "EVAL_LIVE_GRADER": "an engineer's live evaluation run; production never reads it",
     "EVAL_LIVE_PRICES": "an engineer's live evaluation run; production never reads it",
-    "SARVAM_API_KEY": _SECRET,
     "GITHUB_API_TOKEN": _SECRET,
     "EMAIL_SMTP_USERNAME": _SECRET,
     "EMAIL_SMTP_PASSWORD": _SECRET,
@@ -176,7 +175,7 @@ def test_the_only_parameter_store_reader_is_granted_every_path_terraform_names()
     readers = sorted(n for n, s in _runtime_sources().items() if re.search(r'client\(\s*"ssm"', s))
     assert readers == ["core/config.py"], f"a new SSM reader needs its path granted: {readers}"
     for module, paths in (
-        ("functions", ("var.parameter_path", "local.relay_parameter_path")),
+        ("functions", ("var.parameter_path",)),
         ("webhooks", ("var.parameter_path",)),
     ):
         source = _tf(INFRA / "modules" / module)

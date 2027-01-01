@@ -298,19 +298,12 @@ async def record_consent(
     return consent
 
 
-#: The voice words that named the two speech services' use of the audio. Only
-#: a page opened under them may use the old stream routes (until release 2).
-SERVER_SPEECH_VERSION = 2
-
-
-async def voice_agreed(
-    session: AsyncSession, conversation: AssessmentConversation, *, version: int | None = None,
-) -> bool:
+async def voice_agreed(session: AsyncSession, conversation: AssessmentConversation) -> bool:
     """Whether the candidate ticked the voice consent for THIS assessment in
-    the words in force now (or those of `version`) and it still stands.
+    the words in force now and it still stands.
     Without it the mic is not offered; the candidate types."""
     consent = await find_consent(session, conversation.id)
     return consent is not None and await consent_catalog.accepted_at(
         session, consent.candidate_id, consent_catalog.ASSESSMENT_AUDIO_KEY, consent.consented_at,
-        version=version or consent_catalog.ITEMS_BY_KEY[consent_catalog.ASSESSMENT_AUDIO_KEY].version,
+        version=consent_catalog.ITEMS_BY_KEY[consent_catalog.ASSESSMENT_AUDIO_KEY].version,
     )
