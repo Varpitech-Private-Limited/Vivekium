@@ -20,12 +20,6 @@ application_default_credentials.json
 # tenants are synthetic (see claude.md's 2026-08-05 seed-fixtures section)
 backend/demo_resumes/
 
-# Vendored, generated Emscripten/WASM glue for MediaPipe (proctoring face
-# detection). ~591 nodes of auto-generated runtime internals (EmscriptenEH,
-# ioctl_tcgets, st_blksize...) with zero architectural signal — found via a
-# "Surprising Connections" false-positive in GRAPH_REPORT.md.
-frontend/public/models/
-
 # Build/dependency noise, already excluded by .gitignore but pinned here too
 node_modules/
 .next/
