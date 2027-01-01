@@ -26,6 +26,7 @@ import {
 import { homePathForRole, useAuth } from "@/lib/auth-context";
 import { MOBILE_REFUSED, canonicalMobile } from "@/lib/candidate-account-rules";
 import { currentNextPath, safeNextPath, withNext } from "@/lib/next-destination";
+import { useTypedBeforeHydration } from "@/lib/typed-before-hydration";
 import type { AuthContextsResponse, AuthSession } from "@/lib/types";
 import { AuthDivider, AuthLink, AuthShell, REQUIRED_LABEL, RequiredLegend } from "@/components/auth-shell";
 import { CandidateMobilePage, MobileField, UsernameNotice } from "@/components/candidate-sign-up-parts";
@@ -61,6 +62,12 @@ export function RegisterFlow() {
   const email = invitation.email ?? typedEmail;
   const [mobile, setMobile] = React.useState("");
   const [password, setPassword] = React.useState("");
+  useTypedBeforeHydration({
+    "register-name": setName,
+    "register-email": setEmail,
+    "register-mobile": setMobile,
+    "register-password": setPassword,
+  });
   const [showPassword, setShowPassword] = React.useState(false);
   const [contexts, setContexts] = React.useState<AuthContextsResponse | null>(
     null
@@ -268,7 +275,8 @@ export function RegisterFlow() {
 
           <AuthDivider />
 
-          <form className="space-y-4" onSubmit={registerPassword}>
+          {/* "dialog": as on the sign-in form, nothing is sent before the scripts run. */}
+          <form method="dialog" className="space-y-4" onSubmit={registerPassword}>
             <RequiredLegend />
             <div className="space-y-1.5">
               <Label htmlFor="register-name" className={REQUIRED_LABEL}>Full name</Label>

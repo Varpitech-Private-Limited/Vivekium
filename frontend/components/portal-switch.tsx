@@ -35,6 +35,8 @@ export function PortalSwitch({
         <Link
           key={portal.surface}
           href={carry(portal.href)}
+          // The whole page, so the switch is instant and shows no loader.
+          prefetch
           aria-current={portal.surface === current ? "page" : undefined}
           className={cn(
             "grid grid-cols-[1.25rem_minmax(0,1fr)] content-start gap-x-3 gap-y-1 rounded-xl border p-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-reduce:transition-none",

@@ -1,7 +1,5 @@
-import { Suspense } from "react";
 import type { Metadata } from "next";
 
-import { BrandLoader } from "@/components/brand";
 import { LoginPageFlow } from "@/components/login-flow";
 
 // A sign-in form is not content. `index: false` keeps it out of results;
@@ -11,13 +9,13 @@ export const metadata: Metadata = {
   robots: { index: false },
 };
 
+// Rendered for each request, because the form depends on the address (the
+// destination, the plan, an invitation). A prerendered page could only hold a
+// loader until the scripts had run.
+export const dynamic = "force-dynamic";
+
 // The CANDIDATE sign-in page (Google or email and password). Company team
 // members sign in at /company/login.
-// Suspense guards the search-param read in the flow.
 export default function LoginPage() {
-  return (
-    <Suspense fallback={<BrandLoader className="min-h-screen" />}>
-      <LoginPageFlow />
-    </Suspense>
-  );
+  return <LoginPageFlow />;
 }

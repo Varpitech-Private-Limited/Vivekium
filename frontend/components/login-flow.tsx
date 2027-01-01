@@ -31,6 +31,7 @@ import { Label } from "@/components/ui/label";
 import { GoogleMark } from "@/components/google-mark";
 import { ForgotPassword } from "@/components/forgot-password";
 import { PortalSwitch } from "@/components/portal-switch";
+import { useTypedBeforeHydration } from "@/lib/typed-before-hydration";
 import { useWakeOnIntent } from "@/lib/wake-on-intent";
 
 /**
@@ -118,6 +119,7 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
   const purpose = PURPOSE[surface];
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
+  useTypedBeforeHydration({ "login-email": setEmail, "login-password": setPassword });
   const [showPassword, setShowPassword] = React.useState(false);
   const [contexts, setContexts] = React.useState<AuthContextsResponse | null>(
     null
@@ -367,7 +369,9 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
                 </>
               ) : null}
 
-              <form className="space-y-4" onSubmit={passwordSignIn}>
+              {/* "dialog": before the scripts have run, a submit does nothing. The
+                  default would reload the page with the fields in its address. */}
+              <form method="dialog" className="space-y-4" onSubmit={passwordSignIn}>
                 <div className="space-y-1.5">
                   <Label htmlFor="login-email">Email address</Label>
                   <Input
