@@ -195,21 +195,22 @@ describe("the change document of 2026-12-29 (Part C)", () => {
     });
   });
 
-  it("shows the plan table with only Plan, Price, Total credits and the button", () => {
+  it("shows five plan cards with name, price, credits and button, and only the GST line", () => {
     withPage(PAGES.find(({ name }) => name === "/pricing")!, () => {
-      expect(document.body.textContent).not.toContain("1, 2 or 4");
-      expect(document.body.textContent).not.toContain("Credits for one report");
-      const table = document.querySelector("table.plans")!;
-      expect([...table.querySelectorAll("th")].map((th) => th.textContent)).toEqual(["Plan", "Price", "Total credits", "Buy"]);
-      const rows = [...table.querySelectorAll("tbody tr")].map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent));
-      expect(rows).toEqual([
-        ["Trial", "\u20b99,999", "20", "Start Trial"],
-        ["Starter", "\u20b924,000", "48", "Buy Now"],
-        ["Growth RECOMMENDED", "\u20b952,800", "110", "Buy Now"],
-        ["Scale", "\u20b91,19,600", "260", "Buy Now"],
-        ["Pro", "\u20b92,42,000", "550", "Buy Now"],
+      const text = document.body.textContent;
+      for (const gone of ["1, 2 or 4", "Credits for one report", "percentage of salary", "Included in every V-HINT report"])
+        expect(text).not.toContain(gone);
+      const cards = [...document.querySelectorAll(".plancards .plan")].map((card) =>
+        [...card.children].map((child) => child.textContent),
+      );
+      expect(cards).toEqual([
+        ["Trial", "\u20b99,999", "20 credits", "Start Trial"],
+        ["Starter", "\u20b924,000", "48 credits", "Buy Now"],
+        ["RECOMMENDED", "Growth", "\u20b952,800", "110 credits", "Buy Now"],
+        ["Scale", "\u20b91,19,600", "260 credits", "Buy Now"],
+        ["Pro", "\u20b92,42,000", "550 credits", "Buy Now"],
       ]);
-      expect(table.querySelector(".rec")?.textContent).toBe("RECOMMENDED");
+      expect([...document.querySelectorAll(".in4 li")]).toHaveLength(4);
     });
   });
 });

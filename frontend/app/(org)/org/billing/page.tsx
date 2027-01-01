@@ -562,6 +562,18 @@ export default function BillingPage() {
                       <PlanFinder
                         plans={packs.plans}
                         trialAvailable={packs.plans.some((plan) => plan.one_time && plan.available)}
+                        renderBuy={(chosen) => (
+                          <Button
+                            type="button"
+                            disabled={!canManage || payBusy}
+                            onClick={() => {
+                              const plan = packs.plans.find((p) => p.id === chosen.id);
+                              if (plan) void buyPack(plan);
+                            }}
+                          >
+                            {chosen.one_time ? "Start Trial" : "Buy Now"}
+                          </Button>
+                        )}
                       />
                     </div>
                   </div>

@@ -136,8 +136,8 @@ describe("what the preview's script does", () => {
     render(<DemoPage />);
     fireEvent.click(screen.getByRole("button", { name: "Choose a time" }));
     expect(screen.getByText("Enter your name.")).toBeTruthy();
-    expect(screen.getByText("Enter your office email.")).toBeTruthy();
-    expect(screen.getByText("Enter your office mobile number.")).toBeTruthy();
+    expect(screen.getByText("Enter your official email.")).toBeTruthy();
+    expect(screen.getByText("Enter your official mobile number.")).toBeTruthy();
   });
 
   it("keeps the FAQ structured data in step with the page", () => {
