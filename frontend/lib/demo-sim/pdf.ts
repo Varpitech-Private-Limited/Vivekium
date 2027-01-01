@@ -68,6 +68,7 @@ export function dataCopyLines(state: DemoState, candidate: Candidate): string[] 
     `Name: ${profile.name}`,
     `Email: ${profile.email}`,
     `Phone: ${profile.phone}`,
+    `Account mobile number: ${state.personas.find((item) => item.id === candidate.id)?.mobile ?? "Not given"}`,
     `City: ${profile.city}`,
     `What you do: ${profile.headline}`,
     `About you: ${profile.summary}`,

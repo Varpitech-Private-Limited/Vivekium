@@ -49,6 +49,7 @@ from app.schemas.assessment_conversation import (
 )
 from app.services import (
     assessment_consent,
+    assessment_invitations,
     assessment_invite,
     browser_policy,
     candidate_identity,
@@ -123,6 +124,10 @@ _INVITE_STATE_MESSAGES = {
         "That application is no longer available. If you believe this is a "
         "mistake, reply to the invitation email and the hiring team can check."
     ),
+    "replaced": (
+        "If you are expecting an assessment, "
+        "please open the latest email from the hiring team."
+    ),
 }
 
 
@@ -172,6 +177,10 @@ async def resolve_invitation(
     link = await session.get(JobCandidateLink, link_id)
     if link is None:
         return _invite_out("gone")
+    # The team corrected the address after this link was sent: it opens nothing
+    # and names nobody, whoever is signed in.
+    if await assessment_invitations.address_replaced(session, link, invited_email):
+        return _invite_out("replaced")
     job = await session.get(Job, link.job_id)
     if job is None:
         return _invite_out("gone")
@@ -186,13 +195,16 @@ async def resolve_invitation(
     if user is None:
         return _invite_out(
             "needs_auth",
-            invited_email_masked=assessment_invite.mask_email(invited_email),
+            # For the sign-in and sign-up forms to fill in, in a body and never
+            # in a URL. It tells the holder nothing new: a JWT's payload is
+            # readable, and the address is the one the link was mailed to.
+            invited_email=invited_email,
             **context,
         )
 
     account = await session.get(User, user.user_id)
     signed_in_email = account.email if account else None
-    if not assessment_invite.emails_match(invited_email, signed_in_email):
+    if account is None or not assessment_invite.emails_match(invited_email, signed_in_email):
         # Never silently attach the assessment to whoever happens to be signed
         # in. Both addresses are reported (one masked) because "wrong account"
         # with no way to tell which account is right is an unactionable error.
@@ -202,10 +214,21 @@ async def resolve_invitation(
             signed_in_email=signed_in_email,
             message=(
                 "This invitation was sent to a different email address. Sign "
-                "out and sign back in with the account it was sent to."
+                "out, then sign in with that address. If your Vivekium account "
+                "uses another email, ask the hiring team to change the email on "
+                "the invitation to the one you sign in with."
             ),
             **context,
         )
+
+    # The holder of the signed link, signed in with the address it was mailed
+    # to, owns this application even when the account has another record (a
+    # password account Firebase has not verified links to nothing by email).
+    # From here on `link` is the application this person has on the job.
+    opened = await candidate_identity.claim_invited_link(session, account, link)
+    if opened is None:
+        return _invite_out("gone", **context)
+    link = opened
 
     conversation = (
         await session.execute(

@@ -108,7 +108,7 @@ const DOORS = {
 
 /** The other workspace, which this person's session does not open, and the ways back to the hub. */
 const NOT_THEIRS = { candidate: /^\/(org|company)\b/, company: /^\/(portal|register)\b/ };
-const HUB = /^\/(|demo|login|company\/login|portal\/login)$/;
+const HUB = /^\/(|demo|login|company\/login|portal\/login)(\?|$)/;
 /** What depends on who is signed in. The rest (the public site, the mailbox, the pages an
  *  email opens) is the same for everyone: the first person of each workspace walks it. */
 const WORKSPACE = /^\/(org|portal|apply)\b/;
@@ -146,6 +146,7 @@ const EXPECTED = [
   ["POST", /^\/(auth\/password-(change|reset)|company-onboarding\/code)\//, [400, 429], "a security code that is wrong, or asked for twice within a minute"],
   ["POST", /^\/jobs\/generate-jd$/, [402], "a company whose credits are used up; the page shows this sentence", "Your credits are used up, so new jobs cannot be created."],
   ["POST", /^\/auth\/firebase\/session$/, [403], "joining by signing in, with an address that has no account yet"],
+  ["POST", /^\/auth\/(firebase|demo)\/session$/, [409], "a second new candidate; the walk types the same number everywhere, and one number holds one account", "You already have a Vivekium account."],
   ...START_REFUSED.map((sentence) => ["GET", /^\/api\/v2\/assessments\/conversations\/links\/[^/]+\/consent$/, [409], "an invitation on a job that is closed, held or past its 30 days; the page says why it cannot start", sentence]),
 ];
 
@@ -271,7 +272,7 @@ async function fill(page) {
       : about.type === "month" ? "2024-05"
       : about.type === "time" ? "10:30"
       : about.type === "datetime-local" ? "2027-01-15T10:30"
-      : about.type === "tel" || /phone|mobile/.test(about.says) ? "+91 90000 00000"
+      : about.type === "tel" || /phone|mobile/.test(about.says) ? "+91 98765 43210"
       : about.type === "number" || about.mode === "numeric" || about.mode === "decimal" ? String(Math.max(1, Number(about.min) || 5))
       : about.type === "password" ? "Sample-pass-2026!"
       : "Sample words for the walk";
@@ -674,7 +675,7 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
     await become(person);
     await load("/demo-sim/emails");
     await press(page.getByRole("button", { name: /assessment/i }).filter({ hasText: title }).filter({ hasText: person.name }).first(), "the invitation email");
-    await press(page.locator("main article").getByRole("link", { name: "Start the assessment" }), "Start the assessment");
+    await press(page.locator("main article").getByRole("link", { name: "Start your conversation" }), "Start your conversation");
     await page.waitForURL(`**/portal/assessments/${link}`, { timeout: 30_000 }).catch(() => fault("navigation", `the invitation opened ${page.url()}`));
     await quiet(page);
     where = `${id}: sitting`;
@@ -717,7 +718,7 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
       const url = new URL(link);
       if (/admin\.vivekium/.test(url.host)) fault("provider side", link);
       if (url.origin !== BASE || /^\/(api|demo)\//.test(url.pathname) || HUB.test(url.pathname) || NOT_THEIRS[person.portal].test(url.pathname) || (!first && !WORKSPACE.test(url.pathname))) continue;
-      if (!theirs && /^\/(org|portal)\b/.test(url.pathname)) continue;
+      if (!theirs && /^\/(org|portal|assessments\/invite)\b/.test(url.pathname)) continue;
       const path = url.pathname + url.search;
       if (!visited.has(path) && !queue.includes(path)) {
         queue.push(path);

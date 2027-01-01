@@ -72,6 +72,7 @@ function row(overrides: Partial<RankedCandidate>): RankedCandidate {
     consent_label: "Consent given",
     can_send_assessment: false,
     can_send_again: false,
+    can_correct_email: false,
     can_compare: true,
     decision_label: null,
     decision_options: [
@@ -201,7 +202,7 @@ describe("the rows", () => {
 
   it("sends again an assessment email that was not delivered, to the address it shows", async () => {
     api.apiGet.mockResolvedValue(
-      page([unfinished("Ravi", { email: "ravi@mailbox.in", progress_state: "not_delivered", progress: "Email not delivered", can_send_again: true })]),
+      page([unfinished("Ravi", { email: "ravi@mailbox.in", progress_state: "not_delivered", progress: "Email not delivered", can_send_again: true, can_correct_email: true })]),
     );
     api.apiPost.mockResolvedValue({ queued: true });
     render(<CandidateRankingTable jobId="j1" canSend />);
@@ -215,6 +216,36 @@ describe("the rows", () => {
     await waitFor(() =>
       expect(api.apiPost).toHaveBeenCalledWith("/pipeline/applications/l-Ravi/assessment-email", { email: "ravi@mailbox.in" }),
     );
+  });
+
+  it("corrects the address of an email that arrived, and never sends it to the same one", async () => {
+    api.apiGet.mockResolvedValue(
+      page([unfinished("Ravi", { email: "wrong@mailbox.in", progress_state: "invited", progress: "Invitation sent 28 Dec 2026", can_correct_email: true })]),
+    );
+    api.apiPost.mockResolvedValue({ queued: true });
+    render(<CandidateRankingTable jobId="j1" canSend />);
+    expect(await screen.findByText("Invitation sent 28 Dec 2026")).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("button", { name: "More for Ravi" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Correct email" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/the link sent to the earlier one stops working/)).toBeTruthy();
+    const send = within(dialog).getByRole("button", { name: "Send" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("Email address"), { target: { value: "right@mailbox.in" } });
+    fireEvent.click(send);
+    await waitFor(() =>
+      expect(api.apiPost).toHaveBeenCalledWith("/pipeline/applications/l-Ravi/assessment-email", { email: "right@mailbox.in" }),
+    );
+  });
+
+  it("keeps the address of a candidate who has an account", async () => {
+    api.apiGet.mockResolvedValue(
+      page([unfinished("Ravi", { email: "ravi@mailbox.in", progress_state: "not_delivered", progress: "Email not delivered", can_send_again: true })]),
+    );
+    render(<CandidateRankingTable jobId="j1" canSend />);
+    fireEvent.click(await screen.findByRole("button", { name: "Send again" }));
+    const input = within(await screen.findByRole("dialog")).getByLabelText("Email address") as HTMLInputElement;
+    expect(input.readOnly).toBe(true);
   });
 
   it("offers no Send again while the invitation is being sent or was sent", async () => {

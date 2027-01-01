@@ -32,6 +32,8 @@ export interface Persona {
   organisation: string;
   /** One line saying what this person does in the product. */
   about: string;
+  /** A candidate's own mobile, given at sign-up. Companies never see it. */
+  mobile?: string;
 }
 
 export interface Company {

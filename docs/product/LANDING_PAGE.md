@@ -15,7 +15,7 @@ Explain Vivekium to an organisation that takes decisions about people seriously,
 - The brief's text is not rewritten, shortened or added to. If it does not fit, the layout changes.
 - Never add a client name, logo, testimonial, certificate, integration or number that the brief does not give.
 - Never name an internal agent. Never say Vivekium is "first" or "only", except "the first product" of Humalligence Lab.
-- The sample report names a fictional person, keeps "Sample, fictional person" or the illustrative note beside it, and grades in words only: Very High, High, Medium, Low, and Confirmed for what was confirmed.
+- The sample report names a fictional person, keeps "Sample, fictional person" beside it, and grades in words only: Very High, High, Medium, Low, and Confirmed for what was confirmed.
 - Not used on public pages: Matching, Joining Prediction, Stay Prediction, People & Business Solutions Lab, Popular, "first monthly payment", "Not another AI-powered".
 - The product's own grade words are unchanged (V-17).
 
@@ -38,7 +38,7 @@ Varpitech is the company; Humalligence Lab is its product lab (always that name,
 The sections of each page, in order, are those of the brief.
 
 - **Header:** Home, Why and How, V-HINT Analysis, Humalligence Lab, Pricing, Insights, Company, then Login and the Book Demo button. All fit on one line from 1141 px wide. No drop-down menus. On a phone: logo, Book Demo and a menu button.
-- **Footer:** Product (Why and How, V-HINT Analysis, Pricing, FAQ at `/#faq`), Company (Varpitech, Humalligence Lab, Insights, Contact at `/company#contact`, Book Demo), Legal (Privacy and Refund Policy, Terms), the tagline, "A Varpitech Private Limited product." and the copyright line.
+- **Footer:** Product (Why and How, V-HINT Analysis, Pricing, FAQ at `/#faq`), Company (Varpitech, Humalligence Lab, Insights, Contact at `/company#contact`, Book Demo), Legal (Privacy and Refund Policy, Terms), the tagline, the company name and address in four lines, and the copyright on one line.
 - **Hidden:** `/clients` is out of the menu, footer and sitemap and redirects to Home temporarily. Its code is kept.
 - **Insights** (W-108): `/insights` and one page per article, from `frontend/lib/insights.ts`. In the top menu (owner, 2026-12-28) and the footer.
 - **Permanent redirects:** `/investment` to `/pricing`, `/contact` to `/company#contact`, `/faq` to `/#faq`, `/about` to `/company`.
@@ -50,7 +50,7 @@ The sections of each page, in order, are those of the brief.
 ## 5. Interaction rules
 
 - The four role tabs on `/why` and the FAQs on `/` (first one open) work by keyboard and touch. The FAQ structured data is built from the same text.
-- **Book Demo:** a week of free times read from Cal.com (`app/(public)/demo/slots/route.ts`), shown in IST. Picking a time opens Cal.com's own booking form in a plain iframe, where the visitor gives their details and confirms; its questions are set in Cal.com by the owner. If the free times cannot be read, Cal.com's whole calendar is shown; if it does not load in 25 seconds, a message links to the Cal.com page, and a plain link is always there. Cal.com sends the emails. The booking is stored through a webhook. There is no second form.
+- **Book Demo:** a week of free times read from Cal.com (`app/(public)/demo/slots/route.ts`), shown in IST. Picking a time opens Cal.com's own booking form in a plain iframe, where the visitor gives their details and confirms; its questions are set in Cal.com by the owner. If the free times cannot be read, Cal.com's whole calendar is shown; if it does not load in 25 seconds, a message links to the Cal.com page, and a plain link is always there. Cal.com sends the emails. The booking is stored through a webhook. There is no second form. The page's own Request a demo form asks for the name, company, designation, official email, official mobile number, roles in a year and an optional message of up to 500 characters (change document of 2026-12-31); designation, mobile, roles and message travel to Cal.com in the booking notes, and the webhook keeps only the message, shown on the admin bookings screen.
 - The brief asks for a 30-minute slot and these booking questions: Name, Company, Designation, Work email, Number of roles in a year. Questions and slot length are settings in Cal.com.
 
 ## 6. Images
@@ -61,7 +61,7 @@ The brief's logo, icon, share image, report pictures, diagrams and Manjunath's p
 
 Prices exclude GST. The plans show as soon as the page opens: the page holds a copy of this list and replaces it with the billing API's list when that arrives (V-48), so a failed read still shows the prices. Change both together. Each button keeps its plan's registration link.
 
-The Pricing page's plan table has only these columns (owner, 2026-12-29). RECOMMENDED is a violet tag on Growth, on computer and phone, and the table fits a 375px phone without sideways scrolling (`table.plans` in `app/(public)/site.css`).
+The Pricing page shows five cards in one row (one below the other on a phone), Growth marked RECOMMENDED (`.plancards` in `app/(public)/site.css`; change document of 2026-12-31, section 6).
 
 | Plan | Price | Total credits | Button |
 |---|---|---|---|
@@ -71,7 +71,7 @@ The Pricing page's plan table has only these columns (owner, 2026-12-29). RECOMM
 | Scale | ₹1,19,600 | 260 | Buy Now |
 | Pro | ₹2,42,000 | 550 | Buy Now |
 
-Below it: "GST is additional, as applicable." and "Credits are used based on the job level you select when creating the job." The page shows no credits per level, no reports per level and no "1, 2 or 4". The plan finder asks for the job level, the hires and the candidates for each hire; its calculation by level runs as before (`lib/plan-finder.ts`), and it shows only the suggested plan, its price and its total credits.
+Below the cards: "GST is additional, as applicable." only. Then "Included in every plan" with four points, the fourth being "Credits are used based on the job level you select when creating the job.", and four questions. The page shows no credits per level, no reports per level and no "1, 2 or 4". The plan finder asks for the job level, the hires and the candidates for each hire, and shows one plan with its Buy Now or Start Trial button only after ENTER or the Enter key (`lib/plan-finder.ts`). Buy Now opens `/company/login?plan=<id>`.
 
 The Trial is available once per company (owner, 2026-12-21).
 
@@ -106,3 +106,12 @@ The public site says "Likely to join" and "Likely to stay for 3 years", never pr
 
 The guard is `lib/landing-copy.test.tsx` ("the change document of 2026-12-29"): no "photo", "Senior", "six", "13 hours", "Managerial grade" or "every grade from" on a public page or in the legal pages, the plan table's columns and rows, and the v4 film. One known exception: the Home diagram's alt text "Six views of a person come together in one V-HINT Analysis" names its own picture, and the owner gave no new words for it.
 
+## 12. Change document of 2026-12-31 (Part A, sections 1 to 5)
+
+| Page | Change |
+|---|---|
+| Every page | The footer shows "Varpitech Private Limited / 13th Floor, Building No. 9, / Raheja Mindspace, Madhapur, / Hyderabad, Telangana 500081" in place of the product line |
+| Home | Seven FAQ answers are the owner's new ones; question 5 reads "Does Vivekium recommend whom to select?". The page and its FAQ structured data are both rendered from `FAQS` in `components/site/v/content.ts` |
+| Why and How | The five levels are cards with an icon above the name |
+| V-HINT Analysis | The illustrative line, the "Pay" row and the matching-consent line are gone; "Experience" reads "BGV"; the seven boxes have icons and new text. "One company, one job" is the one public heading with a comma (the owner's words) |
+| Humalligence Lab | A white "Share a challenge" button and the address contact@vivekium.com beside it |

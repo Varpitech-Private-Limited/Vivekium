@@ -20,6 +20,7 @@ fallthrough is exactly how "it just says something went wrong" happens.
 """
 from __future__ import annotations
 
+import inspect
 import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -28,7 +29,7 @@ import pytest
 
 from app.api.assessment_conversation import resolve_invitation
 from app.models.assessment import AssessmentConversation
-from app.models.candidate import JobCandidateLink
+from app.models.candidate import Candidate, JobCandidateLink
 from app.models.job import Job
 from app.models.tenant import Tenant
 from app.models.user import User
@@ -177,6 +178,8 @@ class _Result:
     def first(self):
         return self._value
 
+    scalar_one_or_none = first
+
 
 class _Session:
     """Serves `get` from a type-keyed table and `execute` from one queued row.
@@ -193,7 +196,10 @@ class _Session:
     async def get(self, model, _id):
         return self._rows.get(model)
 
-    async def execute(self, _statement):
+    async def execute(self, statement):
+        # "Which record is this account's?": the one the application is on.
+        if statement.column_descriptions[0]["entity"] is Candidate:
+            return _Result(self._rows[JobCandidateLink].candidate_id)
         return _Result(self._conversation)
 
 
@@ -207,6 +213,7 @@ def _world(
     posting_start: datetime | None = None,
     closed_at: datetime | None = None,
     archived_at: datetime | None = None,
+    corrected_to: str | None = None,
 ):
     link_id = uuid.uuid4()
     link = SimpleNamespace(
@@ -215,6 +222,7 @@ def _world(
         job_id=uuid.uuid4(),
         tenant_id=uuid.uuid4(),
         created_at=NOW - timedelta(days=1),
+        assessment_email=corrected_to,
     )
     start = posting_start if posting_start is not None else NOW - timedelta(days=2)
     job = SimpleNamespace(
@@ -228,9 +236,10 @@ def _world(
     )
     rows = {
         JobCandidateLink: link,
+        Candidate: SimpleNamespace(email="Asha@Example.com"),
         Job: job,
         Tenant: SimpleNamespace(name="Northwind"),
-        User: SimpleNamespace(email=signed_in_email),
+        User: SimpleNamespace(id=uuid.uuid4(), email=signed_in_email),
     }
     convo = (
         SimpleNamespace(
@@ -297,6 +306,8 @@ async def test_the_wrong_account_is_blocked_and_told_which_one_is_right() -> Non
     assert out.redirect_to is None
     assert out.invited_email_masked == "as***@example.com"
     assert out.signed_in_email == "ravi@example.com"
+    # The way out for a person whose account uses another address.
+    assert "ask the hiring team to change the email on the invitation" in out.message
 
 
 @pytest.mark.asyncio
@@ -405,6 +416,16 @@ async def test_the_link_carries_no_prior_report_classification() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("who", [None, "invited"])
+async def test_a_link_to_an_address_since_corrected_names_nobody(who) -> None:
+    link, session = _world(corrected_to="right@example.com")
+    out = await _resolve(link, session, user=_candidate() if who else None)
+    assert out.state == "replaced"
+    assert (out.redirect_to, out.job_title, out.company_name) == (None, None, None)
+    assert (out.invited_email_masked, out.signed_in_email) == (None, None)
+
+
+@pytest.mark.asyncio
 async def test_a_deleted_application_says_so_rather_than_crashing() -> None:
     link, _ = _world()
     empty = _Session({}, None)
@@ -426,6 +447,7 @@ async def test_every_state_carries_a_real_explanation() -> None:
         (_world(conversation=False), _candidate()),
         (_world(posting_start=NOW - timedelta(days=60)), _candidate()),
         (_world(), None),
+        (_world(corrected_to="right@example.com"), None),
     ]
     for (link, session), user in cases:
         out = await _resolve(link, session, user=user)
@@ -435,3 +457,18 @@ async def test_every_state_carries_a_real_explanation() -> None:
             assert out.redirect_to is None, out.state
     # And the table itself has no empty entries.
     assert all(text.strip() for text in _INVITE_STATE_MESSAGES.values())
+
+
+def test_the_company_never_reads_the_link_back_from_its_sent_mail() -> None:
+    """Holding the link is the candidate's proof of their address, so the email
+    log shows the company its sent invitation without the token."""
+    token = assessment_invite.mint(link_id=uuid.uuid4(), email=INVITED)
+    body = f"Start your conversation:\nhttps://app.test{assessment_invite.invite_path(token)}\n\nLast date: today"
+    shown = assessment_invite.hide_link(body)
+    assert token not in shown
+    assert shown.endswith("/assessments/invite/(link hidden)\n\nLast date: today")
+
+    from app.api import conversations, emails
+
+    for route in (emails.list_email_log, conversations._to_message_out):
+        assert "assessment_invite.hide_link" in inspect.getsource(route)

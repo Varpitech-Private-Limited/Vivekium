@@ -37,7 +37,7 @@ Demo login (`POST /api/v1/auth/demo/session`) accepts any syntactically valid em
 |---|---|
 | Company login | Retrieves only. Does not create: a company user cannot exist without a tenant, so a new email registers below. |
 | Company registration (`POST /api/v1/company-onboarding/demo`) | Creates. |
-| Candidate login | Creates or retrieves. Must not claim a sourced candidate (`email_verified` false). |
+| Candidate login | Retrieves, or creates once a mobile number is given (`services/candidate_signup`, the same rules as a real sign-up; demo and real numbers never collide). Must not claim a sourced candidate (`email_verified` false). |
 | BD login | Creates or retrieves a `bd` user with no tenant. Sees and edits only the leads it owns, has `use_ai_reach` switched off, and the owner audience gives it no route to the Super Admin console. |
 
 The same email and portal always resolves to the same user, whatever password is typed. An advisory lock per email and portal makes parallel first logins create one row. The same email may hold one user per portal. The provider portal is never reachable here.

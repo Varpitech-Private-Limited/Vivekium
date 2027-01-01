@@ -44,6 +44,7 @@ Design notes
 """
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -183,6 +184,16 @@ def invite_path(token: str) -> str:
     candidate reports a dead link.
     """
     return f"/assessments/invite/{token}"
+
+
+_INVITE_LINK = re.compile(r"(/assessments/invite/)[^\s<>\"')]+")
+
+
+def hide_link(body: str) -> str:
+    """A sent email as the company may read it. The link is the candidate's
+    proof of their address (`candidate_identity.claim_invited_link`), so its
+    token is never shown back."""
+    return _INVITE_LINK.sub(r"\1(link hidden)", body)
 
 
 def assessment_link_url(

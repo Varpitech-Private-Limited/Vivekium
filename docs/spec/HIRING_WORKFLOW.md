@@ -134,6 +134,13 @@ The Hiring Manager (or HR and Recruitment Managers) owns the Skills. Sutra draft
   uploaded resume as `applied`. That row says a person read this job, wanted
   it, and submitted an application with their notice period in it. None of that
   happened. Every count, funnel and "applicants" figure inherited the claim.
+- **Resumes go onto a published job only** (change document 2026-12-31,
+  section 12). Both upload routes, one resume and the data bank, refuse a job
+  that is not published with one sentence (`job_posting.upload_refusal`), and
+  Add candidates shows that sentence instead of the upload. A job activated as
+  new keeps its earlier candidates and takes new resumes once it is published.
+  The job's 30 days start at publishing (`posting_start_date` is written from
+  `ratified_at`), never at creation. Tests: `tests/test_job_upload_rules.py`.
 - **Each uploaded resume is shown being read.** Under the upload button, every
   file the upload accepted lists the milestones `pickready.parse_resume`
   really reaches (workflow "Reading this resume" in `services/activity/`):
@@ -167,10 +174,22 @@ cannot reach the questions by guessing a URL. The assessment itself:
 
 - **One assessment email per candidate per job, ever.** A candidate whose row
   already carries `invitation_sent_at` is skipped, whatever their stage; there
-  is no reminder. One-time sign-in codes are not counted. When the email
-  bounced or failed, the address can be corrected and the email sent there
-  (`POST /pipeline/applications/{id}/assessment-email`), only for a record
-  nobody signs in to and before the candidate starts.
+  is no reminder. One-time sign-in codes are not counted. An email that was
+  not delivered can be sent again.
+- **If the email is wrong** (change document 2026-12-31, section 11), the
+  hiring team corrects it and the invitation is sent to the corrected address
+  (`POST /pipeline/applications/{id}/assessment-email`), delivered or not,
+  until the candidate has created an account or started. The link sent to the
+  earlier address then opens nothing and names nobody (the `replaced` state,
+  `assessment_invitations.address_replaced`). The application sits on the
+  candidate record that carries the corrected address, because a candidate
+  reaches an application only through their own record: the company's own
+  record is corrected in place only when this application is the only one on it
+  and was not moved there by an earlier correction. Otherwise this application
+  alone moves, with its resume and mail, to the record with that address, or to
+  one with the person's own name and phone. The record it leaves keeps no wrong
+  address. Nobody else's record is ever edited. Tests:
+  `tests/test_corrected_email.py`.
 - **Sending uses no credits.** A credit is used only when a report is ready.
 - **Applied and Sourced candidates can be sent it**, once a matching run has
   taken them in. Select all (`GET /jobs/{id}/candidates/invitable`) lists them,

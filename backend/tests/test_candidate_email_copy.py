@@ -284,6 +284,20 @@ def test_a_missing_name_is_addressed_formally() -> None:
     assert note.startswith("Dear Sir or Madam,")
 
 
+def test_the_assessment_email_has_one_button_and_it_starts_the_conversation() -> None:
+    """Owner 2026-12-31: the button reads "Start your conversation", opens the
+    signed invitation, and is the only link."""
+    _subject, body = _lifecycle("assessment_invitation")
+    link = SAMPLE["assessment_link"]
+    html = email_render.text_to_html(body, COMPANY)
+    buttons = re.findall(r'<a href="([^"]+)"[^>]*background:[^>]*>([^<]+)</a>', html)
+    assert buttons == [(link, "Start your conversation")]
+    assert html.count("<a ") == 1
+    # The plain-text part still shows where to go.
+    assert f"Start your conversation:\n{link}" in body
+    assert PORTAL not in body
+
+
 def test_html_layout_is_one_and_says_who_sent_it() -> None:
     html = email_render.text_to_html("Hi,\n\nLine <b>x</b>\nhttps://a.test/x", COMPANY)
     assert f"Sent by Vivekium on behalf of {COMPANY}" in html

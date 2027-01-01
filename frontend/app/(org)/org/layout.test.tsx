@@ -13,7 +13,11 @@ vi.mock("@/lib/api", async () => ({
   ...http,
 }));
 const nav = vi.hoisted(() => ({ path: "/org/jobs" }));
-vi.mock("next/navigation", () => ({ usePathname: () => nav.path }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => nav.path,
+  useRouter: () => ({ replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
 const permissions = vi.hoisted(() => ({ can: () => true, loading: false, capabilities: [] }));
 vi.mock("@/lib/use-permissions", () => ({ usePermissions: () => permissions }));
 const account = vi.hoisted(() => ({ user: null }));

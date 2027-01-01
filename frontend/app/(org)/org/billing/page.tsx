@@ -20,6 +20,7 @@
 
 import * as React from "react";
 import { AlertTriangle, Download } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import { API_BASE, ApiError, apiGet, apiPost } from "@/lib/api";
 import { demoModeEnabled } from "@/lib/demo-mode";
@@ -28,6 +29,7 @@ import { CAP } from "@/lib/permissions";
 import { usePermissions } from "@/lib/use-permissions";
 import { openOrderCheckout } from "@/lib/razorpay";
 import { formatInr } from "@/lib/billing-plans";
+import { chosenPlan } from "@/lib/chosen-plan";
 import { billingOverview } from "@/lib/shell-events";
 import type {
   BillingOverview,
@@ -36,6 +38,7 @@ import type {
   CreditPurchaseRow,
   PurchaseCreateResponse,
 } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/app-shell";
 import { BillingDetailsForm } from "@/components/billing/billing-details-form";
 import { PlanCard } from "@/components/billing/plan-card";
@@ -112,6 +115,17 @@ function toCredits(subunits: number, perCredit: number): string {
 }
 
 export default function BillingPage() {
+  // useSearchParams (the plan Buy Now was pressed for) needs a Suspense boundary.
+  return (
+    <React.Suspense fallback={<LoadingRows rows={5} label="Loading billing" />}>
+      <Billing />
+    </React.Suspense>
+  );
+}
+
+function Billing() {
+  const router = useRouter();
+  const wanted = chosenPlan(useSearchParams());
   const { user } = useAuth();
   const { can } = usePermissions();
   const { toast } = useToast();
@@ -134,6 +148,10 @@ export default function BillingPage() {
   const [planBusy, setPlanBusy] = React.useState(false);
 
   const canManage = can(CAP.manageBilling);
+  // A plan id that is not published is ignored: this is then the ordinary page.
+  const chosen = packs?.plans.find((plan) => plan.id === wanted) ?? null;
+  const fromBuyNow = chosen !== null;
+  const plansFirst = fromBuyNow || (wanted !== null && packs === null);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -218,6 +236,22 @@ export default function BillingPage() {
   }, [loadPlans, toast]);
 
   /**
+   * After a payment the server confirmed. A company that came from Buy Now goes
+   * on to its company page, its balance read again on the way, and cannot press
+   * Buy twice meanwhile. Otherwise refresh everything the payment can have
+   * changed: balance, trial availability, invoices.
+   */
+  const afterPayment = React.useCallback(async () => {
+    if (fromBuyNow) {
+      await load();
+      router.replace("/org");
+      return;
+    }
+    setPayBusy(false);
+    await Promise.all([load(), loadPacks(), loadPurchases()]);
+  }, [load, loadPacks, loadPurchases, fromBuyNow, router]);
+
+  /**
    * The plan purchase flow (directive Part 5 section 3.3): create the
    * order server-side, collect payment through Razorpay Checkout, then let the
    * SERVER verify the signature. Success is only ever claimed after verify
@@ -226,6 +260,9 @@ export default function BillingPage() {
   const buyPack = React.useCallback(
     async (plan: PlanQuote) => {
       setPayBusy(true);
+      const invoicePlace = fromBuyNow
+        ? "on the Billing page, under Purchases and invoices"
+        : "under Purchases and invoices below";
       try {
         if (demoModeEnabled()) {
           const overview = await apiPost<BillingOverview>(
@@ -235,10 +272,9 @@ export default function BillingPage() {
           setData(overview);
           toast({
             title: "Credits added",
-            description: `Payment confirmed. Your new balance is ${overview.credits.balance_credits} credits. Your GST invoice is under Purchases and invoices below.`,
+            description: `Payment confirmed. Your new balance is ${overview.credits.balance_credits} credits. Your GST invoice is ${invoicePlace}.`,
           });
-          setPayBusy(false);
-          await Promise.all([load(), loadPacks(), loadPurchases()]);
+          await afterPayment();
           return;
         }
         const order = await apiPost<PurchaseCreateResponse>(
@@ -249,10 +285,9 @@ export default function BillingPage() {
           // Payments are off: the server granted the plan, nothing to collect.
           toast({
             title: "Credits added",
-            description: `${order.credits} credits were added to your balance. Your invoice is under Purchases and invoices below.`,
+            description: `${order.credits} credits were added to your balance. Your invoice is ${invoicePlace}.`,
           });
-          setPayBusy(false);
-          await Promise.all([load(), loadPacks(), loadPurchases()]);
+          await afterPayment();
           return;
         }
         const opened = await openOrderCheckout({
@@ -274,8 +309,9 @@ export default function BillingPage() {
               setData(overview);
               toast({
                 title: "Credits added",
-                description: `Payment confirmed. Your new balance is ${overview.credits.balance_credits} credits. Your GST invoice is under Purchases and invoices below.`,
+                description: `Payment confirmed. Your new balance is ${overview.credits.balance_credits} credits. Your GST invoice is ${invoicePlace}.`,
               });
+              await afterPayment();
             } catch (error) {
               toast({
                 variant: "destructive",
@@ -285,11 +321,9 @@ export default function BillingPage() {
                     ? error.message
                     : "Reload this page in a moment to check its status.",
               });
+              setPayBusy(false);
+              await Promise.all([load(), loadPacks(), loadPurchases()]);
             }
-            setPayBusy(false);
-            // Refresh everything the purchase can have changed: balance,
-            // trial availability and the invoice list.
-            await Promise.all([load(), loadPacks(), loadPurchases()]);
           },
           onDismiss: () => setPayBusy(false),
         });
@@ -312,9 +346,85 @@ export default function BillingPage() {
         });
       }
     },
-    [load, loadPacks, loadPurchases, toast, user]
+    [afterPayment, fromBuyNow, load, loadPacks, loadPurchases, toast, user]
   );
 
+
+  const planCard = (plan: PlanQuote) => (
+    <PlanCard
+      key={plan.id}
+      plan={plan}
+      chosen={plan === chosen}
+      disabled={!canManage || payBusy}
+      onBuy={(picked) => void buyPack(picked)}
+    />
+  );
+  // First on the page for a company that came from Buy Now, else in its usual
+  // place. The warning banners scroll to this anchor.
+  const plansSection = (
+    <div id="billing-plans" className="scroll-mt-24">
+      <Section
+        title={chosen?.available ? `Pay for the ${chosen.name} plan` : "Buy plans"}
+        description={
+          canManage
+            ? "Each plan shows its price, GST and total before you pay. Credits start once the payment is complete. All features are in every plan."
+            : "Ask your Company Admin to buy a plan."
+        }
+      >
+        {packsError ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-sm">Could not load plans. {packsError}</p>
+            <Button variant="outline" onClick={() => void loadPacks()}>
+              Try again
+            </Button>
+          </div>
+        ) : !packs ? (
+          <LoadingRows rows={2} label="Loading plans" />
+        ) : (
+          <>
+            {chosen ? (
+              <div className="mb-6">
+                {chosen.available ? (
+                  <div className="max-w-md">{planCard(chosen)}</div>
+                ) : (
+                  <p role="status" className="leading-7">
+                    Your company has already used its {chosen.name}. It is available once for each
+                    company. Please choose another plan.
+                  </p>
+                )}
+                <h3 className="mt-6 font-semibold">Other plans</h3>
+              </div>
+            ) : null}
+            <div className={cn("grid gap-4 sm:grid-cols-2", chosen ? "xl:grid-cols-4" : "xl:grid-cols-5")}>
+              {packs.plans.filter((plan) => plan !== chosen).map(planCard)}
+            </div>
+            <p className="mt-4 text-sm font-medium">GST is additional, as applicable.</p>
+            <div className="mt-6">
+              <h3 className="font-semibold">Find the right plan</h3>
+              <div className="mt-3">
+                <PlanFinder
+                  plans={packs.plans}
+                  trialAvailable={packs.plans.some((plan) => plan.one_time && plan.available)}
+                  renderBuy={(suggested) => (
+                    <Button
+                      type="button"
+                      disabled={!canManage || payBusy}
+                      onClick={() => {
+                        const plan = packs.plans.find((p) => p.id === suggested.id);
+                        if (plan) void buyPack(plan);
+                      }}
+                    >
+                      {suggested.one_time ? "Start Trial" : "Buy Now"}
+                    </Button>
+                  )}
+                />
+              </div>
+            </div>
+          </>
+        )}
+      </Section>
+    </div>
+  );
 
   if (forbidden) {
     return (
@@ -352,6 +462,7 @@ export default function BillingPage() {
         />
       ) : data ? (
         <div className="space-y-6">
+          {plansFirst ? plansSection : null}
           {data.credits.in_deficit ? (
             <div
               role="alert"
@@ -524,51 +635,7 @@ export default function BillingPage() {
             </Section>
           ) : null}
 
-          {/* The warning banners scroll to this anchor. */}
-          <div id="billing-plans" className="scroll-mt-24">
-            <Section
-              title="Buy plans"
-              description={
-                canManage
-                  ? "Each plan shows its price, GST and total before you pay. Credits start once the payment is complete. All features are in every plan."
-                  : "Ask your Company Admin to buy a plan."
-              }
-            >
-              {packsError ? (
-                <div className="flex flex-wrap items-center gap-3">
-                  <p className="text-sm">Could not load plans. {packsError}</p>
-                  <Button variant="outline" onClick={() => void loadPacks()}>
-                    Try again
-                  </Button>
-                </div>
-              ) : !packs ? (
-                <LoadingRows rows={2} label="Loading plans" />
-              ) : (
-                <>
-                  <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-                    {packs.plans.map((plan) => (
-                      <PlanCard
-                        key={plan.id}
-                        plan={plan}
-                        disabled={!canManage || payBusy}
-                        onBuy={(chosen) => void buyPack(chosen)}
-                      />
-                    ))}
-                  </div>
-                  <p className="mt-4 text-sm font-medium">GST is additional, as applicable.</p>
-                  <div className="mt-6">
-                    <h3 className="font-semibold">Find the right plan</h3>
-                    <div className="mt-3">
-                      <PlanFinder
-                        plans={packs.plans}
-                        trialAvailable={packs.plans.some((plan) => plan.one_time && plan.available)}
-                      />
-                    </div>
-                  </div>
-                </>
-              )}
-            </Section>
-          </div>
+          {plansFirst ? null : plansSection}
 
           <Section
             title="Billing details"

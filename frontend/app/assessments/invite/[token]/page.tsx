@@ -41,7 +41,9 @@ interface InvitationResolve {
     | "expired"
     | "window_closed"
     | "invalid"
-    | "gone";
+    | "gone"
+    /** The team corrected the email address after this link was sent. */
+    | "replaced";
   redirect_to: string | null;
   invited_email_masked: string | null;
   signed_in_email: string | null;
@@ -121,7 +123,11 @@ export default function AssessmentInvitePage() {
   // Resolving, or forwarding. Either way the honest thing to show is that
   // something is happening, not an empty page.
   if (!result) {
-    return <BrandLoader label="Opening your assessment" className="min-h-screen" />;
+    return (
+      <main>
+        <BrandLoader label="Opening your assessment" className="min-h-screen" />
+      </main>
+    );
   }
 
   const forWhat = result.job_title
@@ -204,7 +210,9 @@ export default function AssessmentInvitePage() {
         ? "This job posting has closed"
         : result.state === "not_invited"
           ? "Not open yet"
-          : "This invitation could not be opened";
+          : result.state === "replaced"
+            ? "This link is no longer in use"
+            : "This invitation could not be opened";
 
   return (
     <AuthShell title={title} description={forWhat ?? undefined}>

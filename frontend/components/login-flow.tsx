@@ -5,10 +5,11 @@ import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { ApiError, apiPost, isNetworkError } from "@/lib/api";
+import { firebaseAttempt, useCandidateSignUp, useInvitation } from "@/lib/candidate-sign-up";
 import { demoModeEnabled } from "@/lib/demo-mode";
 import {
-  exchangeFirebaseSession,
   friendlyAuthError,
+  isAlreadyHaveAccount,
   isContextsResponse,
   ROLE_LABEL,
   selectContext,
@@ -16,11 +17,13 @@ import {
   type FirebaseExchangeResult,
 } from "@/lib/firebase-session";
 import { homePathForRole, useAuth } from "@/lib/auth-context";
+import { chosenPlan, currentChosenPlan, planPaymentPath, withPlan } from "@/lib/chosen-plan";
 import { currentNextPath, safeNextPath, withNext } from "@/lib/next-destination";
 import { productOrigin } from "@/lib/site";
-import type { AuthContextsResponse, AuthSession } from "@/lib/types";
+import type { AuthContextsResponse, AuthSession, Role } from "@/lib/types";
 import { apiErrorMessage } from "@/lib/validation-errors";
-import { AuthDivider, AuthLink, AuthShell } from "@/components/auth-shell";
+import { AuthDivider, AuthShell, NewToVivekium } from "@/components/auth-shell";
+import { CandidateMobilePage } from "@/components/candidate-sign-up-parts";
 import { InlineError } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -109,7 +112,7 @@ export function LoginPageFlow() {
 
 export function LoginFlow({ surface }: { surface: SignInSurface }) {
   const router = useRouter();
-  const { setSession } = useAuth();
+  const { user, setSession } = useAuth();
   useWakeOnIntent();
   useFirebaseOnIntent(surface === "candidate");
   const purpose = PURPOSE[surface];
@@ -123,21 +126,51 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
-  const finish = React.useCallback(
-    (session: AuthSession) => {
-      setSession(session.user, session.capabilities ?? []);
+  const leaving = React.useRef(false);
+  const open = React.useCallback(
+    (role: Role) => {
+      leaving.current = true;
       // Read at finish time rather than from a hook: the flow can rewrite the
       // URL between mount and completion. `currentNextPath` is the shared
-      // same-origin guard (lib/next-destination).
-      const path = currentNextPath() ?? homePathForRole(session.user.role);
+      // same-origin guard (lib/next-destination). A company that pressed Buy
+      // Now goes on to pay for that plan; for anybody else the plan is nothing.
+      const home = homePathForRole(role);
+      const plan = home.startsWith("/org") ? currentChosenPlan() : null;
+      const path = currentNextPath() ?? (plan ? planPaymentPath(plan) : home);
       // On the business site the workspace is on the product host (V-51). The
       // path is appended after a fixed origin, so `next` cannot change host.
       const product = productOrigin();
       if (product) window.location.assign(`${product}${path}`);
       else router.replace(path);
     },
-    [router, setSession]
+    [router]
   );
+  const finish = React.useCallback(
+    (session: AuthSession) => {
+      leaving.current = true;
+      setSession(session.user, session.capabilities ?? []);
+      open(session.user.role);
+    },
+    [open, setSession]
+  );
+
+  // From the router, not the address bar: the server renders these links too.
+  const params = useSearchParams();
+  const nextPath = safeNextPath(params.get("next"));
+  const plan = chosenPlan(params);
+
+  // From an assessment invitation the invited address is filled in.
+  const invitation = useInvitation(surface === "candidate" ? nextPath : null);
+  React.useEffect(() => {
+    if (invitation.email) setEmail((typed) => typed || (invitation.email ?? ""));
+  }, [invitation.email]);
+
+  // Buy Now from a company that is already signed in: straight to payment.
+  // A candidate or staff session stays here, to sign in as the company.
+  React.useEffect(() => {
+    if (surface !== "company" || !plan || !user || leaving.current) return;
+    if (homePathForRole(user.role).startsWith("/org")) open(user.role);
+  }, [surface, plan, user, open]);
 
   const resolve = React.useCallback(
     (result: FirebaseExchangeResult) => {
@@ -149,6 +182,8 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
     },
     [finish]
   );
+
+  const signUp = useCandidateSignUp(invitation, resolve);
 
   const run = (action: () => Promise<void>) => {
     if (busy) return;
@@ -171,15 +206,19 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
     run(async () => {
       if (demoModeEnabled()) {
         try {
-          resolve(
-            await apiPost<FirebaseExchangeResult>("/auth/demo/session", {
-              email: email.trim(),
-              password,
-              portal: surface,
-            })
-          );
+          await signUp.submit({
+            send: (details) =>
+              apiPost<FirebaseExchangeResult>("/auth/demo/session", {
+                email: email.trim(),
+                password,
+                portal: surface,
+                ...details,
+              }),
+            abandon: async () => undefined,
+          });
           return;
         } catch (failure) {
+          if (isAlreadyHaveAccount(failure)) throw failure;
           if (
             surface === "company" &&
             failure instanceof ApiError &&
@@ -202,7 +241,7 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
         email.trim(),
         password
       );
-      resolve(await exchangeFirebaseSession(credential.user, purpose));
+      await signUp.submit(firebaseAttempt(credential.user, purpose, false));
     });
   };
 
@@ -210,13 +249,20 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
     // The popup must open on the click itself or the browser blocks it.
     run(async () => {
       // Loaded by now unless the click came first; the await is the fallback.
-      const [{ signInWithPopup }, { createCandidateGoogleProvider, firebaseAuth }] =
+      const [{ getAdditionalUserInfo, signInWithPopup }, { createCandidateGoogleProvider, firebaseAuth }] =
         firebaseSdk ?? (await loadFirebase());
       const credential = await signInWithPopup(
         firebaseAuth,
         createCandidateGoogleProvider()
       );
-      resolve(await exchangeFirebaseSession(credential.user, purpose));
+      // A brand-new candidate is asked for a mobile number before an account exists.
+      await signUp.submit(
+        firebaseAttempt(
+          credential.user,
+          purpose,
+          getAdditionalUserInfo(credential)?.isNewUser ?? false
+        )
+      );
     });
   };
 
@@ -235,21 +281,24 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
       }
     });
 
-  // From the router, not the address bar: the server renders this link too.
-  const nextPath = safeNextPath(useSearchParams().get("next"));
+  if (signUp.question) {
+    return (
+      <CandidateMobilePage
+        question={signUp.question}
+        busy={busy}
+        error={error}
+        onAnswer={(details) => run(() => signUp.answer(details))}
+        onCorrect={signUp.correct}
+        onCancel={() => run(signUp.cancel)}
+      />
+    );
+  }
+
   const footer = contexts ? null : surface === "candidate" ? (
-    <p>
-      Need an account?{" "}
-      <AuthLink href={withNext("/register", nextPath)}>
-        Create one
-      </AuthLink>
-    </p>
+    <NewToVivekium href={withNext("/register", nextPath)}>Create your account</NewToVivekium>
   ) : surface === "company" ? (
-    <div className="space-y-2">
-      <p>
-        New to Vivekium?{" "}
-        <AuthLink href="/company/register">Register your company</AuthLink>
-      </p>
+    <div className="space-y-3">
+      <NewToVivekium href={withPlan("/company/register", plan)}>Register your company</NewToVivekium>
       <p>
         Joining a team? Use the invitation email your company admin sent you.
       </p>
@@ -258,7 +307,7 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
 
   return (
     <AuthShell
-      className="max-w-xl"
+      backToHome={surface !== "staff"}
       title={contexts ? "Choose your workspace" : surface === "staff" ? "Sign in" : "Login to Vivekium"}
       description={
         contexts
@@ -300,7 +349,7 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
         <div className="space-y-5">
           {!resetOpen ? (
             <>
-              {surface === "staff" ? null : <PortalSwitch current={surface} />}
+              {surface === "staff" ? null : <PortalSwitch current={surface} carry={(path) => withPlan(withNext(path, nextPath), plan)} />}
               {surface === "candidate" ? (
                 <>
                   <Button

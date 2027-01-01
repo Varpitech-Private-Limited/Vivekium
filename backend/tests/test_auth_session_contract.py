@@ -15,8 +15,9 @@ from fastapi.routing import APIRoute
 from app.schemas.auth import ContextOut, SessionOut, UserOut
 from tests.route_tree import mounted_routes
 
-#: The captured shape, minus `pending_channels`. Order-free.
-SESSION_OUT_FIELDS = {"user", "capabilities", "contexts", "context_token"}
+#: The captured shape, minus `pending_channels`, plus `step` (2026-12-31: what
+#: a new candidate is asked before an account exists). Order-free.
+SESSION_OUT_FIELDS = {"user", "capabilities", "contexts", "context_token", "step"}
 USER_OUT_FIELDS = {
     "id", "role", "tenant_id", "full_name", "email", "email_verified",
     "phone_verified", "password_enabled", "workspace_name",

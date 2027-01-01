@@ -261,6 +261,9 @@ const config: Config = {
         "site-lg": ["1.0625rem", { lineHeight: "1.5" }],
         // 23px: a card heading.
         "card-title": ["1.4375rem", { lineHeight: "1.25" }],
+        // 30px on a phone, 38px from `md` up: the sign-in and sign-up heading.
+        "auth-title-sm": ["1.875rem", { lineHeight: "1.25", letterSpacing: "-0.025em", fontWeight: "600" }],
+        "auth-title": ["2.375rem", { lineHeight: "1.25", letterSpacing: "-0.025em", fontWeight: "600" }],
         // 28px: a leader's name on /company.
         "leader-name": ["1.75rem", { lineHeight: "1.25" }],
         // 25px: the violet line under a headline, on a phone.

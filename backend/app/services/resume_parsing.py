@@ -47,6 +47,7 @@ from app.services import compensation_guard, llm_router, recruiter_columns
 from app.services.activity import events as ev
 from app.services.activity.stream import ActivityStream
 from app.services.embeddings import EmbeddingError, embed, provenance_for
+from app.services.phone_numbers import canonical_mobile
 from app.services.projects import invisible_text, reading
 from app.services.resume_storage import ResumeStorageError, fetch_resume_bytes, profile_has_resume
 from app.prompts import fragments, registry
@@ -134,15 +135,27 @@ def extract_email(text: str) -> str | None:
     return match.group(0).strip().lower() if match else None
 
 
+def _is_mobile(written: str) -> bool:
+    try:
+        canonical_mobile(written)
+    except ValueError:
+        return False
+    return True
+
+
 def extract_phone(text: str) -> str | None:
-    """First plausible phone number, digits and a leading + only.
+    """The candidate's phone number, digits and a leading + only: the first
+    mobile number written on one line, or else the first plausible run of digits.
 
     Truncated to the column width (20) rather than dropped, because a partially
     captured number is still a lead a recruiter can act on.
     """
     if not text:
         return None
-    match = _PHONE_RE.search(text)
+    match = next(
+        (m for line in text.splitlines() for m in _PHONE_RE.finditer(line) if _is_mobile(m.group(0))),
+        None,
+    ) or _PHONE_RE.search(text)
     if not match:
         return None
     cleaned = re.sub(r"[^\d+]", "", match.group(0))

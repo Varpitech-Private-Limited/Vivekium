@@ -80,7 +80,7 @@ describe("seed", () => {
       const text = JSON.stringify(renderEmail(email));
       expect(text).not.toMatch(/undefined|null"|\{\{/);
       const action = renderEmail(email).action;
-      if (action) expect(action.href).toMatch(/^\/(portal|org|join|apply|verify-employment)\b/);
+      if (action) expect(action.href).toMatch(/^\/(portal|org|join|apply|verify-employment|assessments\/invite)\b/);
     }
   });
 });

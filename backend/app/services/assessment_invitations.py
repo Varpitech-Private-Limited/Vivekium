@@ -33,7 +33,10 @@ section 10). A candidate whose conversation row already carries
 `invitation_sent_at` is skipped, whatever their stage, and there is no
 reminder. One-time sign-in codes are not counted. When the email was not
 delivered (owner 2026-12-30: bounced, failed, stuck or never written), it can
-be sent again, to the same or a corrected address: `resend_invitation`.
+be sent again; and until the candidate has created an account the address can
+be corrected and the email sent there, delivered or not (change document
+2026-12-31, section 11): `resend_invitation`. A link sent to an address since
+corrected opens nothing: `address_replaced`.
 
 SENDING USES NO CREDITS. A credit is used only when a V-HINT Analysis is
 ready; nothing here asks about the balance.
@@ -56,13 +59,14 @@ from dataclasses import dataclass, field
 from typing import Any
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.candidate import Candidate, JobCandidateLink
 from app.models.dual_mode import MODE_CONVERSATIONAL
 from app.models.email_log import EMAIL_TYPE_ASSESSMENT_INVITATION
 from app.models.enums import Role
-from app.services import candidate_identity, evaluation_cycles, job_posting
+from app.services import assessment_invite, candidate_identity, evaluation_cycles, job_posting
 from app.services import hiring_pipeline as pipeline
 from app.services.audit import audit
 from app.services.yukti import projection
@@ -458,6 +462,11 @@ SENDING_DETAIL = (
     "sent again."
 )
 STARTED_DETAIL = "This candidate has already started the assessment."
+ACCOUNT_DETAIL = (
+    "This candidate has already created a Vivekium account with this email, so it "
+    "can no longer be changed."
+)
+TAKEN_DETAIL = "Another candidate on this job already uses this email address."
 NOT_OURS_DETAIL = "This candidate's application could not be changed by your company."
 NOT_SENT_AGAIN_DETAIL = "There is no email address to send the assessment email to."
 PROCESSING_DETAIL = "The email is being sent. Try again in a few minutes."
@@ -493,6 +502,138 @@ def send_again_refusal(
     return job_posting.invitation_refusal(job, now)
 
 
+async def address_replaced(
+    session: AsyncSession, link: JobCandidateLink, invited_email: str
+) -> bool:
+    """Whether the team corrected the application's address after a link was sent
+    to `invited_email`. Every route that accepts an invitation token asks this
+    before it says anything about the application."""
+    address = link.assessment_email
+    if address is None:
+        candidate = await session.get(Candidate, link.candidate_id)
+        address = candidate.email if candidate is not None else None
+    return not assessment_invite.emails_match(invited_email, address)
+
+
+async def _came_from(
+    session: AsyncSession, *, tenant_id: uuid.UUID, link_id: uuid.UUID, candidate_id: uuid.UUID
+) -> uuid.UUID | None:
+    """The record an earlier correction moved this application from, when it now
+    sits on a record that was there before it: somebody else's, perhaps."""
+    came_from = (
+        await session.execute(
+            text(
+                "SELECT metadata_json->>'from' FROM audit_log WHERE tenant_id = :t "
+                "AND target_type = 'job_candidate_link' AND target_id = :l AND action = :a "
+                "AND metadata_json->>'to' = :c ORDER BY at DESC LIMIT 1"
+            ),
+            {"t": tenant_id, "l": str(link_id), "c": str(candidate_id),
+             "a": candidate_identity.ACTION_LINK_REHOMED},
+        )
+    ).scalar_one_or_none()
+    return uuid.UUID(came_from) if came_from else None
+
+
+async def _change_address(
+    session: AsyncSession, *, tenant_id: uuid.UUID, link_id: uuid.UUID, candidate_id: uuid.UUID,
+    ours: bool, address: str, actor_user_id: uuid.UUID,
+) -> str:
+    """Put the corrected address on the application, which nobody has signed in
+    to. Returns where it is kept, for the audit entry.
+
+    The application must sit on the record that carries the address, because
+    signing in with an address opens that record. A record is corrected in place
+    only when it is this company's, holds this application and no other, and was
+    made for it; anything else on it may be about another person. Otherwise this
+    application alone moves, with its resume, its mail and its job's threads, to the record that
+    has the address, or to one with this person's own name and phone.
+
+    The record it leaves is deleted when nothing is on it. When it joined a
+    record that was there before, the one it leaves stays without an address, so
+    that a second correction finds the person's own name again, and an erasure
+    takes it with the record joined (`erasure.left_behind`)."""
+    earlier = await session.get(Candidate, candidate_id)
+    if earlier is None:
+        raise InvitationRefused(409, NOT_OURS_DETAIL)
+    target = await candidate_identity.find_canonical_by_email(session, address)
+    if target is not None and target.id == candidate_id:
+        # Back to the record's own address, after a correction kept on the
+        # application (rows written before 2027-01-01).
+        await session.execute(
+            update(JobCandidateLink)
+            .where(JobCandidateLink.id == link_id, JobCandidateLink.tenant_id == tenant_id)
+            .values(assessment_email=None)
+        )
+        return "application"
+
+    async def applications(record_id: uuid.UUID) -> int:
+        return await session.scalar(
+            select(func.count()).select_from(JobCandidateLink)
+            .where(JobCandidateLink.candidate_id == record_id)
+        ) or 0
+
+    async def readdress(record_id: uuid.UUID, to: str | None) -> None:
+        changed = await session.execute(
+            update(Candidate)
+            .where(
+                Candidate.id == record_id, Candidate.tenant_id == tenant_id,
+                Candidate.user_id.is_(None),
+            )
+            .values(email=to)
+        )
+        if changed.rowcount != 1:  # type: ignore[attr-defined]
+            # Never send to the old address under the pretence of a correction.
+            raise InvitationRefused(409, NOT_OURS_DETAIL)
+
+    came_from = await _came_from(
+        session, tenant_id=tenant_id, link_id=link_id, candidate_id=candidate_id
+    )
+    origin = await session.get(Candidate, came_from) if came_from else None
+    alone = await applications(candidate_id) == 1
+    if ours and came_from is None and alone and target is None:
+        await readdress(candidate_id, address)
+        return "candidate"
+
+    joined = target is not None
+    if target is None and origin is not None and origin.tenant_id == tenant_id and (
+        origin.user_id is None and await applications(origin.id) == 0
+    ):
+        await readdress(origin.id, address)
+        target = origin
+    elif target is None:
+        person = origin or earlier
+        target = Candidate(
+            tenant_id=tenant_id, email=address, full_name=person.full_name, phone=person.phone,
+        )
+        session.add(target)
+        await session.flush()
+    moved, resumes = await candidate_identity.move_company_rows(
+        session, tenant_id=tenant_id, source_id=candidate_id, target_id=target.id,
+        links=(JobCandidateLink.id == link_id,), everything=came_from is None and not joined,
+    )
+    if link_id not in moved:
+        raise InvitationRefused(409, TAKEN_DETAIL)
+    if target.main_profile_id is None and resumes:
+        target.main_profile_id = max(resumes, key=lambda row: row.created_at).id
+    await session.flush()
+    if joined:
+        await audit(
+            session,
+            tenant_id=tenant_id,
+            actor_user_id=actor_user_id,
+            action=candidate_identity.ACTION_LINK_REHOMED,
+            target_type="job_candidate_link",
+            target_id=link_id,
+            metadata={"from": str(came_from or candidate_id), "to": str(target.id), "link": str(link_id)},
+        )
+    if ours and alone and came_from is None:
+        if joined:
+            await readdress(candidate_id, None)
+        else:
+            await candidate_identity.discard_emptied(session, candidate_id)
+    return "application"
+
+
 async def resend_invitation(
     session: AsyncSession,
     *,
@@ -507,11 +648,16 @@ async def resend_invitation(
     Build document 2026-12-27, section 10 ("If the address was wrong and the
     email did not reach the candidate, the team can correct it and send it"),
     and the owner's order of 2026-12-30: "Email not delivered" can be sent
-    again. Allowed only when the latest assessment email reads not delivered
-    (`job_candidates.invitation_email_state`: bounced, complaint, failed,
-    stuck, or never written), the candidate has not started, the stage and job
-    still allow a send (`send_again_refusal`), and the last send was at least
-    `RESEND_INTERVAL` ago.
+    again. To the SAME address: only when the latest assessment email reads not
+    delivered (`job_candidates.invitation_email_state`: bounced, complaint,
+    failed, stuck, or never written). To a CORRECTED address (change document
+    2026-12-31, section 11): delivered or not, until somebody has created an
+    account on the candidate record. Both: the candidate has not started, the
+    stage and job still allow a send (`send_again_refusal`), and the last send
+    was at least `RESEND_INTERVAL` ago.
+
+    THE EARLIER LINK STOPS WORKING with the correction, because the token
+    carries the address it was sent to (`address_replaced`).
 
     THE EARLIER SEND IS RETIRED FIRST. Every `queued` assessment email of the
     application, and any stuck in `processing` past `EMAIL_STUCK_AFTER`, is
@@ -519,15 +665,12 @@ async def resend_invitation(
     `email_outbox.claim` can never take it and the candidate gets one email.
     One still being sent refuses the send again.
 
-    WHERE A CORRECTION IS KEPT. A candidate record this company owns and
-    nobody signs in to (`tenant_id` = this tenant, `user_id` NULL) is corrected
-    in place: the ownership is in the WHERE of the write itself. A shared
-    record (`tenant_id` NULL, the databank) or one bound to a sign-in is never
-    changed by one company: the corrected address is kept on THIS application
-    (`job_candidate_links.assessment_email`) and the email goes there, so no
-    other company's view of the person moves. The same address changes
-    nothing and is sent to again. Both rows are locked, so two clicks are one
-    send. The caller commits; the commit dispatches the send.
+    WHERE A CORRECTION IS KEPT: `_change_address`. A shared record (`tenant_id`
+    NULL, the databank) is never changed by one company, so no other company's
+    view of the person moves. The same address changes nothing and is sent to
+    again. The application and the record are locked, so two clicks are one
+    send and a sign-in waits for the correction. The caller commits; the commit
+    dispatches the send.
     """
     from app.services import email_outbox  # noqa: PLC0415
     from app.services import job_candidates  # noqa: PLC0415
@@ -543,14 +686,14 @@ async def resend_invitation(
                 "       j.posting_start_date, j.posting_end_date, "
                 "       ac.invitation_sent_at, ac.started_at, "
                 "       last.status AS last_status, last.created_at AS last_queued_at, "
-                "       last.since AS last_since, "
+                "       last.since AS last_since, last.recipient_email AS last_sent_to, "
                 "       (SELECT count(*) FROM email_log e "
                 "         WHERE e.job_candidate_link_id = l.id AND e.email_type = :type) AS sent "
                 "FROM job_candidate_links l "
                 "JOIN candidates c ON c.id = l.candidate_id "
                 "JOIN jobs j ON j.id = l.job_id "
                 "LEFT JOIN assessment_conversations ac ON ac.job_candidate_link_id = l.id "
-                "LEFT JOIN LATERAL (SELECT e.status, e.created_at, "
+                "LEFT JOIN LATERAL (SELECT e.status, e.created_at, e.recipient_email, "
                 f"   {job_candidates.EMAIL_SINCE_SQL.format(e='e')} AS since FROM email_log e "
                 "   WHERE e.job_candidate_link_id = l.id AND e.email_type = :type "
                 "   ORDER BY e.created_at DESC, e.id DESC LIMIT 1) last ON TRUE "
@@ -577,13 +720,26 @@ async def resend_invitation(
     )
     if refused is not None:
         raise InvitationRefused(409, refused)
+    address = email.strip()
+    changed_address = not assessment_invite.emails_match(
+        address, row["assessment_email"] or row["email"]
+    )
+    if changed_address:
+        if row["user_id"] is not None:
+            raise InvitationRefused(409, ACCOUNT_DETAIL)
+        if await candidate_identity.company_account_email(session, address, tenant_id=tenant_id):
+            raise InvitationRefused(409, candidate_identity.COMPANY_ACCOUNT_DETAIL)
     state = job_candidates.invitation_email_state(
         status=row["last_status"],
         queued_at=row["last_since"],
         invited_at=row["invitation_sent_at"],
         now=now,
     )
-    if state == job_candidates.STATE_INVITED:
+    # One email to an address it reached. An address corrected since, here or on
+    # another job of this company, has had none.
+    if state == job_candidates.STATE_INVITED and assessment_invite.emails_match(
+        address, row["last_sent_to"]
+    ):
         raise InvitationRefused(409, REACHED_DETAIL)
     if state == job_candidates.STATE_SENDING:
         raise InvitationRefused(
@@ -591,30 +747,17 @@ async def resend_invitation(
         )
     if row["last_queued_at"] is not None and now - row["last_queued_at"] < RESEND_INTERVAL:
         raise InvitationRefused(429, TOO_SOON_DETAIL)
-    address = email.strip()
-    current = (row["assessment_email"] or row["email"] or "").strip().lower()
-    changed_address = address.lower() != current
-    ours = str(row["candidate_tenant_id"] or "") == str(tenant_id) and row["user_id"] is None
+    kept_on = None
     if changed_address:
-        if ours:
-            changed = await session.execute(
-                text(
-                    "UPDATE candidates SET email = :email "
-                    "WHERE id = :cid AND tenant_id = :tid AND user_id IS NULL"
-                ),
-                {"email": address, "cid": str(row["candidate_id"]), "tid": str(tenant_id)},
-            )
-        else:
-            changed = await session.execute(
-                text(
-                    "UPDATE job_candidate_links SET assessment_email = :email "
-                    "WHERE id = :lid AND tenant_id = :tid"
-                ),
-                {"email": address, "lid": str(link_id), "tid": str(tenant_id)},
-            )
-        if changed.rowcount != 1:  # type: ignore[attr-defined]
-            # Never send to the old address under the pretence of a correction.
-            raise InvitationRefused(409, NOT_OURS_DETAIL)
+        kept_on = await _change_address(
+            session,
+            tenant_id=tenant_id,
+            link_id=link_id,
+            candidate_id=row["candidate_id"],
+            ours=str(row["candidate_tenant_id"] or "") == str(tenant_id),
+            actor_user_id=actor_user_id,
+            address=address,
+        )
     stuck_before = now - job_candidates.EMAIL_STUCK_AFTER
     since = job_candidates.EMAIL_SINCE_SQL.format(e="email_log")
     await session.execute(
@@ -660,6 +803,6 @@ async def resend_invitation(
         metadata={
             "previous_status": row["last_status"],
             "address_changed": changed_address,
-            "kept_on": ("candidate" if ours else "application") if changed_address else None,
+            "kept_on": kept_on,
         },
     )

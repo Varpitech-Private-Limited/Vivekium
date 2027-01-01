@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, String, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -21,6 +21,15 @@ class User(Base, UUIDPKMixin, CreatedAtMixin):
     __table_args__ = (
         UniqueConstraint("tenant_id", "email", "role", name="uq_users_tenant_email_role"),
         Index("ix_users_email", "email"),
+        # One mobile number, one candidate account (migration 0183). A public
+        # demo row never blocks a real person, nor the other way round.
+        Index(
+            "uq_users_candidate_mobile",
+            "candidate_mobile",
+            "public_demo",
+            unique=True,
+            postgresql_where=text("role = 'candidate' AND candidate_mobile IS NOT NULL"),
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -31,6 +40,12 @@ class User(Base, UUIDPKMixin, CreatedAtMixin):
     # (migration 0004). RLS/owner invariant unaffected.
     email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     phone: Mapped[str | None] = mapped_column(String(20))
+    #: A candidate's own mobile in its one comparable form
+    #: (`phone_numbers.canonical_mobile`), claimed only through
+    #: `services/candidate_signup`. NULL on an account made before migration
+    #: 0183 whose number was missing, unreadable or already held by an older
+    #: account; such an account is not blocked and not asked.
+    candidate_mobile: Mapped[str | None] = mapped_column(String(16))
     # Landline WITH extension, as one free-text field (migration 0020) —
     # "+91-22-1234-5678 ext. 101" is a single thing a human types and reads,
     # and splitting it would only invite two half-filled columns. Shown on the

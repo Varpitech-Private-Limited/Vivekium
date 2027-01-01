@@ -4,27 +4,31 @@ import * as React from "react";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import {
   createUserWithEmailAndPassword,
+  isNewFirebaseUser,
   signInWithPopup,
   updateProfile,
 } from "@/lib/firebase-auth";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { ApiError, apiPost } from "@/lib/api";
+import { firebaseAttempt, useCandidateSignUp, useInvitation } from "@/lib/candidate-sign-up";
 import { isDemoRuntime } from "@/lib/demo-backend/runtime";
 import { demoModeEnabled } from "@/lib/demo-mode";
 import { createCandidateGoogleProvider, firebaseAuth } from "@/lib/firebase";
 import {
-  exchangeFirebaseSession,
   friendlyAuthError,
+  isAlreadyHaveAccount,
   isContextsResponse,
   ROLE_LABEL,
   selectContext,
   type FirebaseExchangeResult,
 } from "@/lib/firebase-session";
 import { homePathForRole, useAuth } from "@/lib/auth-context";
+import { MOBILE_REFUSED, canonicalMobile } from "@/lib/candidate-account-rules";
 import { currentNextPath, safeNextPath, withNext } from "@/lib/next-destination";
 import type { AuthContextsResponse, AuthSession } from "@/lib/types";
 import { AuthDivider, AuthLink, AuthShell, REQUIRED_LABEL, RequiredLegend } from "@/components/auth-shell";
+import { CandidateMobilePage, MobileField, UsernameNotice } from "@/components/candidate-sign-up-parts";
 import { InlineError } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -50,7 +54,12 @@ export function RegisterFlow() {
   const nextPath = safeNextPath(useSearchParams().get("next"));
   const { setSession } = useAuth();
   const [name, setName] = React.useState("");
-  const [email, setEmail] = React.useState("");
+  const invitation = useInvitation(nextPath);
+  const [typedEmail, setEmail] = React.useState("");
+  // From an invitation the address is the invited one and cannot be changed
+  // here; the server refuses any other for it.
+  const email = invitation.email ?? typedEmail;
+  const [mobile, setMobile] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [showPassword, setShowPassword] = React.useState(false);
   const [contexts, setContexts] = React.useState<AuthContextsResponse | null>(
@@ -84,6 +93,8 @@ export function RegisterFlow() {
     [finish]
   );
 
+  const signUp = useCandidateSignUp(invitation, resolve);
+
   const run = (action: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
@@ -106,6 +117,10 @@ export function RegisterFlow() {
       setError("Enter a valid email address.");
       return;
     }
+    if (!canonicalMobile(mobile)) {
+      setError(MOBILE_REFUSED);
+      return;
+    }
     if (!demoModeEnabled() && !passwordValid) {
       setError(
         "Use at least 8 characters with uppercase, lowercase, and a number."
@@ -116,18 +131,25 @@ export function RegisterFlow() {
       // The demo host answers sign-up in the browser: Firebase is never called there.
       if (demoModeEnabled() || isDemoRuntime()) {
         try {
-          resolve(
-            await apiPost<FirebaseExchangeResult>("/auth/demo/session", {
-              email: email.trim(),
-              password,
-              portal: "candidate",
-              full_name: name.trim(),
-            })
+          await signUp.submit(
+            {
+              send: (details) =>
+                apiPost<FirebaseExchangeResult>("/auth/demo/session", {
+                  email: email.trim(),
+                  password,
+                  portal: "candidate",
+                  full_name: name.trim(),
+                  ...details,
+                }),
+              abandon: async () => undefined,
+            },
+            { mobile: mobile.trim() }
           );
           return;
         } catch (failure) {
           if (
             isDemoRuntime() ||
+            isAlreadyHaveAccount(failure) ||
             !(
               failure instanceof ApiError &&
               (failure.status === 409 || failure.status === 404)
@@ -149,8 +171,9 @@ export function RegisterFlow() {
         password
       );
       await updateProfile(credential.user, { displayName: name.trim() });
-      resolve(
-        await exchangeFirebaseSession(credential.user, "candidate_register")
+      await signUp.submit(
+        firebaseAttempt(credential.user, "candidate_register", true),
+        { mobile: mobile.trim() }
       );
     });
   };
@@ -162,8 +185,13 @@ export function RegisterFlow() {
         firebaseAuth,
         createCandidateGoogleProvider()
       );
-      resolve(
-        await exchangeFirebaseSession(credential.user, "candidate_register")
+      // The mobile number is asked next, and no account exists until it is given.
+      await signUp.submit(
+        firebaseAttempt(
+          credential.user,
+          "candidate_register",
+          isNewFirebaseUser(credential)
+        )
       );
     });
   };
@@ -174,8 +202,22 @@ export function RegisterFlow() {
       finish(await selectContext(contexts.context_token, userId));
     });
 
+  if (signUp.question) {
+    return (
+      <CandidateMobilePage
+        question={signUp.question}
+        busy={busy}
+        error={error}
+        onAnswer={(details) => run(() => signUp.answer(details))}
+        onCorrect={signUp.correct}
+        onCancel={() => run(signUp.cancel)}
+      />
+    );
+  }
+
   return (
     <AuthShell
+      backToHome
       title={contexts ? "Choose your workspace" : "Create your account"}
       description={
         contexts
@@ -250,11 +292,16 @@ export function RegisterFlow() {
                 autoComplete="email"
                 placeholder="you@company.com"
                 value={email}
-                disabled={busy}
+                disabled={busy || invitation.loading}
+                readOnly={invitation.email !== null}
+                className={invitation.email !== null ? "bg-muted text-muted-foreground" : undefined}
+                aria-describedby="register-username"
                 onChange={(event) => setEmail(event.target.value)}
                 required
               />
+              <UsernameNotice id="register-username" />
             </div>
+            <MobileField id="register-mobile" value={mobile} disabled={busy} onChange={setMobile} />
             <div className="space-y-1.5">
               <Label htmlFor="register-password" className={REQUIRED_LABEL}>Password</Label>
               <div className="relative">

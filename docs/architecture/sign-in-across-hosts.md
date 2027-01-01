@@ -11,7 +11,9 @@ Status: **built** (register V-51, W-97). Hosts are owner statement I-46: the bus
 5. After sign-in the page sends the browser to `https://app.vivekium.com/<space>`. `next=` is accepted only as a path.
 6. Hosts are kept apart by `frontend/proxy.ts`, which reads `x-viewer-host` set by the CloudFront function `infra/modules/edge/viewer_host` (`www` answers 301 to the apex): the apex serves the marketing pages and sign-in forms and forwards every other page to the product host; the product host forwards the two sign-in pages to the apex.
 7. **Staff.** `admin.vivekium.com` serves the staff sign-in, `/admin` and `/bd` and nothing else; every other host, the demo included, answers those paths with 404. The API holds the same line at sign-in, at refresh and on every request (`backend/app/core/admin_host.py`), reading the host CloudFront writes, never one a client sent. Nothing public names the host, and its answers say noindex. Locally it is `http://admin.localhost:3000` (`ADMIN_URL`).
-8. A cookie's presence grants nothing: the backend verifies the signed JWT and its session.
+8. **Buy Now.** `/company/login?plan=<plan id>` opens the company side. The plan stays in the address through the tab switch, Register your company and every registration step, because both host redirects keep the query. After sign-in, or at once when `/auth/me` answers with a company session, the page opens `https://app.vivekium.com/org/billing?plan=<plan id>`. A candidate or staff session stays on the form. What the plan does there: [BILLING.md](../spec/BILLING.md#from-buy-now-to-the-company-page).
+9. "Back to Home" on the sign-in and registration pages is the whole address `https://vivekium.com/`: the product host's own `/` is not the website's Home.
+10. A cookie's presence grants nothing: the backend verifies the signed JWT and its session.
 
 The marketing site cannot read the session (HttpOnly, other host). Sign-out happens on the product host.
 

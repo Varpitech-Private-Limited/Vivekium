@@ -57,7 +57,7 @@ const CLOSED_NOTE: Record<Outcome, string> = {
 };
 
 /** Tell the candidate about the stage the application is in now. */
-function announce(draft: DemoState, application: Application): void {
+export function announce(draft: DemoState, application: Application): void {
   const job = findJob(draft, application.jobId);
   const company = findCompany(draft, job?.companyId);
   const candidate = findCandidate(draft, application.candidateId);
@@ -78,7 +78,7 @@ function announce(draft: DemoState, application: Application): void {
     toName: candidate.profile.name,
     from: company.name,
     template: STAGE_EMAIL[stage],
-    data: { company: company.name, role: job.title, application: application.id, outcome: outcome ?? "" },
+    data: { company: company.name, role: job.title, application: application.id, invited: candidate.profile.email, outcome: outcome ?? "" },
   });
 }
 
@@ -209,6 +209,9 @@ export function deleteCandidate(draft: DemoState, candidateId: string): void {
   if (!candidate) return;
   const { name, email } = candidate.profile;
   draft.candidates = draft.candidates.filter((c) => c.id !== candidateId);
+  // The number goes with the account, so it may be used again.
+  const persona = draft.personas.find((item) => item.id === candidateId);
+  delete persona?.mobile;
   draft.applications = draft.applications.filter((a) => a.candidateId !== candidateId);
   draft.threads = draft.threads.filter((t) => t.candidateId !== candidateId);
   draft.notices = draft.notices.filter((n) => n.to !== candidateId);

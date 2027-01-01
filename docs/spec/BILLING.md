@@ -49,7 +49,17 @@ Every balance is shown in credits. One report was one credit, so balances conver
 
 ## Find the right plan
 
-`frontend/lib/plan-finder.ts`, simple arithmetic: hires x candidates for each hire (5 to start) x credits for the level = credits needed. The smallest plan that covers it; between two plans, both, with credits short or extra; above 550, the cheapest set of paid plans (700 credits: Pro, Growth and Starter, 708 credits, 3,18,800). The Trial only for a company that has not used it, and never in a set. Shown on the pricing page and the billing page, where the client sees only the suggested plan, its price and its total credits (owner, 2026-12-29; credits needed, credits short or extra and credits for one report are not shown); the client can always choose any plan.
+`frontend/lib/plan-finder.ts`, simple arithmetic: hires x candidates for each hire (5 to start) x credits for the level = credits needed. The result shows only after ENTER (or the Enter key) and clears when a number changes. It is one plan, never a mix: the smallest that covers the need, above 550 credits Pro with "You can buy more credits when you need them.", with its price, credits and button (change document of 2026-12-31). The Trial only for a company that has not used it. Shown on the pricing page (the button opens the company login with the plan) and the billing page (the button pays for that plan there); the client can always choose any plan.
+
+## From Buy Now to the company page
+
+Owner, 2026-12-31. Buy Now and Start Trial open `/company/login?plan=<plan id>` on the Company side. The plan travels only in the address (`frontend/lib/chosen-plan.ts`) and only preselects: prices, availability and every purchase are the server's, and nothing is bought until Buy is pressed.
+
+- A new company presses Register your company. The registration form and the email code are unchanged; the payment step then shows the chosen plan first, and after payment and the password the company page opens with the credits.
+- A registered company signs in, or is already signed in, and `/org/billing?plan=<plan id>` opens with that plan first. After a payment the server confirmed, the company page opens. A payment that was closed or not confirmed stays on the billing page.
+- A company that has used its Trial is told "Your company has already used its Trial. It is available once for each company. Please choose another plan." above the other plans.
+- Without `manage_billing` the plan is shown but cannot be bought: "Ask your Company Admin to buy a plan." Without `view_billing` the page says billing is not part of their access. A candidate's sign-in ignores the plan.
+- A plan id that is malformed or not published is ignored, and the ordinary page opens.
 
 ## The Trial
 

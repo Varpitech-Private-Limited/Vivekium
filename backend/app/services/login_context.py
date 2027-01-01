@@ -49,7 +49,7 @@ from app.core.security import ALGORITHM
 from app.models.enums import Role, UserStatus
 from app.models.tenant import Tenant
 from app.models.user import User
-from app.services import auth_sessions, firebase_auth, staff_invites
+from app.services import auth_sessions, candidate_identity, firebase_auth, staff_invites
 
 #: A context token is a short-lived proof that an identity was verified, listing
 #: the workspaces it may be exchanged for. Five minutes: long enough to read a
@@ -312,6 +312,28 @@ def proof_of(identity) -> dict:
     }
 
 
+async def record_proof(user: User, proof: dict | None, *, rebinds: bool) -> None:
+    """Mark the account's address proven when this sign-in proves it
+    (`candidate_identity.proves_address`).
+
+    The first proof, and a proof by another Firebase identity than the one the
+    account is bound to, ends every session opened earlier: nothing says who
+    opened those. Call it before the new session is issued. The chooser binds
+    no identity (`rebinds`): one person's identity is bound to one of their
+    workspaces and opens the others by address.
+    """
+    if not candidate_identity.proves_address(user, proof):
+        return
+    first = user.email_verified_at is None
+    if first or (rebinds and user.firebase_uid not in (None, (proof or {}).get("uid"))):
+        await auth_sessions.revoke_all(user.id)
+    if first:
+        user.email_verified_at = datetime.now(timezone.utc)
+        if user.firebase_uid != (proof or {}).get("uid"):
+            # An identity that never proved the address stops opening it.
+            user.firebase_uid = None
+
+
 def proof_allows(
     proof: dict | None, user: User, *, current_user_id: uuid.UUID | str | None
 ) -> bool:
@@ -406,12 +428,14 @@ async def select_context(
         proof = record.get("proof")
     else:
         proof = payload.get("proof")
-    if revoked is not None and int(payload["iat"]) <= revoked:
-        raise ContextTokenInvalid("invalid or expired context token")
     if not proof_allows(proof, user, current_user_id=source_user_id):
         raise UserNotFound("account unavailable")
 
     await _consume_once(payload["jti"])
+    # After the token is spent: a revoked one is of no more use, and a second
+    # use reads "already used" even when the first one ended earlier sessions.
+    if revoked is not None and int(payload["iat"]) <= revoked:
+        raise ContextTokenInvalid("invalid or expired context token")
 
     # Invited -> active on the first proven sign-in, exactly as
     # `api/auth._finalize_single` does for a single-workspace identity.
@@ -419,5 +443,6 @@ async def select_context(
         user.status = UserStatus.active
     # Same session issuance, same acceptance (services/staff_invites).
     await staff_invites.accept_pending_invite(session, user.id)
+    await record_proof(user, proof, rebinds=False)
     await session.flush()
     return SelectionResult(user=user, proof=proof)

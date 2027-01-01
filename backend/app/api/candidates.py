@@ -57,7 +57,7 @@ from app.services import candidate_identity, hiring_pipeline
 from app.services import capabilities as caps
 from app.services import email_render
 from app.services import intelligence_events
-from app.services import job_access, mail_caps
+from app.services import job_access, job_posting, mail_caps
 from app.services import team_review
 from app.services.audit import audit, record_action
 from app.services import llm_router
@@ -138,9 +138,9 @@ async def upload_resume(
     job = await session.get(Job, job_id)
     if job is None or job.tenant_id != user.tenant_id:
         raise HTTPException(status_code=404, detail="Job not found")
-    if job.ratified_at is None:
-        # ASSUMPTION: sourcing starts once the job has reached HR (FR-3.4).
-        raise HTTPException(status_code=409, detail="Job is not ratified yet")
+    unpublished = job_posting.upload_refusal(job)
+    if unpublished is not None:
+        raise HTTPException(status_code=409, detail=unpublished)
 
     # The CANONICAL record for this address, case-insensitively, through the
     # one resolver: an exact, unordered match here attached the same person to

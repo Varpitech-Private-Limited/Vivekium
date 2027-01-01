@@ -144,9 +144,16 @@ is served complete.
 
 ### Sign-in
 
-The sign-in card fits one screen on a wide display: it is centred with
-`my-auto` so it is never cut off at the top, and on screens shorter than 900px
-the whole card scales down (85%, 75%, 65%).
+`AuthShell` is the one frame for sign-in, registration and invitations (owner,
+2026-12-31). On a wide display the drawing takes 30% and the card side 70%. The
+card is 780px wide with 19px text; on a phone it takes the full width with 17px
+text. `.auth-card` in `globals.css` sets those sizes, and the 56px fields and
+main buttons, for everything inside it; an element that differs sets its own
+`--auth-text`. Nothing scales with the screen height: the card is centred with
+`my-auto`, so it is never cut off at the top, and its side scrolls when the
+screen is too short. Login, Register your company and Create your account show
+"Back to Home" at the top left, above the card on a phone; the staff sign-in,
+team invitation and assessment invitation pages do not.
 
 ### Legal card
 

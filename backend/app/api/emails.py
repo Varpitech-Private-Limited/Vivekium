@@ -340,8 +340,12 @@ async def list_email_log(
     rows = (await session.execute(stmt)).scalars().all()
     out = [EmailLogOut.model_validate(r) for r in rows]
     return [
-        row.model_copy(update={"body": bgv_delivery.hide_form_link(row.body)})
-        if row.email_type in BGV_EMAIL_TYPES
-        else row
+        row.model_copy(
+            update={
+                "body": bgv_delivery.hide_form_link(row.body)
+                if row.email_type in BGV_EMAIL_TYPES
+                else assessment_invite.hide_link(row.body)
+            }
+        )
         for row in out
     ]
