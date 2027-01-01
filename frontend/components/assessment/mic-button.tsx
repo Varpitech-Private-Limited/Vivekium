@@ -95,8 +95,8 @@ export const MicButton = React.forwardRef<MicButtonHandle, Props>(function MicBu
   const recogniser = React.useRef<Recogniser | null>(null);
   // Each press is its own; an older one can no longer write or report.
   const press = React.useRef(0);
-  const latest = React.useRef({ onWords, onActiveChange, onNotice });
-  latest.current = { onWords, onActiveChange, onNotice };
+  const latest = React.useRef({ onWords, onActiveChange, onNotice, phase });
+  latest.current = { onWords, onActiveChange, onNotice, phase };
 
   const silence = React.useCallback(() => {
     press.current += 1;
@@ -114,14 +114,21 @@ export const MicButton = React.forwardRef<MicButtonHandle, Props>(function MicBu
   React.useImperativeHandle(ref, () => ({ abort }), [abort]);
 
   // A new question or the end of the interview unmounts the button, and a
-  // hidden page must not listen: Chrome would carry on in the background.
+  // hidden page must not listen: Chrome would carry on in the background. Nor
+  // must one behind another window. Before it is live, the browser's own
+  // permission question may be what took the focus.
   React.useEffect(() => {
     const onHidden = () => {
       if (document.hidden && recogniser.current) abort();
     };
+    const onBlur = () => {
+      if (latest.current.phase === "live") abort();
+    };
     document.addEventListener("visibilitychange", onHidden);
+    window.addEventListener("blur", onBlur);
     return () => {
       document.removeEventListener("visibilitychange", onHidden);
+      window.removeEventListener("blur", onBlur);
       silence();
     };
   }, [abort, silence]);

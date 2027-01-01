@@ -129,6 +129,7 @@ export function useAutosaveDraft({
   const lastSentAt = React.useRef(0);
   const inFlight = React.useRef(false);
   const timer = React.useRef<number | null>(null);
+  const localTimer = React.useRef<number | null>(null);
   const latest = React.useRef({ value, turnSeq, conversationId, enabled });
   latest.current = { value, turnSeq, conversationId, enabled };
   const onStaleRef = React.useRef(onStale);
@@ -141,17 +142,21 @@ export function useAutosaveDraft({
     []
   );
 
-  const cancelTimer = () => {
+  const cancelTimers = () => {
     if (timer.current !== null) {
       window.clearTimeout(timer.current);
       timer.current = null;
+    }
+    if (localTimer.current !== null) {
+      window.clearTimeout(localTimer.current);
+      localTimer.current = null;
     }
   };
 
   // A new turn: the local copy is the baseline and the server holds nothing
   // for it yet, so the first change (or a restored draft) is sent.
   React.useEffect(() => {
-    cancelTimer();
+    cancelTimers();
     inFlight.current = false;
     serverCopy.current = turnKey === null ? null : "";
     if (turnKey === null) {
@@ -161,7 +166,7 @@ export function useAutosaveDraft({
       localCopy.current = existing === null ? null : JSON.stringify(existing);
     }
     setState("idle");
-    return cancelTimer;
+    return cancelTimers;
   }, [linkId, turnKey]);
 
   // The send and the scheduler call each other, so the send lives in a ref
@@ -220,17 +225,19 @@ export function useAutosaveDraft({
     }
   };
 
-  // The local copy, debounced.
+  // The local copy, at most once per interval, always the latest value. Never
+  // put off by a further change: spoken words arrive faster than any pause, and
+  // a reload prefers this copy to the server's.
   React.useEffect(() => {
-    if (turnKey === null) return;
-    const serialised = isEmptyDraft(value) ? null : JSON.stringify(value);
-    if (serialised === localCopy.current) return;
-    const local = window.setTimeout(() => {
-      if (serialised === null) clearDraft(linkId, turnKey);
-      else writeDraft(linkId, turnKey, value as ChatDraft);
-      localCopy.current = serialised;
+    if (turnKey === null || localTimer.current !== null) return;
+    if ((isEmptyDraft(value) ? null : JSON.stringify(value)) === localCopy.current) return;
+    localTimer.current = window.setTimeout(() => {
+      localTimer.current = null;
+      const now = latest.current.value;
+      if (isEmptyDraft(now)) clearDraft(linkId, turnKey);
+      else writeDraft(linkId, turnKey, now as ChatDraft);
+      localCopy.current = isEmptyDraft(now) ? null : JSON.stringify(now);
     }, AUTOSAVE_DEBOUNCE_MS);
-    return () => window.clearTimeout(local);
   }, [linkId, turnKey, value]);
 
   // The server copy, at most once per interval, always the latest value.

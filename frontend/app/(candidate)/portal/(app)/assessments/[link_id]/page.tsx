@@ -66,6 +66,8 @@ export default function AssessmentPage() {
   const { link_id: linkId } = useParams<{ link_id: string }>();
   const [step, setStep] = React.useState<Step>("loading");
   const [state, setState] = React.useState<AssessmentConsentState | null>(null);
+  /** The voice tick given on this page; Safari is asked for speech only then. */
+  const [voiceTicked, setVoiceTicked] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [joinStay, setJoinStay] = React.useState<JoinStay | null>(null);
@@ -111,6 +113,7 @@ export default function AssessmentPage() {
           }
         );
         setState(updated);
+        setVoiceTicked(voiceAgreed);
         if (updated.consented) {
           openProjectPrompt(linkId);
           setStep("project_check");
@@ -264,5 +267,5 @@ export default function AssessmentPage() {
     return <RetentionPeriodStep linkId={linkId} data={periods} onDone={() => setStep("assessment")} />;
   }
 
-  return <InterviewGate linkId={linkId} />;
+  return <InterviewGate linkId={linkId} voiceAgreed={voiceTicked} />;
 }
