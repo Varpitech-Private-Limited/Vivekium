@@ -83,7 +83,7 @@ export default function PortalLayout({
       title="Candidate Portal"
       nav={[
         // Order and labels are the client's (2026-07-27): New Jobs, then
-        // Applied Jobs, then the unified My Profile (formerly "Settings").
+        // Applied Jobs, then the unified My Profile.
         // Updates joins them between the two lists and the profile: it is
         // where a candidate goes to find out what happened, so it belongs
         // beside the applications it describes rather than at the end.

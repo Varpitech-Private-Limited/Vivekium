@@ -2,12 +2,10 @@
 
 // Provider Portal shell, the ReadyPick owner's console.
 //
-// The nav is deliberately minimal (Provider Portal spec §1.1). Team
-// Management, Permissions and the Audit Log were removed: the owner's job here
-// is managing CUSTOMERS, and three cross-tenant admin surfaces alongside it
-// made the one thing that matters the fourth item in a list. Staff are managed
-// by each customer in their own portal, and the audit trail keeps being written
-// (get_superadmin_db records every request), it simply has no page.
+// The nav is deliberately minimal (Provider Portal spec §1.1): the owner's job
+// here is managing CUSTOMERS. Staff are managed by each customer in their own
+// portal, and the audit trail is written (get_superadmin_db records every
+// request) but has no page.
 //
 // Settings stays: it is where the theme toggle lives, and claude.md rule 10
 // says the toggle appears nowhere else.
@@ -66,8 +64,7 @@ export default function AdminLayout({
         // which the server judges.
         { href: "/admin/bookings", label: "Bookings", icon: CalendarDays },
         // Support (2026-09-10). The queue of customer conversations across
-        // every tenant, which replaced a third-party sync deleted by owner
-        // decision. It belongs in this nav for the same reason Billing does:
+        // every tenant. It belongs in this nav for the same reason Billing does:
         // the Provider's job here is managing CUSTOMERS, and a customer
         // waiting on a reply is customer management.
         { href: "/admin/support", label: "Support", icon: LifeBuoy },

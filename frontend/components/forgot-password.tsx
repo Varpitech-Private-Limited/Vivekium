@@ -6,8 +6,8 @@
 // ask the server to email a six-digit security code; the code is exchanged for
 // a single-use reset ticket; the ticket and a new password set the password,
 // and every session on the account is signed out. Firebase still stores the
-// credential, but the browser no longer asks Firebase for a reset email: that
-// path went around the security check and the security code entirely.
+// credential, but the browser never asks Firebase for a reset email: that
+// path goes around the security check and the security code entirely.
 //
 // THE ANSWER IS THE SAME WHETHER OR NOT THE ACCOUNT EXISTS. The server says one
 // sentence for every address, so this screen cannot be used to test which

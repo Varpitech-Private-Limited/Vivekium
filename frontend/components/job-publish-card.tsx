@@ -5,9 +5,7 @@
  *
  * THE ONE PLACE A JOB GOES LIVE
  * -----------------------------
- * Create Job used to publish inside the create call under `create_job` alone,
- * so a job went live with no skills, a DRAFT lifecycle state and no
- * JD index. Publishing is now `POST /jobs/{id}/publish`, which requires the
+ * Publishing is `POST /jobs/{id}/publish`, which requires the
  * `publish_job` capability, a saved JD and saved skills, sets the lifecycle
  * state and dispatches the indexing after the commit.
  *

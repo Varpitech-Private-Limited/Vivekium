@@ -3,10 +3,7 @@
 /**
  * The Skills step (ReadyPick release, Phase 1; owner ruling D1).
  *
- * WHAT THIS REPLACED
- * ------------------
- * The old criteria editor and the resume-ranking category editor are gone.
- * What a recruiter reviews now is one list of skills in three buckets,
+ * What a recruiter reviews is one list of skills in three buckets,
  * Must-have, Nice-to-have and Behavioural, at most five each. Sutra drafts it
  * from the JD and the Company Profile; the team
  * adds, pastes, renames, moves and removes; Save Skills writes the hidden
@@ -187,8 +184,7 @@ const DRAFT_POLL_LIMIT = 300;
 
 /**
  * The state word for a frozen list when the server sent no sentence of its
- * own. `frozen_reason` wins whenever it is present; the retired "locked
- * because a candidate has started" sentences are deliberately not repeated.
+ * own. `frozen_reason` wins whenever it is present.
  */
 const FROZEN_STATE = "Frozen. These skills can no longer change.";
 

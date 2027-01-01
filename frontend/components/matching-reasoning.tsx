@@ -3,17 +3,8 @@
 /**
  * What the AI matching run is doing, shown INLINE on the job page.
  *
- * WHAT THIS REPLACED, AND WHY
- * ---------------------------
- * "Run AI matching" used to open a modal dialog that could not be dismissed
- * (`onEscapeKeyDown` and `onPointerDownOutside` were both preventDefault'd) and
- * showed one sentence -- "Scoring and writing remarks" -- for the entire run.
- * For a pool of forty candidates that is minutes of a spinner over unchanging
- * text, and the rest of the page is taken away from the recruiter while they
- * wait. They cannot read the JD, cannot open another candidate, cannot even
- * close it and come back.
- *
- * This panel sits in the page. The run keeps going if the recruiter scrolls
+ * A run can take minutes, so this panel sits in the page and never takes it
+ * away from the recruiter. The run keeps going if the recruiter scrolls
  * away or opens a resume, and while it runs they can see which step it is on.
  *
  * WHAT IS AND IS NOT SHOWN

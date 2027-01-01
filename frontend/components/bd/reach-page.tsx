@@ -457,9 +457,6 @@ export function ReachPage({
                 fileName="vivekium-bd-reach"
                 rows={leads.map((lead) => ({
                   company: lead.company_name,
-                  // The export used to be one file per screen, so the source
-                  // was implicit in the filename. With one screen it has to be
-                  // a column, or the sheet loses the distinction entirely.
                   source: lead.social_source
                     ? SOCIAL_SOURCE_LABELS[lead.social_source]
                     : "Approached directly",
@@ -500,10 +497,9 @@ export function ReachPage({
             />
           </div>
           <div className="flex flex-wrap items-center gap-4">
-            {/* What used to be the choice between two screens. It narrows in
-                SQL, like every other filter here: narrowing a fetched page in
-                the browser would make the result count depend on which page
-                happened to be loaded. */}
+            {/* It narrows in SQL, like every other filter here: narrowing a
+                fetched page in the browser would make the result count depend
+                on which page happened to be loaded. */}
             <Select
               value={sourceFilter}
               onValueChange={(value) => setSourceFilter(value as SourceFilter)}

@@ -41,7 +41,7 @@ export type JobFormValues = {
   skills: string;
   /**
    * The whole job description as ONE markdown document (client change,
-   * 2026-07-28). It replaced seven separate text boxes: the AI drafts this,
+   * 2026-07-28): the AI drafts this,
    * the recruitment team edits it, and only then can the job be published.
    */
   jd_markdown: string;
@@ -70,29 +70,19 @@ export const skillsToArray = (value: string): string[] =>
 /**
  * The body of `POST /jobs`. It creates a DRAFT and nothing else.
  *
- * WHY THERE IS NO `publish` ARGUMENT ANY MORE (ReadyPick release, Phase 1)
- * ---------------------------------------------------------------------
- * This helper used to take `publish = true` from the Create Job screen, and
- * the server published the job inside the create call under `create_job`
- * alone. That skipped the real gate: `POST /jobs/{id}/publish` requires the
- * `publish_job` capability, a saved JD and saved skills, and
- * it is the only path that dispatches the JD indexing. A job went live with no
- * skills, a DRAFT lifecycle state and no index. Publishing is now a separate
- * step on the job page (`components/job-publish-card.tsx`), and the server
- * refuses `publish: true` on create loudly rather than ignoring it.
+ * Publishing is a separate step on the job page
+ * (`components/job-publish-card.tsx`), and the server refuses `publish: true`
+ * here: `POST /jobs/{id}/publish` requires the `publish_job` capability, a
+ * saved JD and saved skills, and is the only path that dispatches the JD
+ * indexing.
  *
- * WHY THE PER-SECTION `jd` FIELDS ARE GONE
- * ----------------------------------------
  * The markdown document is canonical and the server derives every section
- * from it, skills included. Deriving them here as well was a second parser
- * that could disagree with the first. The one value that is NOT in the
+ * from it, skills included; a second parser here could disagree with the
+ * first. The one value that is NOT in the
  * document, who the role reports to, travels as `reporting_to` and the server
  * stores it beside the derived sections. The skills the recruiter typed seed
  * the AI draft (`POST /jobs/generate-jd`) and reach the job only through the
  * document, so the candidate reads the same list the job is matched on.
- *
- * `level` is not sent and never was from this form; the experience band and
- * the grade replaced it.
  */
 export function buildJobCreatePayload(form: JobFormValues) {
   return {

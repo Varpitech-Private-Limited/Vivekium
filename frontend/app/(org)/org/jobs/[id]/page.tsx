@@ -113,9 +113,8 @@ import { JobPeople } from "./job-people";
 /*
  * WHY A FROZEN FIELD IS DISABLED IS THE SERVER'S SENTENCE. `frozen_reason`
  * from `/setup` is rendered verbatim in the banner and as the hint on every
- * frozen field. The retired GRADE_LOCKED and SKILLS_LOCKED sentences are not
- * hard-coded here any more (`s4-api-shapes.md` section 5): a paraphrase is a
- * second author for a rule, and the two drift.
+ * frozen field: a paraphrase here is a second author for a rule, and the two
+ * drift.
  */
 
 /** What about the skills the preview shows: the names per bucket and whether

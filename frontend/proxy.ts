@@ -337,7 +337,7 @@ export function proxy(request: NextRequest) {
 
   // Deny by default: an address that is neither public nor a signed-in area
   // is not a page, and gets the 404 rather than a sign-in form (owner brief
-  // 2026-12-24: an unknown address used to open Login).
+  // 2026-12-24).
   if (!under(pathname, SIGNED_IN)) return notFound(request);
 
   // The signed-in areas require an auth cookie.

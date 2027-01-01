@@ -1,9 +1,8 @@
 "use client";
 
 // The candidate's profile form, answered ONCE here and reused on every
-// application (client decision, 2026-07-27). Since 2026-12-21 it also holds
-// the facts an application used to ask (pay, notice period, joining date,
-// documents held), and an "Autofill from resume" section sits at the top.
+// application (client decision, 2026-07-27), pay, notice period, joining date
+// and documents held included. An "Autofill from resume" section sits at the top.
 //
 // The form is entirely SERVER-DEFINED: the shape, wording, ordering and option
 // lists come from `GET /portal/me/profile-form` (backed by the fixed Python

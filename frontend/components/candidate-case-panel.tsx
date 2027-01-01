@@ -4,14 +4,10 @@
 // verification and project evidence, side by side as tabs.
 //
 // WHY THIS EXISTS (vivekium release, Phase 6 WP6-F)
-// These three panels were mounted in exactly one place, the retired review
-// screen's profile component, which was mounted in exactly one place, the HR
-// review page, which no navigation entry linked to. Deleting that orphaned page without giving the
-// panels another home would have taken away the only screen on which a person
-// can mark a previous employer verified, and the offer gate in
-// `hiring_pipeline.apply_transition` refuses an offer until a person has. So
-// the page went and the panels moved here, into one block with no data of its
-// own that any candidate surface can embed.
+// This is the only screen on which a person can mark a previous employer
+// verified, and the offer gate in `hiring_pipeline.apply_transition` refuses an
+// offer until a person has. It is one block with no data of its own, so any
+// candidate surface can embed it.
 //
 // WHY IT OWNS NO DATA
 // Every tab is an existing panel that loads, authorizes and refuses for itself

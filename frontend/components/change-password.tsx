@@ -6,9 +6,7 @@
 // security code emailed to the account's own address, then the new password.
 // The server sets it in Firebase, signs out every OTHER session of the account
 // (in Firebase and here) and gives this browser a fresh session, so the person
-// who changed it stays signed in on this device and nowhere else. The browser
-// no longer updates the credential itself and no longer has to make a second
-// call to revoke sessions it could simply fail to make.
+// who changed it stays signed in on this device and nowhere else.
 //
 // Visibility rule (client decision, 2026-07-27): the card renders ONLY for an
 // account that signs in with a password. A Google-only account has no

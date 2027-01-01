@@ -113,8 +113,8 @@ export const CAP = {
    */
   retrieveDisputedAssessment: "retrieve_disputed_assessment",
   /**
-   * The READ halves of two surfaces that used to be read and written under
-   * one capability (the leadership release, 2026-09-29, spec 15). A CEO or MD
+   * The READ halves of two surfaces (the leadership release, 2026-09-29,
+   * spec 15). A CEO or MD
    * holds the view and not the manage; a navigation entry asks the view, and
    * every write control on the page asks the manage.
    */

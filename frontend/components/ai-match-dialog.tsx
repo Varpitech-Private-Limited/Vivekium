@@ -3,14 +3,10 @@
 // The AI Match details for one candidate, opened from the Details button in
 // the job page's candidate table.
 //
-// WHAT THIS REPLACED. `ai-rating-report-modal.tsx` rendered five fixed
-// sections (Skills Match, Experience Relevance, Role & Responsibility,
-// Education & Qualification, Overall), each a grade and a model-written
-// remark. That was the retired matcher's shape: four weighted parameters and a
-// paragraph of prose per parameter. The resume check that replaced it (Yukti)
-// writes EVIDENCE TAGS instead, each one a skill the resume shows or a
-// Must-have it does not, checked against the resume's own text before it is
-// stored, plus the server's sentences saying where the grade came from.
+// WHAT IT SHOWS. The resume check (Yukti) writes EVIDENCE TAGS, each one a
+// skill the resume shows or a Must-have it does not, checked against the
+// resume's own text before it is stored, plus the server's sentences saying
+// where the grade came from.
 //
 // WHAT IS DELIBERATELY ABSENT. The check is built from fixed internal parts,
 // and a recruiter never sees them: not their names, not their order, not their

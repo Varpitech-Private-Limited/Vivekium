@@ -4,16 +4,10 @@
 //
 // WHY THIS SCREEN EXISTS
 // ----------------------
-// A PPI Assessment Report states a grade. This is the evidence behind it, and
-// until 2026-08-06 there was no way for a recruiter to see it at all: the
-// transcript lived in `assessment_messages` and the only reader was a psql
-// session. A recruiter deciding whether to interview someone, and a candidate
-// disputing a grade, both need the answers themselves.
-//
-// It matters more now than it did. Technical questions used to be a preset bank
-// a company authored, so "what was asked" was knowable by opening the job. They
-// are now written per candidate during the conversation, which is a better
-// interview and an unreadable one without this.
+// The report states a grade. This is the evidence behind it: a recruiter
+// deciding whether to interview someone, and a candidate disputing a grade,
+// both need the answers themselves. The questions are written per candidate
+// during the conversation, so nothing else shows what was asked.
 //
 // SIX FORMATS, ONE VIEW (assessment spec 7). Every exchange still shows the
 // question as the candidate saw it and the answer as they gave it. What the

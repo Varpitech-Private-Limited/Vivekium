@@ -74,9 +74,7 @@ export function RegisterFlow() {
     (session: AuthSession) => {
       setSession(session.user, session.capabilities ?? []);
       // Registering from an assessment invitation must land on the assessment,
-      // not on the jobs board. This flow used to ignore `next` entirely, so
-      // "Create one" threw away a destination the sign-in page beside it
-      // honoured.
+      // not on the jobs board.
       router.replace(currentNextPath() ?? homePathForRole(session.user.role));
     },
     [router, setSession]

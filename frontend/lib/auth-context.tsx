@@ -174,8 +174,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // inside api() could not save it. On a protected route there is nothing
       // left to render, so send them to sign in once, remembering where they
       // were. Public routes render signed-out and are left alone, and so is
-      // the 404: an unknown address is not a protected page, and sending it
-      // to sign in replaced "We could not find that page" with Login.
+      // the 404: an unknown address is not a protected page.
       if (
         typeof window !== "undefined" &&
         !isPublicPath(window.location.pathname) &&
@@ -401,8 +400,6 @@ export function homePathForRole(role: Role): string {
     case "hr_manager":
     case "recruiter":
     case "hiring_manager":
-    // interview_manager fell through to /login until 2026-09-29, which sent a
-    // signed-in Interview Manager back to the sign-in page.
     case "interview_manager":
     case "chro":
     case "cxo":

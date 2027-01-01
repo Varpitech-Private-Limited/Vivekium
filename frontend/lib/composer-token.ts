@@ -3,11 +3,8 @@
  *
  * The conversations API collapses duplicate sends on `client_token`, which is
  * only worth anything if a retry carries the same token as the attempt it is
- * retrying. Both composers used to call `newClientToken()` inside the send
- * handler, so every click minted a fresh one: a send whose response was lost
- * and was then retried arrived as two distinct messages, and the server did
- * exactly what it was told. The server was right; the client was lying to it
- * about which sends were the same send.
+ * retrying. A token minted inside the send handler would make a retried send
+ * whose response was lost arrive as two messages.
  *
  * The rule is therefore about the DRAFT:
  *   - the token is minted when a draft starts and survives any number of

@@ -15,9 +15,8 @@
 //
 // Clicking the job title still opens the full JD (client decision,
 // 2026-07-27): a candidate reviewing what they applied to should not have to
-// go hunting for it. The dialog says "loading" while it loads: it used to open
-// with no job and render "This posting has closed" for the length of the
-// request, which told every candidate their role had closed for a moment.
+// go hunting for it. The dialog says "loading" while it loads, never that the
+// posting has closed.
 //
 // `?application=<id>` is where every Updates entry and every "View
 // application" link lands, so the card it names is scrolled to and marked.

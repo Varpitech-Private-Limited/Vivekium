@@ -365,9 +365,6 @@ export interface Job {
   department: string;
   /** The job's department row (the leadership release, spec 13). */
   department_id?: string | null;
-  // `level` is gone (ReadyPick release, Phase 1): nothing writes or reads the
-  // free-text seniority any more. The grade and the experience band replaced
-  // it; the column survives in the database as history only.
   /** The experience band this role expects, in years. */
   experience_min_years?: number | null;
   experience_max_years?: number | null;
@@ -399,15 +396,8 @@ export interface Job {
   credit_cost_per_report?: number;
   status: JobStatus;
   jd: JobJD;
-  compensation?: Record<string, unknown> | null;
-  /**
-   * Legacy/raw column names still emitted by the backend alongside the
-   * canonical `jd` / `compensation` aliases. Read defensively via
-   * `jobJd(job)` / `jobCompensation(job)` so the UI never silently degrades
-   * to "-" when only one of the two names is present.
-   */
+  /** The column's own name, which some answers carry in place of `jd`: read through `jobJd(job)`. */
   jd_json?: Partial<JobJD> | null;
-  compensation_json?: Record<string, unknown> | null;
   created_at?: string;
   archived_at?: string | null;
   /**
@@ -553,11 +543,7 @@ export interface ApplicationStatusResponse {
 }
 
 // ── The one rating scale (spec §10.2) ────────────────────────────────────────
-// FOUR grades, and only four. They replaced the product's two parallel
-// five-label scales on 2026-07-30: the matching scale that labelled the ranking
-// comments, and the assessment scale that labelled report dimensions. Those had
-// to be kept in step by hand, and a reader had no way to know that a "High" and
-// a "Matching" meant the same thing.
+// FOUR grades, and only four, for the matching comments and the report alike.
 //
 // Numbers never appear on it. The backend (services/rating.py) converts its
 // internal score to a word and only the word crosses the API boundary.
@@ -930,12 +916,6 @@ export interface DashboardSummary {
   totals: DashboardStageCount[];
   total: number;
 }
-
-// ---- AI Dashboard: REMOVED (spec 30) ----
-// `AIGradeCount`, `AIAssessmentFunnel`, `AIFrameworkHealth` and `AIDashboard`
-// lived here. The feature was removed from the Company Workspace entirely: the
-// page, the component, the route and its response schemas all went in the same
-// change, so these types described a payload nothing sends.
 
 // ---- Billing and credits (per-credit only since 2026-09-29) ----
 

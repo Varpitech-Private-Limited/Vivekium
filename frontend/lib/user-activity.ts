@@ -3,13 +3,9 @@
  *
  * WHY THIS EXISTS
  * ---------------
- * The server's thirty-minute idle deadline used to move on EVERY authenticated
- * request, so a tab left open on a page that polls (a matching run, the
- * messages list, a countdown) kept its session alive for ever. When the
- * fifteen-minute access token lapsed, the poll's 401 was repaired by a refresh
- * that renewed the deadline too.
- *
- * Now the server renews only when a request carries `X-User-Activity: 1`
+ * A tab left open on a page that polls (a matching run, the messages list, a
+ * countdown) must not keep its session alive for ever. So the server renews its
+ * thirty-minute idle deadline only when a request carries `X-User-Activity: 1`
  * (`backend/app/api/deps.py`, `ACTIVITY_HEADER`), and this module decides when
  * to send it: within a few seconds of a real pointer, key or touch event. A
  * request fired by a timer carries nothing and renews nothing. The header is

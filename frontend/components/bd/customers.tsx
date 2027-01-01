@@ -124,9 +124,6 @@ export function BDCustomersPage() {
     const params = new URLSearchParams();
     if (search) params.set("search", search);
     const suffix = params.toString() ? `?${params.toString()}` : "";
-    // The refresh-and-retry this used to open-code by hand now lives in
-    // `apiFetch`, so every raw-response call site gets it rather than the one
-    // that remembered.
     try {
       const res = await apiFetch(`/bd/customers/export.csv${suffix}`);
       if (!res.ok) {
