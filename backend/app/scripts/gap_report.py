@@ -3,14 +3,13 @@
     python -m app.scripts.gap_report [--json]
 
 The grade-word and not-assessed distribution of interview answers split by
-typed against spoken (`answer_json.input`), answer length band (word count,
-computed in SQL so no answer text leaves the database) and recogniser
-confidence band; and Yukti's scored against not-assessed split by full against
-truncated resume (`yukti_provenance_json.resume_truncated`).
+answer length band (word count, computed in SQL so no answer text leaves the
+database) and, for answers given before 2027-01-01, typed against spoken
+(`answer_json.input`); and Yukti's scored against not-assessed split by full
+against truncated resume (`yukti_provenance_json.resume_truncated`).
 
-The recogniser's confidence is not stored today; that split reads
-"not recorded" for every answer until a writer stores
-`answer_json.recogniser_confidence`. Read only, through `platform_read`.
+Since 2027-01-01 a spoken and a typed answer are one: those answers read
+"not told apart" in that split. Read only, through `platform_read`.
 """
 from __future__ import annotations
 
@@ -24,16 +23,14 @@ from typing import Any
 from sqlalchemy import text
 
 NOT_ASSESSED = "Not assessed"
-NOT_RECORDED = "not recorded"
+NOT_TOLD_APART = "not told apart"
 
 ANSWER_SQL = """
 SELECT a.ai_evaluation_json->>'grade_word' AS grade_word,
-       coalesce(a.answer_json->>'input', 'unknown') AS input,
+       a.answer_json->>'input' AS input,
        coalesce(array_length(regexp_split_to_array(trim(
            coalesce(a.answer_json->>'main', '') || ' ' || coalesce(a.answer_json->>'extra', '')), '\\s+'), 1), 0)
-           AS words,
-       CASE WHEN jsonb_typeof(a.answer_json->'recogniser_confidence') = 'number'
-            THEN (a.answer_json->>'recogniser_confidence')::float END AS confidence
+           AS words
 FROM assessment_answers a
 WHERE a.question_type = 'interview' AND a.ai_evaluation_json IS NOT NULL
 """
@@ -50,20 +47,13 @@ def length_band(words: int) -> str:
     return "short" if words < 40 else "medium" if words < 120 else "long"
 
 
-def confidence_band(value: float | None) -> str:
-    if value is None:
-        return NOT_RECORDED
-    return "high" if value >= 0.9 else "medium" if value >= 0.7 else "low"
-
-
-def modality(value: str) -> str:
-    return {"voice": "spoken", "typed": "typed", "mixed": "mixed"}.get(value, "unknown")
+def modality(value: str | None) -> str:
+    return {"voice": "spoken", "typed": "typed", "mixed": "mixed"}.get(value or "", NOT_TOLD_APART)
 
 
 ANSWER_SPLITS: dict[str, Callable[[Mapping[str, Any]], str]] = {
-    "modality": lambda r: modality(str(r["input"])),
+    "modality": lambda r: modality(r["input"]),
     "length_band": lambda r: length_band(int(r["words"] or 0)),
-    "recogniser_confidence": lambda r: confidence_band(r.get("confidence")),
 }
 
 
@@ -104,7 +94,7 @@ async def load(session: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]
 async def _main(args: argparse.Namespace) -> int:
     from app.scripts.platform_read import platform_read
 
-    async with platform_read("gap_report", "grade distributions by modality, length, confidence and resume cut") as session:
+    async with platform_read("gap_report", "grade distributions by modality, length and resume cut") as session:
         answers, resumes = await load(session)
     report = {"answers": answer_gaps(answers), "resumes": resume_gaps(resumes)}
     print(json.dumps(report, indent=None if args.json else 1, sort_keys=True))

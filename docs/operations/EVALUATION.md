@@ -85,7 +85,7 @@ The best candidate is saved under `backend/app/evaluation/prompt_candidates/<pro
 
 ## Gap reports
 
-`python -m app.scripts.gap_report` splits the interview answers' grade words and not-assessed rate by typed or spoken, length band (word count computed in SQL, no answer text read) and recogniser confidence band, and Yukti's not-assessed rate by full or truncated resume. Recogniser confidence is not stored today, so that split reads "not recorded".
+`python -m app.scripts.gap_report` splits the interview answers' grade words and not-assessed rate by length band (word count computed in SQL, no answer text read) and by typed or spoken, and Yukti's not-assessed rate by full or truncated resume. Answers given since 2027-01-01 do not say how they were made and read "not told apart"; on the review sheet such a case has no typed or spoken stratum.
 
 ## The weekly review sheet
 
