@@ -121,8 +121,8 @@ export function JobPublishCard({
   /** The publish response, so the page shows the job's new state at once. */
   onPublished?: (job: Job) => void;
   /** Every fresh read, so the page can lock the grade field from the same
-   *  answer this card shows. */
-  onSetup?: (setup: JobSetupStatus) => void;
+   *  answer this card shows. Null when the read failed. */
+  onSetup?: (setup: JobSetupStatus | null) => void;
   className?: string;
 }) {
   const { toast } = useToast();
@@ -145,6 +145,7 @@ export function JobPublishCard({
       setSetup(res);
       onSetupRef.current?.(res);
     } catch (error) {
+      onSetupRef.current?.(null);
       setLoadError(
         error instanceof Error ? error.message : "The publishing checklist could not be loaded."
       );

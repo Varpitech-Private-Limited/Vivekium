@@ -60,6 +60,14 @@ describe("JobPublishCard", () => {
     expect(screen.getAllByText("Not yet")).toHaveLength(1);
   });
 
+  it("reports a failed read upward, so the page stops waiting for it", async () => {
+    apiGet.mockRejectedValue(new Error("The server could not be reached."));
+    const onSetup = vi.fn();
+    render(<JobPublishCard canPublish jobId="job-1" job={JOB} onSetup={onSetup} />);
+    await screen.findByText("The publishing checklist could not be loaded");
+    expect(onSetup.mock.calls).toEqual([[null]]);
+  });
+
   it("names the JD and the skills only", async () => {
     // A job publishes once its JD and skills are saved.
     apiGet.mockResolvedValue(setup());
