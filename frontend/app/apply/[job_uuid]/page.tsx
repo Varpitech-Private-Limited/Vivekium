@@ -26,7 +26,7 @@
 
 import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
-import { AlertCircle, Clock } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 
 import { ApiError, apiGet } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/validation-errors";
@@ -39,7 +39,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PublicNotice, PublicShell } from "@/components/public-shell";
 import { JsonLd, compact } from "@/components/json-ld";
-import { CompanyMark } from "@/components/company-mark";
 import { JdDocument } from "@/components/jd-document";
 import { POSTING_NARRATIVE } from "@/components/job-posting";
 import { JobPostingHeader } from "@/components/job-posting-header";

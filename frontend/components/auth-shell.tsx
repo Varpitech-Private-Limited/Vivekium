@@ -91,7 +91,7 @@ export function AuthShell({
           {/* Master directive §0 removed the Three.js logomark from every
               surface. The flat lockup is the brand mark, full stop. */}
           <div className="mb-8 flex justify-center lg:mb-3">
-            <Logo variant="full" height={40} href="/" priority />
+            <Logo variant="full" height={40} href="/" />
           </div>
 
           <div className="space-y-6 lg:space-y-4">

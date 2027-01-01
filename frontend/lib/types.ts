@@ -223,7 +223,6 @@ export interface StaffMember {
   email_dispatch?: "queued" | null;
 }
 
-
 /** Row from GET /companies/me/staff/audit. `summary` is shown verbatim. */
 export interface StaffAuditEntry {
   id: string;
@@ -543,18 +542,6 @@ export interface StatusEvent {
   at: string;
 }
 
-export interface PipelineStageCount {
-  status: PipelineStage;
-  label: string;
-  count: number;
-}
-
-export interface CandidatePipeline {
-  job_id: string;
-  stages: PipelineStageCount[];
-  total: number;
-}
-
 export interface ApplicationStatusResponse {
   link_id: string;
   status: PipelineStage;
@@ -854,27 +841,11 @@ export interface CompanyProfileResearchStart {
 export const jobJd = (job: Job | null | undefined): Partial<JobJD> =>
   (job?.jd ?? job?.jd_json ?? {}) as Partial<JobJD>;
 
-/** The compensation object, whichever field name the backend used. */
-export const jobCompensation = (
-  job: Job | null | undefined
-): Record<string, unknown> =>
-  (job?.compensation ?? job?.compensation_json ?? {}) as Record<string, unknown>;
-
 // ---- Candidates & matching ----
 
 export type CandidateSource = "fresh" | "databank";
 
-export type PipelineStatus =
-  | "rejected"
-  | "shortlisted"
-  | "hold"
-  | "offered"
-  | "joined"
-  | "pending"
-  | string;
-
 // ---- Portal ----
-
 
 export interface PortalJob {
   id: string;
@@ -967,15 +938,6 @@ export interface DashboardSummary {
 // change, so these types described a payload nothing sends.
 
 // ---- Billing and credits (per-credit only since 2026-09-29) ----
-
-/**
- * Credits are exchanged in SUB-UNITS everywhere except display. One credit is
- * 60 sub-units, so 1/3, 1/15 and 1/20 of a credit are all whole numbers and no
- * arithmetic on this side of the wire ever touches a float. The server also
- * sends `*_credits` already rounded to two decimals: render those, compute with
- * the sub-units.
- */
-export const SUBUNITS_PER_CREDIT = 60;
 
 export type CreditEventType =
   | "grant"

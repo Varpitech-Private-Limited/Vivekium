@@ -42,21 +42,6 @@ export const SITE_DESCRIPTION =
   "Know each candidate before you meet them. One written analysis, read against what your business needs.";
 
 /**
- * How a company gets a ReadyPick workspace: it asks for one.
- *
- * There is no employer self sign-up. A customer IS a tenant, and a tenant is
- * created when ReadyPick's own team records a signed agreement (the Business
- * Development portal), after which the customer's first user is invited.
- * `/register` creates a CANDIDATE account (or binds an already invited staff
- * email), so a public "Get started" pointing there turned an employer into a
- * candidate. Every employer call to action on the public site points here
- * instead: the mailbox the site already publishes as its contact, with a
- * subject line that says what the message is.
- */
-export const REQUEST_ACCESS_HREF =
-  "mailto:contact@vivekium.com?subject=Vivekium%20access%20request";
-
-/**
  * The home page's title (owner brief 2026-12-24), which is also the site-wide
  * default title and the default share title. One constant, read by
  * `app/layout.tsx` and `app/page.tsx`, so the tab, the search result and the
@@ -149,6 +134,3 @@ export function publicPageMetadata({
     },
   };
 }
-
-/** Varpitech's office, as the Company page and the footer print it. */
-export const COMPANY_ADDRESS = "Tower 9, 13th Floor, Raheja Mindspace, Hitec City, Hyderabad";

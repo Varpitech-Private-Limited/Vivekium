@@ -16,7 +16,7 @@ import type { HiringTeamMember } from "@/lib/types";
 import type { TeamChange, WorkflowType } from "@/lib/job-access";
 import { refuse, reply, route } from "../router";
 import {
-  MODE_OF, approvalsFor, frozenOf, isPublished, jobOut, jobsFor, markdownOf, narrativeOf, now, onJob, permissionsOn, postingOf, sectionsOf, validityOf,
+  MODE_OF, approvalsFor, frozenOf, isPublished, jobOut, jobsFor, markdownOf, narrativeOf, now, onJob, permissionsOn, sectionsOf, validityOf,
 } from "./jobs-shared";
 import { attempt, change, fields, me } from "./workspace-shared";
 import "./jobs-candidates";

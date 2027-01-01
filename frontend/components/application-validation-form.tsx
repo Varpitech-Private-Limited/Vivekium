@@ -9,7 +9,6 @@
 // (`apply-context.application_fields`), so the form and the report's
 // Validation section cannot drift apart.
 
-import * as React from "react";
 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

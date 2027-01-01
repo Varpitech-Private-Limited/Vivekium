@@ -47,7 +47,6 @@
  * are being processed. They are not scores, percentages, ranks or any
  * assessment output, and nothing on this panel grades anybody.
  */
-import * as React from "react";
 import { AlertTriangle, Check, Minus } from "lucide-react";
 
 import { VivekiumAiMark } from "@/components/brand";

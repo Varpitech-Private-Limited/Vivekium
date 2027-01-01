@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 // The three places HR states facts: Central HR Configuration, expenses, and a
 // job's requisition.
-import * as React from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

@@ -6,7 +6,6 @@
 // sentence as written, offers Publish only to somebody holding the
 // capability, and calls the ONE publish route.
 
-import * as React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

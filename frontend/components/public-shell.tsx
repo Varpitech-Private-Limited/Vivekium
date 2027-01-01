@@ -32,7 +32,7 @@ export function PublicShell({
             width === "wide" ? "max-w-5xl" : "max-w-3xl"
           )}
         >
-          <Logo variant="full" height={28} href="/" priority />
+          <Logo variant="full" height={28} href="/" />
         </div>
       </header>
 

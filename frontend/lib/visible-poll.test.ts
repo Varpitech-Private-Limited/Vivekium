@@ -7,7 +7,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { backoffDelay, useVisibleInterval, whenVisible } from "./visible-poll";
-import { markInteraction, resetInteractions } from "./user-activity";
+import { markInteraction } from "./user-activity";
 
 let visibility: DocumentVisibilityState = "visible";
 

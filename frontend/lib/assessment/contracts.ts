@@ -22,60 +22,6 @@
 import type { AssessmentBrowser } from "@/lib/proctoring/browser";
 import type { VoiceFailureCode } from "./recogniser";
 
-export type QuestionType =
-  | "evidence_based"
-  | "mcq_single"
-  | "mcq_multi"
-  | "fill_blank"
-  | "coding"
-  | "short_answer";
-
-/** The two prose formats. Everything else is a structure. */
-export const TEXT_TYPES: readonly QuestionType[] = ["evidence_based", "short_answer"];
-
-export function isTextType(type: QuestionType): boolean {
-  return TEXT_TYPES.includes(type);
-}
-
-export interface McqOptionView {
-  id: string;
-  text: string;
-}
-
-/** The candidate view of an MCQ payload: options in THIS candidate's order,
- *  no correct id anywhere. `select_count` is 1 for a single-answer question,
- *  a number when the candidate is told how many to pick, null for "select all
- *  that apply". */
-export interface McqPayloadView {
-  options: McqOptionView[];
-  select_count: number | null;
-}
-
-export interface FillBlankView {
-  index: number;
-  case_sensitive: boolean;
-  /** Sizes the inline input to the expected answer without revealing it. */
-  expected_length: number;
-}
-
-export interface FillBlankPayloadView {
-  /** Each `___` is one blank, in order. */
-  template: string;
-  blanks: FillBlankView[];
-}
-
-export type QuestionPayloadView =
-  | McqPayloadView
-  | FillBlankPayloadView
-  | Record<string, never>;
-
-export interface QuestionOut {
-  id: string;
-  question_type: QuestionType;
-  payload: QuestionPayloadView;
-  time_allocation_seconds: number;
-}
-
 /** The answer, in the shape the server validates for the question's type. */
 export type AnswerPayload =
   | { text: string }
@@ -251,25 +197,6 @@ export interface ProctoringFieldHooks {
  *  is scheduled; it is said rather than hidden, because the server's copy is
  *  what a turn that runs out of time submits. */
 export type AutosaveState = "idle" | "saving" | "saved" | "retrying";
-
-/**
- * The common props contract (assessment spec 5.1). One component per format
- * implements exactly this, and the dispatcher passes exactly this.
- */
-export interface AnswerComponentProps {
-  question: QuestionOut;
-  /** The question text the candidate reads. Rendered by the component only
-   *  for the fill-blank format, whose prompt frames the template; every other
-   *  component receives it for accessibility labels. */
-  prompt: string;
-  value: AnswerPayload | null;
-  onChange(next: AnswerPayload): void;
-  disabled: boolean;
-  autosave: AutosaveState;
-  fieldHooks: ProctoringFieldHooks;
-  /** Ctrl/Cmd+Enter submits from any text field. */
-  onSubmitShortcut(): void;
-}
 
 /**
  * The bridge the assessment player consumes (proctoring spec 8, 9).

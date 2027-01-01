@@ -3,7 +3,6 @@
 // workplace (owner walkthrough 2026-12-21). Rendered by the public apply page
 // and by the recruiter's Final job posting preview, so the two cannot differ.
 
-import * as React from "react";
 
 import { CompanyMark } from "@/components/company-mark";
 import { payRangeLabel, workplaceLabel } from "@/lib/types";

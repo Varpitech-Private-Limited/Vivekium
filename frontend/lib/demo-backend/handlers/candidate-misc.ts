@@ -2,20 +2,15 @@
 // every page that uploads a file), signing up, the password screens, and the
 // employment form a previous employer's HR team fills in from their email.
 import { getState } from "@/lib/demo-sim/store";
-import { findJob } from "@/lib/demo-sim/actions";
-import { CHECK_DONE, answerCheck, setupOf, visibleJobs } from "@/lib/demo-sim/hiring";
+import { CHECK_DONE, answerCheck } from "@/lib/demo-sim/hiring";
 import { CHECK_ITEMS } from "@/lib/demo-sim/seed-hiring";
-import { EMAIL, findStaff } from "@/lib/demo-sim/workspace";
+import { EMAIL } from "@/lib/demo-sim/workspace";
 import { ALREADY_HAVE_ACCOUNT, type SignUpDetails } from "@/lib/candidate-account-rules";
-import type { Application } from "@/lib/demo-sim/types";
-import { blobUrl, createUpload, fileUrl, findUpload, storedBlob } from "../blobs";
+import { blobUrl, createUpload, findUpload, storedBlob } from "../blobs";
 import { refuse, reply, route } from "../router";
 import { accountOf, checkCode, emailCode, issueCode, mintTicket, redeemTicket } from "../security-codes";
-import { signedIn } from "../session";
 import { enterCandidate, requireSession } from "./auth";
 import { addDays, change, field, now } from "./candidate-common";
-import { readRuntime, sharingOf } from "./candidate-assessment";
-import { mayOn } from "./jobs-shared";
 
 // ── Direct uploads (lib/direct-upload.ts) ───────────────────────────────────
 

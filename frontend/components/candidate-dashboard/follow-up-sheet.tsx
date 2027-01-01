@@ -2,7 +2,6 @@
 
 /** Messages or the background check for one candidate, from a row's menu. */
 
-import * as React from "react";
 
 import { CandidateCasePanel, type CandidateCaseTab } from "@/components/candidate-case-panel";
 import {

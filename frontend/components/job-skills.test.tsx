@@ -7,7 +7,6 @@
 // without a click that named the team's own skills, and nothing on the panel is
 // a digit. The refusals themselves are the API's job and are tested there.
 
-import * as React from "react";
 import {
   act,
   cleanup,

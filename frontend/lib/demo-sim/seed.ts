@@ -8,7 +8,6 @@ import { WORKSPACE_PERSONAS, accessSeed, createWorkspaceSeed } from "./seed-work
 import { hiringCandidates, hiringEmails, hiringJobs, hiringSeed, withAnswers, type AnalysisSettings, type HiringState } from "./seed-hiring";
 import { reportOf } from "@/lib/demo-backend/content/reports";
 import {
-  PARAMETERS,
   STAGES,
   type Application,
   type Assessment,
@@ -17,16 +16,12 @@ import {
   type DemoEmail,
   type DemoState,
   type EmailTemplate,
-  type Grade,
   type Job,
   type Preferences,
-  type Report,
   type Stage,
-  type Turn,
 } from "./types";
 
 export const JOHN = "cand-john";
-export const RESUME_URL = "/demo/john-doe-resume.pdf";
 export const RESUME_FILE = "john-doe-resume.pdf";
 
 const PREFERENCES: Preferences = {

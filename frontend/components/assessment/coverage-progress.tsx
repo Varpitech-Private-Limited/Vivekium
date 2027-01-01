@@ -3,7 +3,6 @@
 // the two counts; no topic is ever named, and nothing here says how answers
 // are graded.
 
-import * as React from "react";
 
 import type { CoverageProgress } from "@/lib/assessment/contracts";
 

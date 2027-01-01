@@ -14,7 +14,7 @@ import { buildReport, PHRASE } from "@/lib/demo-sim/hiring-report";
 import { JOB_LEVELS, LEVEL_DEFINITIONS, suggestLevel } from "@/lib/demo-sim/level";
 import type { AgreedResultFields, AnalysisSettings, EmploymentCheck } from "@/lib/demo-sim/seed-hiring";
 import { getState, newId, update } from "@/lib/demo-sim/store";
-import { GRADES, type Application, type DemoState, type Grade } from "@/lib/demo-sim/types";
+import { GRADES, type Application, type DemoState } from "@/lib/demo-sim/types";
 import { findStaff, holds, type StaffMember } from "@/lib/demo-sim/workspace";
 import { toAnalysis } from "@/lib/demo-sim/analysis";
 import type { ReportStateOut as ReportState, VHintReport, VHintReportOut } from "@/lib/vhint-report-v14";

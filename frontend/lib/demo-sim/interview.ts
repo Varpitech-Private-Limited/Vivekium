@@ -92,12 +92,6 @@ const SITUATIONS: [topic: string, text: string, parameter: number][] = [
   ["Cost against quality", "Describe a decision where doing it properly cost more time or money than doing it quickly. What did you choose, and why?", 2],
   ["A mistake that reached others", "Tell me about a mistake of yours that affected other people. How did you find it, and what did you change?", 2],
 ];
-const STRATEGY: [string, string][] = [
-  ["The biggest problem solved", "What is the biggest problem you have helped a business solve, and how did you decide what to do first?"],
-  ["Falling results", "If you joined us and found that results in your area were falling, how would you work out why?"],
-  ["A strategy that did not work", "Tell me about a plan or strategy of yours that did not work. How did you notice, and what did you change?"],
-  ["Quick against lasting", "How do you weigh a quick result against a lasting one when you plan the year?"],
-];
 const LEADERSHIP: [string, string][] = [
   ["Leading through a crisis", "Tell me about a crisis you led a team through. What did you do in the first day?"],
   ["A strong performer who hurt the team", "How have you handled a strong performer whose behaviour was hurting the team?"],

@@ -15,8 +15,7 @@ import { CandidatePhoto } from "@/components/candidate-photo-card";
 import * as React from "react";
 import { AlertTriangle } from "lucide-react";
 
-import { apiGet, apiPost, apiPut } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { apiGet, apiPost } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -25,7 +24,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { CandidateCasePanel } from "@/components/candidate-case-panel";
 import { AssessmentExtraTime } from "@/components/assessment-extra-time";

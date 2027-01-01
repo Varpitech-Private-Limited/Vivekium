@@ -346,6 +346,3 @@ function myAccess(application: Application) {
 
 const ACCESS = "/api/v2/report-access/me/links/:id";
 route("GET", ACCESS, ({ params }) => myAccess(myApplication(getState(), params.id)));
-route("POST", `${ACCESS}/request`, () => {
-  throw refuse(409, "There is no request from the employer to answer.");
-});

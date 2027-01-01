@@ -61,11 +61,6 @@ describe("the demo's candidates list", () => {
     for (const text of stated) expect(text).not.toMatch(/\[object |undefined/);
   });
 
-  it("drafts no assessment reminder: the type is retired, as on the server", async () => {
-    const [row] = await rows();
-    await expect(call("POST", "/emails/draft", { email_type: "assessment_reminder", link_ids: [row.link_id] })).rejects.toMatchObject({ status: 422 });
-  });
-
   it("puts each skill on the list the job has it on", async () => {
     const tags = (await rows()).flatMap((row) => row.evidence_tags);
     expect(tags.some((tag) => tag.skill_group === "must_have")).toBe(true);

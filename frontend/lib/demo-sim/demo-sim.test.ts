@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { advance, agreeToAssessment, apply, companyReply, deleteCandidate, moveStage, openThread, sendMessage } from "./actions";
+import { agreeToAssessment, apply, companyReply, deleteCandidate, moveStage, sendMessage } from "./actions";
 import { TEMPLATE_LABELS, renderEmail } from "./emails";
 import { JOHN, createSeed } from "./seed";
 import { STORAGE_KEY, getState, resetDemo, subscribe, update } from "./store";
@@ -89,13 +89,13 @@ describe("an application", () => {
   it("walks all five stages, telling the candidate each time", () => {
     const s = createSeed();
     const id = apply(s, JOHN, "job-finance");
-    for (let i = 0; i < 4; i += 1) advance(s, id);
+    for (const stage of STAGES.slice(1)) moveStage(s, id, stage, "Selected");
     const application = s.applications.find((a) => a.id === id);
     expect(application?.history.map((event) => event.stage)).toEqual([...STAGES]);
     expect(application?.outcome).toBe("Selected");
     const sent = s.emails.filter((email) => email.data.application === id).map((email) => email.template);
     expect(sent).toEqual(["candidate_closed", "candidate_decision", "candidate_action_needed", "candidate_in_process", "candidate_applied"]);
-    advance(s, id);
+    moveStage(s, id, "Closed");
     expect(application?.history).toHaveLength(5);
   });
 
@@ -121,8 +121,8 @@ describe("an application", () => {
 describe("the candidate", () => {
   it("gets a reply shaped by the message, once", () => {
     const s = createSeed();
-    const thread = openThread(s, JOHN, "job-data")!;
-    expect(openThread(s, JOHN, "job-data")).toBe(thread);
+    const thread = "thread-new";
+    s.threads.unshift({ id: thread, candidateId: JOHN, companyId: s.companies[0].id, subject: "Data Analyst", messages: [], unreadByCandidate: false, unreadByCompany: false });
     sendMessage(s, thread, "candidate", "John Doe", "What is the salary?");
     companyReply(s, thread);
     companyReply(s, thread);

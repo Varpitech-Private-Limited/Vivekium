@@ -9,7 +9,6 @@
 // * the Must-have, Nice-to-have and Behavioural skills are never part of it,
 //   even if a payload carried them (W-56).
 
-import * as React from "react";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

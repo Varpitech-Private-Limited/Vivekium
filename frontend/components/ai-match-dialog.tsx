@@ -22,7 +22,6 @@
 // NO NUMBERS and NO ARITHMETIC. Nothing in this file maps a number to a word,
 // counts tags, or reorders anything the server sent.
 
-import * as React from "react";
 
 import type { RankedCandidate } from "@/lib/types";
 import { EvidenceTags } from "@/components/evidence-tags";

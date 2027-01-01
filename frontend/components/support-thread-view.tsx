@@ -11,7 +11,6 @@
 //
 // Violet is the brand and teal means only "Confirmed"; nothing here is confirmed, so no teal.
 
-import * as React from "react";
 
 import type { SupportMessage, SupportThreadStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";

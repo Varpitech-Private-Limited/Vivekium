@@ -56,10 +56,6 @@ describe("credit expiry copy", () => {
 
   it("states the term new grants carry on the billing page", () => {
     const plans = readFileSync(join(frontendRoot, "lib", "plan-terms.ts"), "utf-8");
-    const billing = readFileSync(
-      join(frontendRoot, "app", "(org)", "org", "billing", "page.tsx"),
-      "utf-8",
-    );
     // The term the SERVER publishes, never a literal, worded in one place.
     expect(plans).toContain("validity_months} months, then expire");
     expect(readFileSync(join(frontendRoot, "components", "billing", "plan-card.tsx"), "utf-8")).toContain("planValidity(plan)");

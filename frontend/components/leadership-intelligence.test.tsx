@@ -8,7 +8,6 @@
 // themselves (whose stream, which department, what is refused) are the
 // server's and are tested there.
 
-import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

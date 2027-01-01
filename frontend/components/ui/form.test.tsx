@@ -14,7 +14,6 @@
  * DOM reads rather than jest-dom matchers, which this suite does not install.
  */
 
-import * as React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 

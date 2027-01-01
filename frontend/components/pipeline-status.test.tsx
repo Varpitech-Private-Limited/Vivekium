@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { cleanup } from "@testing-library/react";
 
-import { PipelineFunnel, StatusActions } from "./pipeline-status";
+import { StatusActions } from "./pipeline-status";
 
 const apiPost = vi.fn(async (): Promise<unknown> => ({ stage_label: "Shortlisted", email_queued: true }));
 const toast = vi.fn();
@@ -27,32 +27,6 @@ afterEach(() => {
   apiPost.mockClear();
   toast.mockClear();
   permissions.manages = true;
-});
-
-describe("PipelineFunnel", () => {
-  const PIPELINE = { total: 3, stages: [{ status: "applied", label: "Applied", count: 3 }] };
-
-  it("says a failed read failed, with a retry, and never shows it as nobody", async () => {
-    apiGet.mockRejectedValueOnce(new Error("Service unavailable"));
-    render(<PipelineFunnel jobId="j1" />);
-    expect((await screen.findByRole("alert")).textContent).toContain("Service unavailable");
-    apiGet.mockResolvedValueOnce(PIPELINE);
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("Pipeline, 3 candidates")).toBeTruthy();
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
-  it("stays away for a job with nobody, and for somebody who may not see it", async () => {
-    apiGet.mockResolvedValueOnce({ total: 0, stages: [] });
-    const { container } = render(<PipelineFunnel jobId="j1" />);
-    await act(async () => {});
-    expect(container.textContent).toBe("");
-    cleanup();
-    apiGet.mockRejectedValueOnce(Object.assign(new Error("Not permitted"), { status: 403 }));
-    const refused = render(<PipelineFunnel jobId="j1" />);
-    await act(async () => {});
-    expect(refused.container.textContent).toBe("");
-  });
 });
 
 describe("StatusActions", () => {

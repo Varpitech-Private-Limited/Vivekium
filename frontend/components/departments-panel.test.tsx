@@ -4,7 +4,6 @@
 // removed by a holder of `manage_departments`, read by everybody else. A
 // refusal is the server's own sentence.
 
-import * as React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 

@@ -15,11 +15,6 @@ export interface LogoProps {
   variant?: "full" | "mark";
   height?: number;
   href?: string;
-  /**
-   * Retained so the call sites that pass it still compile, and it is a NO-OP:
-   * the logo is inline SVG, so there is no image request to prioritise.
-   */
-  priority?: boolean;
   className?: string;
 }
 
@@ -99,23 +94,6 @@ function WordmarkShapes() {
 const FULL_VIEWBOX = { x: 2, y: 4, w: 956, h: 270 };
 // Places the 48 unit mark on the PNG's mark: centre 136.5,139, 266.5px across.
 const MARK_PLACE = "translate(0.7 3.2) scale(5.658)";
-
-/** "Vivekium" alone, both i dots violet. Read as one word. */
-export function Wordmark({ fontSize }: { fontSize: number }) {
-  // The cap height (113px of the 270px frame) tracks a type size's cap height.
-  return (
-    <span className="inline-flex text-ink" style={{ height: fontSize }}>
-      <span className="sr-only">{ALT}</span>
-      <svg
-        aria-hidden="true"
-        viewBox="306 80 654 128"
-        style={{ height: fontSize, width: (fontSize * 654) / 128 }}
-      >
-        <WordmarkShapes />
-      </svg>
-    </span>
-  );
-}
 
 export function Logo({ variant = "full", height = 32, href, className }: LogoProps) {
   const { x, y, w, h } = FULL_VIEWBOX;

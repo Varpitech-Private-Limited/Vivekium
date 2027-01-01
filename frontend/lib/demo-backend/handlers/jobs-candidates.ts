@@ -21,7 +21,7 @@ import { DemoRefusal, file, refuse, reply, route } from "../router";
 import { sharingOf } from "./candidate-assessment";
 import { demoConsentLabel } from "./retention-period";
 import { photoOf } from "./candidate-profile";
-import { CREDITS_WAITING, WRITING_FAILED } from "./candidate-misc";
+import { CREDITS_WAITING } from "./candidate-misc";
 import { integrityHold, invitationRefusal, jobsFor, now, onJob, permissionsOn } from "./jobs-shared";
 import { change, fields, me } from "./workspace-shared";
 
@@ -186,9 +186,6 @@ async function changeStatus(linkId: string, target: string, remarks: string | nu
 
 const WORD: Record<Grade, string> = { "Very High": "Highly Matching", High: "Matching", Medium: "Partly Matching", Low: "Not Matching" };
 const SOURCE_LABEL = { applied: "Applied", sourced: "Sourced", databank: "Databank" } as const;
-const NOTICE: Record<string, string> = {
-  Immediate: "Immediate", "Maximum of 30 Days": "Within 30 days", "Maximum of 60 Days": "Within 60 days", "Maximum of 90 Days": "Within 90 days",
-};
 
 export const referenceOf = (app: Application, job: Job) => referenceCode(job.companyId, job.id, app.candidateId);
 
@@ -351,16 +348,6 @@ route("GET", "/jobs/:id/candidates", async ({ params, query }) => {
 route("POST", "/jobs/:id/candidates/:link/review", async ({ params }) => {
   await onLink(params.link, "view_review_screen");
   return { profile_age: "new", charged: false, subunits_charged: 0 };
-});
-
-route("GET", "/pipeline/jobs/:id/candidate-pipeline", async ({ params }) => {
-  const { s, job } = await onJob(params.id);
-  const statuses = s.applications.filter((app) => app.jobId === job.id).map((app) => statusOf(s, app));
-  return {
-    job_id: job.id,
-    stages: PIPELINE_STATUSES.map((status) => ({ status, label: PIPELINE_LABELS[status], count: statuses.filter((item) => item === status).length })),
-    total: statuses.length,
-  };
 });
 
 route("POST", "/pipeline/applications/:link/change-status", ({ params, body }) => {
@@ -614,35 +601,6 @@ route("GET", "/jobs/:id/candidates/databank/reading", async ({ params }) => {
   return { readings: [] };
 });
 
-/** Invite sourced people to apply. Applying stays theirs to do. */
-route("POST", "/jobs/:id/candidates/databank/invite", async ({ params, body }) => {
-  const { s, job, member } = await onJob(params.id, "send_outreach", "Your role on this job does not contact candidates.");
-  const ids = fields<{ link_ids: string[] }>(body).link_ids ?? [];
-  const company = s.companies.find((item) => item.id === job.companyId);
-  const results = ids.map((id) => {
-    const app = s.applications.find((item) => item.id === id && item.jobId === job.id);
-    if (!app || statusOf(s, app) !== "sourced") return { link_id: id, invited: false, reason: "Only a sourced candidate who has not applied can be invited to apply." };
-    if (findCandidate(s, app.candidateId)?.profile.email.endsWith(NO_EMAIL)) return { link_id: id, invited: false, reason: "No email address was found on this resume, so there is nowhere to send the invitation. Add one on the candidate before inviting them." };
-    return { link_id: id, invited: true, reason: null };
-  });
-  await change((draft) => {
-    for (const { link_id, invited } of results) {
-      if (!invited) continue;
-      const app = draft.applications.find((item) => item.id === link_id)!;
-      const candidate = findCandidate(draft, app.candidateId);
-      (draft.hiring.applyInvites ??= {})[link_id] = now();
-      if (candidate && company) {
-        sendEmail(draft, {
-          to: candidate.profile.email, toName: candidate.profile.name, from: company.name, template: "outreach",
-          data: { subject: `An invitation to apply for ${job.title}`, body: `Hello ${first(candidate.profile.name)},\n\n${member.name} at ${company.name} thinks you would suit the ${job.title} role. If it interests you, you can apply from the job's page.\n\n${company.name}` },
-        });
-      }
-    }
-  });
-  const invited = results.filter((item) => item.invited).length;
-  return { invited, skipped: results.length - invited, results };
-});
-
 // The candidate panels (`/dashboard/...`) -------------------------------------------------
 
 const QUESTION: Record<string, string> = {
@@ -723,65 +681,6 @@ route("POST", "/dashboard/jobs/:id/candidates/:link/integrity-disposition", asyn
     if (finding) finding.disposition = disposition;
   });
   return { disposition, under_integrity_review: false, stage: await stageOptions(app.id) };
-});
-
-// Lifecycle emails --------------------------------------------------------------------------
-
-const EMAIL_TEXT: Record<string, (role: string) => { subject: string; body: string }> = {
-  application_confirmation: (role) => ({ subject: `We have your application for ${role}`, body: `Thank you for applying for ${role}. The hiring team is reading every application, and you will hear from us as soon as there is news.` }),
-  shortlist: (role) => ({ subject: `You are shortlisted for ${role}`, body: `The team would like to meet you for the next round for ${role}. We will write with times shortly.` }),
-  rejected: (role) => ({ subject: `About your application for ${role}`, body: `Thank you for your time on ${role}. We have decided not to take your application further, and we wish you well with your search.` }),
-  hold: (role) => ({ subject: `Your application for ${role} is on hold`, body: `The hiring for ${role} is paused for now. Your application stays with us, and we will write as soon as it moves.` }),
-  question_bank_reminder: (role) => ({ subject: `${role} needs a review`, body: `The setup for ${role} is waiting for a review before more candidates are invited.` }),
-};
-
-route("POST", "/emails/draft", async ({ body }) => {
-  const given = fields<{ email_type: string; link_ids: string[] }>(body);
-  const type = String(given.email_type ?? "");
-  if (!EMAIL_TEXT[type]) throw refuse(422, "Choose one of the email types.");
-  const drafts = [];
-  const skipped = [];
-  for (const id of given.link_ids ?? []) {
-    try {
-      const { app, s, job } = await onLink(id, "send_outreach", "Your role on this job does not contact candidates.");
-      const candidate = findCandidate(s, app.candidateId);
-      const company = s.companies.find((item) => item.id === job.companyId);
-      const words = EMAIL_TEXT[type](job.title);
-      drafts.push({
-        link_id: id, candidate_id: app.candidateId, recipient_email: candidate?.profile.email ?? null, candidate_name: candidate?.profile.name ?? null,
-        email_type: type, subject: words.subject, body: `Hello ${first(candidate?.profile.name ?? "there")},\n\n${words.body}\n\n${company?.name ?? ""}`.trim(),
-        generated_by_ai: false,
-      });
-    } catch (error) {
-      skipped.push({ link_id: id, reason: error instanceof Error ? error.message : "Not available." });
-    }
-  }
-  return { email_type: type, drafts, skipped };
-});
-
-route("POST", "/emails/send", async ({ body }) => {
-  const given = fields<{ email_type: string; messages: { link_id: string; subject: string; body: string }[] }>(body);
-  const sendable: { app: Application; subject: string; text: string }[] = [];
-  const skipped = [];
-  for (const message of given.messages ?? []) {
-    try {
-      const { app } = await onLink(message.link_id, "send_outreach", "Your role on this job does not contact candidates.");
-      if (!message.subject?.trim() || !message.body?.trim()) throw new Error("A subject and a message are both needed.");
-      sendable.push({ app, subject: message.subject.trim(), text: message.body.trim() });
-    } catch (error) {
-      skipped.push({ link_id: message.link_id, reason: error instanceof Error ? error.message : "Not available." });
-    }
-  }
-  await change((draft) => {
-    for (const { app, subject, text } of sendable) {
-      const candidate = findCandidate(draft, app.candidateId);
-      const job = findJob(draft, app.jobId);
-      const company = draft.companies.find((item) => item.id === job?.companyId);
-      if (!candidate || !company) continue;
-      sendEmail(draft, { to: candidate.profile.email, toName: candidate.profile.name, from: company.name, template: "outreach", data: { subject, body: text } });
-    }
-  });
-  return { queued: sendable.length, skipped };
 });
 
 // Sharing with a colleague on the job ------------------------------------------------------
@@ -1054,25 +953,6 @@ route("GET", "/candidates/:id/project-evidence", async ({ params }) => {
   return hiringEvidence(projectsOf(candidate));
 });
 
-/** The demo does its slow work at once, so every job it is asked about has finished. */
-function finished(id: string, resourceType: string | null, resourceId: string | null) {
-  const at = now();
-  return {
-    job_id: id, kind: resourceType ?? "work", resource_type: resourceType, resource_id: resourceId, state: "succeeded", terminal: true, stage: null,
-    message: "Finished.", queued_at: at, started_at: at, heartbeat_at: at, updated_at: at, completed_at: at, attempts: 1, failure_class: null,
-    next_retry_at: null, percent: null, estimate: null, can_retry: false,
-  };
-}
-
-route("GET", "/job-status/resource/:type/:id", ({ params }) => {
-  me();
-  return finished(`status-${params.type}-${params.id}`, params.type, params.id);
-});
-route("POST", "/job-status/:id/retry", ({ params }) => {
-  me();
-  return finished(params.id, null, null);
-});
-
 // The workspace search box --------------------------------------------------------------------
 
 route("GET", "/search", ({ query }) => {
@@ -1090,4 +970,3 @@ route("GET", "/search", ({ query }) => {
       .map((app) => ({ candidate_id: app.candidateId, name: findCandidate(s, app.candidateId)?.profile.name ?? "", job_id: app.jobId, job_title: findJob(s, app.jobId)?.title ?? "" })),
   };
 });
-

@@ -50,7 +50,6 @@
  * that answer where it exists. `resolvePermission` below is how the two are
  * combined without either one being forgotten.
  */
-import type { Capability } from "@/lib/types";
 
 /**
  * The capability names the interface asks about, as constants.
@@ -158,8 +157,6 @@ export const CAP = {
   /** Write to a candidate; reading what was written is the line above. */
   useConversations: "use_conversations",
 } as const;
-
-export type CapabilityName = (typeof CAP)[keyof typeof CAP];
 
 /**
  * Combine the capability answer with a resource-scoped one from the server.

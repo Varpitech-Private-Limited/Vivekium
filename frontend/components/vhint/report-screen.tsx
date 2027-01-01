@@ -13,7 +13,6 @@ import { EmptyState, ErrorState, InlineError, LoadingText } from "@/components/p
 import { ReportAccessPanel, useReportAccess } from "@/components/report-access-panel";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
-import { CAP } from "@/lib/permissions";
 import type { ReportStateOut as ReportState, VHintReportOut } from "@/lib/vhint-report-v14";
 import { DecisionPanel } from "./decision-panel";
 import { DownloadReport } from "./download";

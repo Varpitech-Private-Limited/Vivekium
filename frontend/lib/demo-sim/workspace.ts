@@ -511,9 +511,6 @@ export function removeDepartment(draft: DemoState, actorId: string, name: string
 
 /* Reports and plans */
 
-export const inr = (amount: number) =>
-  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(amount);
-
 export function workspaceFor(draft: DemoState, companyId: string): Workspace {
   let workspace = draft.workspaces.find((item) => item.companyId === companyId);
   if (!workspace) {
@@ -627,14 +624,6 @@ export function spendReport(draft: DemoState, job: Job | undefined): void {
   move(workspace, "used", -1, "", now(), kindOf(job));
 }
 
-/** Demo control: everything bought and used so far becomes one month older. */
-export function passMonth(draft: DemoState, companyId: string): void {
-  const workspace = workspaceFor(draft, companyId);
-  for (const row of [...workspace.lots, ...workspace.purchases, ...workspace.ledger]) row.at = addMonths(row.at, -1);
-  for (const lot of workspace.lots) lot.expiresAt = addMonths(lot.expiresAt, -1);
-  expireReports(workspace);
-}
-
 /* Leadership Intelligence */
 
 /** Why a saved line is kept out of ranking and assessment. */
@@ -729,9 +718,6 @@ const DOCUMENTS: [ComplianceDocumentType, string, ComplianceSlot["group"]][] = [
   ["purchase_order", "Purchase Order (PO)", "commercial"],
   ["msme_certificate", "MSME Certificate", "commercial"],
 ];
-
-/** Every filed document opens this one page, whatever was chosen. */
-export const SAMPLE_DOCUMENT = "/demo/sample-document.pdf";
 
 export const documentSlots = (documents: Workspace["documents"]): ComplianceSlot[] =>
   DOCUMENTS.map(([document_type, label, group]) => {

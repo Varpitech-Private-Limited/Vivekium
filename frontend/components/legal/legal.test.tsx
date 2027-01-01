@@ -3,7 +3,6 @@
 // The legal card: one text for the public page and the card, opened over the
 // page, closed by Escape with focus returned, and no answer where none is due.
 
-import * as React from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
