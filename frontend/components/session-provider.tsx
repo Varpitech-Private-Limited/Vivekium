@@ -4,7 +4,7 @@ import * as React from "react";
 import dynamic from "next/dynamic";
 import { useSelectedLayoutSegments } from "next/navigation";
 
-import { installDemoFetch } from "@/lib/demo-backend/install";
+import { installDemoFetch, preloadDemoBackend } from "@/lib/demo-backend/install";
 import { installDemoLinks } from "@/lib/demo-backend/links";
 import { isDemoRuntime } from "@/lib/demo-backend/runtime";
 
@@ -21,6 +21,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   installDemoFetch();
   installDemoLinks();
   const hub = useSelectedLayoutSegments()[0] === "(demo)";
+  if (!hub) preloadDemoBackend();
   const [demo, setDemo] = React.useState(false);
   React.useEffect(() => {
     setDemo(isDemoRuntime());
