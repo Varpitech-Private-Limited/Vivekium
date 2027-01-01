@@ -34,6 +34,8 @@ class DemoBooking(Base, UUIDPKMixin, CreatedAtMixin):
     company: Mapped[str | None] = mapped_column(String(255))
     #: NULL means the question was not answered.
     consent: Mapped[bool | None] = mapped_column(Boolean)
+    #: The visitor's optional message from the demo form. Untrusted, never logged.
+    message: Mapped[str | None] = mapped_column(String(500))
     start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     end_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     meeting_url: Mapped[str | None] = mapped_column(Text)

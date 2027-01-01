@@ -177,14 +177,14 @@ INR = {9_999: "9,999", 24_000: "24,000", 52_800: "52,800", 119_600: "1,19,600", 
 
 def test_the_investment_page_list_is_c11() -> None:
     """The pricing page lists each C11 plan with its price, its credits and its
-    own registration link (final build document, section 11)."""
+    own Buy Now link (final build document, section 11)."""
     page = INVESTMENT.read_text(encoding="utf-8")
     for pid, name, plan_credits, price, _once, _popular in C11:
         assert f'name: "{name}"' in page
         assert f'price: "\u20b9{INR[price]}"' in page
         assert f"credits: {plan_credits}," in page
         assert f'id: "{pid}"' in page
-    assert "/company/register?plan=${" in page
+    assert "buyNowHref(plan)" in page
     assert "Popular" not in page
 
 

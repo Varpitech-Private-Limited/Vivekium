@@ -1,8 +1,9 @@
 // The pricing page: the owner's text, word for word (final build document
-// 2026-12-27, sections 2, 11 and 12; change document of 2026-12-29, A2).
-// Checkout charges the billing API's price.
+// 2026-12-27, sections 2, 11 and 12; change documents of 2026-12-29, A2 and
+// of 2026-12-31, section 6). Checkout charges the billing API's price.
 
 import { PlanFinder } from "@/components/billing/plan-finder";
+import { buyNowHref } from "@/lib/plan-terms";
 
 /** The C-11 plans as this page shows them (the API is the price source for checkout). */
 export const PRICING_PLANS = [
@@ -13,22 +14,11 @@ export const PRICING_PLANS = [
   { id: "pro", name: "Pro", price: "₹2,42,000", price_inr: 242_000, credits: 550, one_time: false },
 ];
 
-const IN_EVERY_REPORT = [
-  "Personal assessment: questions prepared for each candidate from the resume and your job",
-  "Speak or type: candidates answer in the way they prefer",
-  "Clear grades with reasons, and the proof behind each one",
-  "Job requirements, functional alignment, business match and performance outcomes",
-  "Join and Stay: how likely the candidate is to join, and to stay for the period you choose",
-  "AI skills, checked for every job and level",
-  "Interview questions for your team",
-  "Background verification with previous employers, after the candidate agrees",
-  "PDF report",
-];
-
 const IN_EVERY_PLAN = [
   "Unlimited jobs, recruiters and candidates. Fair use applies.",
   "All features",
   "No credits used for failed or unfinished reports",
+  "Credits are used based on the job level you select when creating the job.",
 ];
 
 const QUESTIONS = [
@@ -36,7 +26,6 @@ const QUESTIONS = [
   ["When is a credit used?", "Only when a V-HINT report is ready. Upload as many candidates as you need."],
   ["What happens after the Trial?", "The Trial is valid for one month and available once for each company. Unused Trial credits do not carry forward. After that, choose any plan. Credits work the same way in every plan."],
   ["What happens to unused credits in other plans?", "They carry forward for three months."],
-  ["Do you charge a percentage of salary?", "No. There is no percentage of salary and no joining fee."],
 ] as const;
 
 export function PricingPage() {
@@ -52,52 +41,29 @@ export function PricingPage() {
         <div className="w st">
           <h2>What is a credit?</h2>
           <p className="lead">A credit is what you use to get a V-HINT report. Your plan gives you a number of credits.</p>
-          <div className="tb">
-            <table className="plans">
-              <thead>
-                <tr>
-                  <th>Plan</th>
-                  <th>Price</th>
-                  <th>Total credits</th>
-                  <th className="relative"><span className="sr-only">Buy</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {PRICING_PLANS.map((plan) => (
-                  <tr key={plan.id}>
-                    <td>
-                      <b>{plan.name}</b>
-                      {plan.recommended ? <> <span className="g rec">RECOMMENDED</span></> : null}
-                    </td>
-                    <td>{plan.price}</td>
-                    <td>{plan.credits}</td>
-                    <td>
-                      <a className="btn o" href={`/company/register?plan=${plan.id}`}>
-                        {plan.one_time ? "Start Trial" : "Buy Now"}
-                      </a>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="plancards">
+            {PRICING_PLANS.map((plan) => (
+              <div key={plan.id} className={plan.recommended ? "plan top" : "plan"}>
+                {plan.recommended ? <span className="tag">RECOMMENDED</span> : null}
+                <h3>{plan.name}</h3>
+                <p className="price">{plan.price}</p>
+                <p className="cr">
+                  <b>{plan.credits}</b> credits
+                </p>
+                <a className={plan.recommended ? "btn" : "btn o"} href={buyNowHref(plan)}>
+                  {plan.one_time ? "Start Trial" : "Buy Now"}
+                </a>
+              </div>
+            ))}
           </div>
           <p style={{ color: "var(--ink)", fontWeight: 600 }}>GST is additional, as applicable.</p>
-          <p className="note">Credits are used based on the job level you select when creating the job.</p>
         </div>
       </section>
-      <section className="sec">
-        <div className="w g2" style={{ alignItems: "start" }}>
-          <div className="card">
-            <h3>Included in every V-HINT report</h3>
-            <ul>
-              {IN_EVERY_REPORT.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </div>
+      <section className="sec" style={{ paddingTop: 0 }}>
+        <div className="w">
           <div className="card">
             <h3>Included in every plan</h3>
-            <ul>
+            <ul className="in4">
               {IN_EVERY_PLAN.map((item) => (
                 <li key={item}>{item}</li>
               ))}

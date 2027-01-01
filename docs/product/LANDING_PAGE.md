@@ -50,7 +50,7 @@ The sections of each page, in order, are those of the brief.
 ## 5. Interaction rules
 
 - The four role tabs on `/why` and the FAQs on `/` (first one open) work by keyboard and touch. The FAQ structured data is built from the same text.
-- **Book Demo:** a week of free times read from Cal.com (`app/(public)/demo/slots/route.ts`), shown in IST. Picking a time opens Cal.com's own booking form in a plain iframe, where the visitor gives their details and confirms; its questions are set in Cal.com by the owner. If the free times cannot be read, Cal.com's whole calendar is shown; if it does not load in 25 seconds, a message links to the Cal.com page, and a plain link is always there. Cal.com sends the emails. The booking is stored through a webhook. There is no second form.
+- **Book Demo:** a week of free times read from Cal.com (`app/(public)/demo/slots/route.ts`), shown in IST. Picking a time opens Cal.com's own booking form in a plain iframe, where the visitor gives their details and confirms; its questions are set in Cal.com by the owner. If the free times cannot be read, Cal.com's whole calendar is shown; if it does not load in 25 seconds, a message links to the Cal.com page, and a plain link is always there. Cal.com sends the emails. The booking is stored through a webhook. There is no second form. The page's own Request a demo form asks for the name, company, designation, official email, official mobile number, roles in a year and an optional message of up to 500 characters (change document of 2026-12-31); designation, mobile, roles and message travel to Cal.com in the booking notes, and the webhook keeps only the message, shown on the admin bookings screen.
 - The brief asks for a 30-minute slot and these booking questions: Name, Company, Designation, Work email, Number of roles in a year. Questions and slot length are settings in Cal.com.
 
 ## 6. Images
@@ -61,7 +61,7 @@ The brief's logo, icon, share image, report pictures, diagrams and Manjunath's p
 
 Prices exclude GST. The plans show as soon as the page opens: the page holds a copy of this list and replaces it with the billing API's list when that arrives (V-48), so a failed read still shows the prices. Change both together. Each button keeps its plan's registration link.
 
-The Pricing page's plan table has only these columns (owner, 2026-12-29). RECOMMENDED is a violet tag on Growth, on computer and phone, and the table fits a 375px phone without sideways scrolling (`table.plans` in `app/(public)/site.css`).
+The Pricing page shows five cards in one row (one below the other on a phone), Growth marked RECOMMENDED (`.plancards` in `app/(public)/site.css`; change document of 2026-12-31, section 6).
 
 | Plan | Price | Total credits | Button |
 |---|---|---|---|
@@ -71,7 +71,7 @@ The Pricing page's plan table has only these columns (owner, 2026-12-29). RECOMM
 | Scale | ₹1,19,600 | 260 | Buy Now |
 | Pro | ₹2,42,000 | 550 | Buy Now |
 
-Below it: "GST is additional, as applicable." and "Credits are used based on the job level you select when creating the job." The page shows no credits per level, no reports per level and no "1, 2 or 4". The plan finder asks for the job level, the hires and the candidates for each hire; its calculation by level runs as before (`lib/plan-finder.ts`), and it shows only the suggested plan, its price and its total credits.
+Below the cards: "GST is additional, as applicable." only. Then "Included in every plan" with four points, the fourth being "Credits are used based on the job level you select when creating the job.", and four questions. The page shows no credits per level, no reports per level and no "1, 2 or 4". The plan finder asks for the job level, the hires and the candidates for each hire, and shows one plan with its Buy Now or Start Trial button only after ENTER or the Enter key (`lib/plan-finder.ts`). Buy Now opens `/company/login?plan=<id>`.
 
 The Trial is available once per company (owner, 2026-12-21).
 

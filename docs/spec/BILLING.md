@@ -49,7 +49,7 @@ Every balance is shown in credits. One report was one credit, so balances conver
 
 ## Find the right plan
 
-`frontend/lib/plan-finder.ts`, simple arithmetic: hires x candidates for each hire (5 to start) x credits for the level = credits needed. The smallest plan that covers it; between two plans, both, with credits short or extra; above 550, the cheapest set of paid plans (700 credits: Pro, Growth and Starter, 708 credits, 3,18,800). The Trial only for a company that has not used it, and never in a set. Shown on the pricing page and the billing page, where the client sees only the suggested plan, its price and its total credits (owner, 2026-12-29; credits needed, credits short or extra and credits for one report are not shown); the client can always choose any plan.
+`frontend/lib/plan-finder.ts`, simple arithmetic: hires x candidates for each hire (5 to start) x credits for the level = credits needed. The result shows only after ENTER (or the Enter key) and clears when a number changes. It is one plan, never a mix: the smallest that covers the need, above 550 credits Pro with "You can buy more credits when you need them.", with its price, credits and button (change document of 2026-12-31). The Trial only for a company that has not used it. Shown on the pricing page (the button opens the company login with the plan) and the billing page (the button pays for that plan there); the client can always choose any plan.
 
 ## From Buy Now to the company page
 
