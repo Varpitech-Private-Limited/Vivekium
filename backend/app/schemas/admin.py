@@ -14,18 +14,6 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, mo
 
 from app.models.enums import Role
 
-# The onboarding dropdown. Kept here so the API is the single source of truth
-# and the frontend list can be checked against it.
-INDUSTRY_CHOICES: tuple[str, ...] = (
-    "Technology",
-    "Finance",
-    "Healthcare",
-    "Retail",
-    "Manufacturing",
-    "Education",
-    "Other",
-)
-
 Industry = Literal[
     "Technology",
     "Finance",
@@ -159,8 +147,6 @@ class TenantCreateOut(BaseModel):
     tenant: TenantOut
     client_user: AdminUserOut
 
-
-# ── Owner-side team management ───────────────────────────────────────────────
 
 # ── Business Development team (platform staff, no tenant) ────────────────────
 #

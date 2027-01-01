@@ -75,8 +75,6 @@ READABLE_STATUSES: frozenset[str] = frozenset({STATUS_PUBLISHED, STATUS_LOCKED})
 
 # ── Classification ───────────────────────────────────────────────────────────
 CLASSIFICATION_INTERNAL = "internal"
-CLASSIFICATION_CUSTOMER = "customer_visible"
-CLASSIFICATION_CANDIDATE = "candidate_visible"
 
 #: The fields a consumer is entitled to find. Checked at publish AND at consume:
 #: at publish so a malformed artifact never lands, and at consume because an
@@ -401,9 +399,6 @@ def require_contract_complete(artifact: Artifact) -> Artifact:
     actionable -- the consumer cannot fix a producer's missing provenance, and
     the producer can.
 
-    Called by `orchestration.enforcement.run_stage` for every Part A stage, so
-    a new stage physically cannot publish an untraceable artifact, while the
-    legacy publishers being deleted keep working until they are gone.
     """
     gaps = provenance.contract_gaps(contract_fields(artifact))
     # `context` and `provenance` are composites and are never empty dicts, so a

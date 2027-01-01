@@ -61,8 +61,6 @@ CRITICAL = "critical"
 #: it was tuned to tolerate.
 _SEVERITY_RANK: dict[str, int] = {NONE: 0, MINOR: 1, MATERIAL: 2, CRITICAL: 3}
 
-SEVERITIES: tuple[str, ...] = (NONE, MINOR, MATERIAL, CRITICAL)
-
 #: The one mapping between the two scales. A `Finding` is about an output; a
 #: `Contradiction` is about two sources. High means the thing a client reads is
 #: wrong, which is the definition of CRITICAL here.
@@ -312,8 +310,6 @@ def _from_cross_source(verdict: base.Verdict, *, phase: str) -> list[Contradicti
             )
         )
     return lifted
-
-
 
 
 def _answers_across_turns(

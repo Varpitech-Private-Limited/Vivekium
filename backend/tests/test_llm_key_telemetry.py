@@ -230,12 +230,3 @@ def test_the_configured_key_count_reports_presence_not_the_key() -> None:
     # unconfigured tier raises and degrades while the other tier looks healthy.
     assert counts[llm_providers.PROVIDER] in (0, 1, 2)
     assert "sk-" not in repr(counts)
-
-
-def test_the_per_model_view_says_which_credential_is_missing() -> None:
-    """A count of one is ambiguous and the ambiguity is operationally
-    expensive: which half of the product is down depends on which key it is."""
-    models = llm_providers.configured_models()
-    assert set(models) == set(llm_providers.ALLOWED_MODELS)
-    assert all(isinstance(present, bool) for present in models.values())
-    assert "sk-" not in repr(models)

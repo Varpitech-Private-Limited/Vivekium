@@ -26,7 +26,7 @@ historical rows to remain STORABLE.
 
 It does not follow that the old and new vectors are COMPARABLE, and they are
 not -- a BGE-M3 vector and a Voyage vector share a width and nothing else.
-`scripts/reembed_corpus.py` is the migration for that, and until it has run over
+`scripts/reembed.py` is the migration for that, and until it has run over
 a given tenant, retrieval on that tenant mixes two spaces. This is called out
 here rather than buried in a script because a same-width swap is exactly the
 kind of change that looks free and silently degrades ranking; `stale_embeddings`
@@ -43,8 +43,7 @@ can fail because a vendor is down. The vectors carry NO semantic meaning --
 similarity ordering is arbitrary but stable -- and `is_semantic()` exists so any
 caller that must not present a fallback ranking as a result can ask.
 
-Never rely on the fallback in production. `scripts/validate_stack.py` reports it
-as unconfigured for exactly that reason.
+Never rely on the fallback in production: `embed` refuses it there.
 """
 from __future__ import annotations
 
@@ -107,7 +106,7 @@ def is_semantic() -> bool:
     """True when a real embedding model is configured.
 
     Callers that would otherwise present a fallback ordering as a judgement --
-    `matching`'s reasoning trace, the AI Reach segment, `validate_stack` -- read
+    `matching`'s reasoning trace, the AI Reach segment -- read
     this rather than inferring it, so "we could not embed" never renders as "we
     embedded and this is the order".
     """
@@ -266,8 +265,7 @@ async def embed(
         # ── REFUSED IN PRODUCTION, the same shape `dispatch` refuses
         # `record`. Until 2026-09-09 this branch was guarded by PROSE only:
         # the module docstring said "never rely on the fallback in
-        # production" and `validate_stack.py` REPORTED it, and neither of
-        # those is a refusal.
+        # production", and that is not a refusal.
         #
         # THIS IS THE MECHANISM THAT HID `voyage-context-4` FOR A WHOLE
         # PHASE. That model id was enshrined in `claude.md` as a hard rule,

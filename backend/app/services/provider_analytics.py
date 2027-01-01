@@ -36,7 +36,7 @@ recomputes them. Boundaries stay INCLUSIVE at the end of each window, matching
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import Select, distinct, func, select
@@ -63,13 +63,6 @@ class CustomerAnalytics:
 
 
 EMPTY_ANALYTICS = CustomerAnalytics()
-
-
-@dataclass
-class _Accumulator:
-    """Mutable per-tenant tally used while zipping the grouped results."""
-
-    values: dict[str, int] = field(default_factory=dict)
 
 
 def _now(now: datetime | None) -> datetime:

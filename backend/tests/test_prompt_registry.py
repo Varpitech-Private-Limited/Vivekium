@@ -45,19 +45,6 @@ SNAPSHOTS = json.loads(
 )
 
 
-def _values_for(name: str) -> dict[str, object]:
-    """The same constants the module used to interpolate.
-
-    Read from the live modules, so a change to a grade word moves
-    both sides together and this stays a test of the WORDING rather than of the
-    number.
-    """
-    from app.services import ppi
-    from app.services.rating import GRADE_HIGHLY, GRADE_MATCHING, GRADE_PARTLY
-
-    return {}
-
-
 #: A prompt with a placeholder and a JSON shape, as the loader builds one.
 _PROBE = registry.Prompt(
     "probe", 'Push back. $situation Return JSON: {"challenge": <string>}.', 1,
@@ -71,7 +58,7 @@ def test_every_externalised_prompt_is_unchanged(name: str) -> None:
 
     Not "roughly the same", not "the same rules": a model reads the bytes.
     """
-    rendered = registry.render(name, **_values_for(name))
+    rendered = registry.render(name)
     assert rendered == SNAPSHOTS[name], "\n".join(
         [
             f"{name} changed when it moved into a file.",
@@ -102,7 +89,8 @@ def test_the_snapshot_covers_every_agent_prompt() -> None:
     #   (2026-12-21, generated candidate email removed).
     # TWO since the AI interview (W-106): the follow-up decision and the
     # re-ask prompts went with the model-decided follow-ups.
-    assert len(SNAPSHOTS) == 2, f"the snapshot holds {len(SNAPSHOTS)} prompts"
+    # ONE since the older per-key job description path was deleted (2027-01-01).
+    assert len(SNAPSHOTS) == 1, f"the snapshot holds {len(SNAPSHOTS)} prompts"
     for name in SNAPSHOTS:
         assert name in registry.names(), f"{name} has no prompt file"
 

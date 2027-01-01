@@ -11,8 +11,7 @@ fixtures and a stub provider; not executed against a live provider.
 
 WHY A REPOSITORY-WIDE SWEEP AND NOT A REVIEW HABIT
 ---------------------------------------------------
-`tests/test_legacy_reset.py` already refuses these phrases in three files. That
-is the right check in the wrong scope: the sentence that does the damage is the
+A check of a few named files is the right check in the wrong scope: the sentence that does the damage is the
 one in a report, a docstring or a README that nobody thought of as "the vendor
 files". The claim is not local to the code that makes the call -- it is the
 kind of thing that gets written once, in a summary, at the end of a long day,
@@ -83,7 +82,6 @@ ALLOWLIST = {
     # does not use a phrase is a hole waiting for one.
     "docs/verification/verification_pending.md",
     "backend/tests/test_no_live_vendor_claims.py",
-    "backend/tests/test_legacy_reset.py",
 }
 
 #: A word that must appear in an allowlisted file near its use of a phrase, so

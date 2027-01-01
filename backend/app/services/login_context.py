@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import secrets
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Sequence
 
@@ -127,29 +127,6 @@ def eligible_login_users(users: Sequence[User], *, owner_email: str) -> list[Use
             continue
         out.append(u)
     return out
-
-
-@dataclass
-class LoginResolution:
-    """Exactly one user -> issue a session; several -> a workspace chooser."""
-
-    user: User | None = None
-    contexts: list[User] = field(default_factory=list)
-
-    @property
-    def is_multi(self) -> bool:
-        return len(self.contexts) > 1
-
-
-def resolve_login(users: Sequence[User], *, owner_email: str) -> LoginResolution:
-    """Pure mapper: matched users -> single-session vs multi-context shape.
-    Raises UserNotFound when nobody eligible remains."""
-    eligible = eligible_login_users(users, owner_email=owner_email)
-    if not eligible:
-        raise UserNotFound("no account for this identifier")
-    if len(eligible) == 1:
-        return LoginResolution(user=eligible[0])
-    return LoginResolution(contexts=eligible)
 
 
 # ── Context tokens (signed, single-use) ──────────────────────────────────────

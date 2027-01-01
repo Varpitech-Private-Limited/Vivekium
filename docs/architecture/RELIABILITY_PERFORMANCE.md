@@ -22,7 +22,7 @@ The product must not crash, and must not be unreasonably slow while its services
 | Risk | Before the rebuild | Fix, and whether it is built (2026-12-22) |
 |---|---|---|
 | Database connections run out | Pool of 12 plus 3 overflow per process (`db_pool_size`, `db_max_overflow`). 100 function environments could ask for 1,500 | At most two connections per api environment (REL-D05; the second only when a request opens a side session), a concurrency cap per function, the total held under the database limit and checked by a test. **Built:** `DB_POOL_SIZE=2`, `DB_MAX_OVERFLOW=0` on every function, reserved concurrency on the api |
-| Safety state held in memory | The model circuit breaker (`llm_router._breakers`) and request coalescing (`coalescing._inflight`) live in one process | Shared breaker state in DynamoDB; queue concurrency caps protect the model quota. **Not built:** the breaker is still per process (`llm_router._breakers`); the queue caps are |
+| Safety state held in memory | The model circuit breaker (`llm_router._breakers`) lives in one process | Shared breaker state in DynamoDB; queue concurrency caps protect the model quota. **Not built:** the breaker is still per process (`llm_router._breakers`); the queue caps are |
 | Requests over 6 MB | Video parts up to 16 MB and project files up to 100 MB pass through the API | Direct uploads to S3; large downloads by signed link. **Built** (`services/direct_uploads`) |
 | New account limits | Few concurrent functions, sandboxed mail, model quotas | Raise all before launch; alarms near each limit |
 | Slow routes | Company research may take 80 seconds | Edge timeout of 120 seconds; anything that can exceed it is queued. **Built** (`origin_read_timeout`) |

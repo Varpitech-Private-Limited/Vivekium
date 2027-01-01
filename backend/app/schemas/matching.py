@@ -98,7 +98,3 @@ class MatchingTaskStatusOut(BaseModel):
     #: one is the failure mode the stage list exists to prevent.
     degraded: bool = False
     degraded_reasons: list[str] = []
-
-
-# The Matching category list schemas are DELETED with the editor and its
-# routes (Vivekium release). What matching reads is Phase 2's concern.

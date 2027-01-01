@@ -208,9 +208,6 @@ VOYAGE_EMBEDDINGS = ResponseContract(
     required_per_element={"embedding": list, "index": int},
 )
 
-CONTRACTS: tuple[ResponseContract, ...] = (OPENAI_CHAT_COMPLETIONS, VOYAGE_EMBEDDINGS)
-
-
 # ── Known request hazards, derived from published documentation ──────────────
 
 
@@ -546,7 +543,6 @@ def check_voyage_response(
 
 __all__ = [
     "CHAT_COMPLETION_OBJECT",
-    "CONTRACTS",
     "FIXTURE_ROOT",
     "OPENAI_CHAT_COMPLETIONS",
     "VOYAGE_EMBEDDINGS",

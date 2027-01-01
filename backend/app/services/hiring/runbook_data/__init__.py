@@ -12,8 +12,7 @@ fails, and editing the Runbook without updating these files fails.
 PATH SUBSTITUTION. spec-doc6 section 2.2 writes this package's path as
 ``app/hiring/runbook_data/``. This repository puts the hiring modules under
 ``backend/app/services/hiring/``, so the package lives at
-``backend/app/services/hiring/runbook_data/``, alongside ``layers.py``,
-``department_models.py`` and the rest. The substitution is the same one the
+``backend/app/services/hiring/runbook_data/``. The substitution is the same one the
 billing work made when its spec wrote ``companies`` and this schema meant
 ``tenants``.
 

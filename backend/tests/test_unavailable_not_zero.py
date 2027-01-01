@@ -80,9 +80,6 @@ def test_a_measured_zero_survives_as_a_number() -> None:
         pytest.param(lambda: metrics.mrr([]), id="mrr_no_queries"),
         pytest.param(lambda: metrics.mean_interval([0.5]), id="mean_one_observation"),
         pytest.param(lambda: metrics.wilson_interval(0, 0), id="wilson_no_trials"),
-        pytest.param(lambda: metrics.spearman([1.0], [1.0]), id="spearman_one_pair"),
-        pytest.param(lambda: metrics.diversity([["a"]]), id="diversity_one_profile"),
-        pytest.param(lambda: metrics.behavioural_rate([]), id="behavioural_no_probes"),
         pytest.param(
             lambda: metrics.reciprocal_rank(["a"], []), id="reciprocal_no_truth"
         ),

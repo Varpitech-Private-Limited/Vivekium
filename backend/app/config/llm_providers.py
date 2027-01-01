@@ -122,9 +122,6 @@ EMBEDDING_CONTRACT_VERSION = "v1-1024-doc"
 #: `tests/test_llm_task_routing.py` greps the source for any other model string.
 ALLOWED_MODELS: frozenset[str] = frozenset(MODEL_REGISTRY)
 
-#: Kept as a single-element tuple: the admin health endpoint's key roster and
-#: `matching`'s reasoning trace answer "which vendor served this" from it.
-PROVIDERS: tuple[str, ...] = ("openai",)
 PROVIDER = "openai"
 
 #: WHICH CREDENTIAL EACH MODEL IS CALLED WITH: one key per model, named in the
@@ -1105,8 +1102,8 @@ def cost_ceiling_for(task_type: str) -> float:
 def configured_key_count() -> dict[str, int]:
     """{provider: how many of the model credentials are present}.
 
-    Retained for the admin health endpoint and `scripts/validate_stack.py`,
-    which report the roster without ever leaking key material. It counts rather
+    Read by the admin health endpoint, which reports the roster without ever
+    leaking key material. It counts rather
     than reporting a boolean because the two keys can be present independently,
     and one of two is a state an operator needs to see: every task on the
     unconfigured tier raises and degrades to its caller's deterministic
@@ -1121,19 +1118,3 @@ def configured_key_count() -> dict[str, int]:
         if (getattr(settings, attribute, "") or "").strip()
     )
     return {PROVIDER: present}
-
-
-def configured_models() -> dict[str, bool]:
-    """{model id: whether its credential is set}. Never the key material.
-
-    The per-model view `configured_key_count` deliberately flattens. Two of
-    two and zero of two are unambiguous; one of two is not, and this is what
-    says which one.
-    """
-    from app.core.config import get_settings  # noqa: PLC0415 -- avoids an import cycle
-
-    settings = get_settings()
-    return {
-        model: bool((getattr(settings, attribute, "") or "").strip())
-        for model, attribute in sorted(SETTINGS_ATTR_FOR_MODEL.items())
-    }

@@ -110,10 +110,6 @@ STATUS_ACTIVE = "active"
 STATUS_SUPERSEDED = "superseded"
 STATUS_REVOKED = "revoked"
 
-ITEM_STATUSES: frozenset[str] = frozenset(
-    {STATUS_ACTIVE, STATUS_SUPERSEDED, STATUS_REVOKED}
-)
-
 # ── Which side of a claim a piece of evidence sits on ────────────────────────
 STANCE_SUPPORTS = "supports"
 STANCE_CONTRADICTS = "contradicts"

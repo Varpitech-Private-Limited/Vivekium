@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
 
 import pytest
 
-from app.services.hiring import department_models, layers, pipeline_halt, runbook_data
+from app.services.hiring import pipeline_halt, runbook_data
 
 
 @pytest.fixture
@@ -15,50 +14,6 @@ def uncached_runbook():
     runbook_data.load.cache_clear()
     yield
     runbook_data.load.cache_clear()
-
-
-def test_unknown_seniority_uses_the_documented_default() -> None:
-    department = department_models.DEPARTMENTS["engineering"]
-    default = department_models.SENIORITIES[0]
-    assert department_models.baseline_for(department, "unrecognised") == department_models.baseline_for(
-        department, default
-    )
-    assert department_models.rubric_anchors(department, "unrecognised") == department_models.rubric_anchors(
-        department, default
-    )
-
-
-def test_blank_phrase_has_no_baseline_and_a_name_matches_directly() -> None:
-    assert department_models.match_competency("  ", "engineering") is None
-    competency = department_models.baseline_for("engineering", "managerial")[0]
-    assert department_models.match_competency(competency.name, "engineering", "managerial") == competency
-
-
-def test_longest_matching_alias_wins_without_relabeling_the_phrase(monkeypatch) -> None:
-    short = SimpleNamespace(key="short", name="Unrelated first", aliases=("on call",))
-    long = SimpleNamespace(key="long", name="Unrelated second", aliases=("incident command",))
-    shorter = SimpleNamespace(key="shorter", name="Unrelated third", aliases=("incident",))
-    monkeypatch.setattr(department_models, "baseline_for", lambda *_args: (short, long, shorter))
-    found = department_models.match_competency("on call incident command", "engineering")
-    assert found is long
-
-
-@pytest.mark.parametrize("missing", [None, {}])
-def test_missing_department_table_is_refused(monkeypatch, missing) -> None:
-    monkeypatch.setattr(layers, "runbook_value", lambda *_args: missing)
-    with pytest.raises(layers.RunbookDataUnavailable, match="departments"):
-        department_models._department_data()
-
-
-def test_missing_weight_table_is_refused(monkeypatch) -> None:
-    monkeypatch.setattr(layers, "runbook_value", lambda *_args: None)
-    with pytest.raises(layers.RunbookDataUnavailable, match="weight table"):
-        department_models.baseline_dimension_weights("unknown", "Fresher")
-
-
-def test_unknown_department_has_no_seniority_emphasis() -> None:
-    with pytest.raises(KeyError, match="No Part VI department model"):
-        department_models.seniority_emphasis("unknown")
 
 
 @pytest.mark.parametrize("content", ["broken: [", "[]"])

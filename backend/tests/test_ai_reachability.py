@@ -210,16 +210,6 @@ ENTRY_POINTS_WITHOUT_CALLERS: dict[tuple[str, str], str] = {
         "bound to the conversation and log its digest; both are wired by the "
         "assessment and grading phases."
     ),
-    # ORPHANED BY A DELETION, AND RECORDED RATHER THAN LEFT TO BE FOUND. The
-    # reasoning runner was the only thing that built a `RequestTrace` and
-    # persisted it into `agent_execution_traces`. It was unreachable and was
-    # deleted in the Vivekium release, so this lost its only caller in the same
-    # change. It is kept because the tool layer the grading phase wires may
-    # record through it; if it does not, the module goes.
-    ("app/services/observability/trace.py", "persist"): (
-        "the only writer of agent_execution_traces; its one caller was the "
-        "deleted reasoning runner. Wire it from the tool layer or delete it."
-    ),
 }
 
 #: The positive form of what W2 established, and the regression it guards.

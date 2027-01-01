@@ -105,10 +105,6 @@ RESULT_FIELD_WORDS: dict[str, str] = {
 RESULT_DETAIL_MAX_WORDS = 40
 TARGET_MAX_WORDS = 20
 PASTED_MAX_CHARS = 20000
-#: The keys of `inputs_json`.
-INPUT_KEYS: tuple[str, ...] = (
-    "ai_skills_importance", "pasted_results", "suggested_capabilities", "leaders",
-)
 
 
 class SettingsRefused(ValueError):

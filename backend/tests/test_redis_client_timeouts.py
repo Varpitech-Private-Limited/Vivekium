@@ -26,12 +26,6 @@ Two shapes, because the tree uses both:
   * `<something redis>.from_url(...)`, however the module was imported
     (`aioredis`, `redis_asyncio`, `redis.Redis`);
   * a direct `Redis(...)` constructor call.
-
-THE LEDGER IS SHORT AND IT IS NOT AN EXEMPTION LIST
------------------------------------------------------
-`OPERATOR_SCRIPTS_BY_DESIGN` holds clients that are not on a request path at
-all, with the reason written beside each. The ledger is pinned by its exact
-contents, so swapping an entry for another is as visible as adding one.
 """
 from __future__ import annotations
 
@@ -46,16 +40,6 @@ BACKEND_APP = pathlib.Path(_app_package.__file__).resolve().parent
 #: timeout does not bound a read on an established connection that stops
 #: answering, which is what a mid-flight partition looks like.
 REQUIRED_KEYWORDS = ("socket_connect_timeout", "socket_timeout")
-
-
-#: Clients that never run inside a request, with the reason. Not oversights.
-OPERATOR_SCRIPTS_BY_DESIGN: dict[str, str] = {
-    "scripts/validate_stack.py": (
-        "the stack validator's own Redis PING probe, run by a person from a "
-        "shell to answer whether the infrastructure is up; a hang there is the "
-        "answer it was run to get rather than an outage it causes"
-    ),
-}
 
 
 def _module_key(path: pathlib.Path) -> str:
@@ -110,18 +94,18 @@ def _client_sites() -> dict[str, list[tuple[int, set[str]]]]:
 def test_the_sweep_actually_finds_redis_clients() -> None:
     """The guard on the guard.
 
-    A matcher that found nothing would pass for ever and protect nothing. The
-    floor is above the ledger's size so the ledger cannot be what satisfies it,
-    and one module is named outright: `core/redis_loop.py` builds the client
+    A matcher that found nothing would pass for ever and protect nothing. One
+    module is named outright: `core/redis_loop.py` builds the client
     the session store, every run-status poll and the proctoring state go
     through (since 2026-09-24 they share it rather than each building their
     own, so the floor moved from five to four with that reason; to three on
-    2026-12-03, when the erasure purge moved to DynamoDB, task 3.4(a)). The
+    2026-12-03, when the erasure purge moved to DynamoDB, task 3.4(a); to two on
+    2027-01-01, when a finished one-off check of the live stack was deleted). The
     rate limits and the web-search breaker left Redis in task 3.4(c); the
     sweep in `test_rate_limit.py` keeps them off it.
     """
     sites = _client_sites()
-    assert len(sites) >= 3, f"only {sorted(sites)} matched; the sweep is broken"
+    assert len(sites) >= 2, f"only {sorted(sites)} matched; the sweep is broken"
     assert "core/redis_loop.py" in sites
 
 
@@ -150,8 +134,6 @@ def test_the_store_callers_reach_no_redis_at_all() -> None:
 def test_every_redis_client_bounds_its_socket() -> None:
     offenders: list[str] = []
     for module, found in _client_sites().items():
-        if module in OPERATOR_SCRIPTS_BY_DESIGN:
-            continue
         for line, keywords in found:
             missing = [kw for kw in REQUIRED_KEYWORDS if kw not in keywords]
             if missing:
@@ -161,7 +143,7 @@ def test_every_redis_client_bounds_its_socket() -> None:
         "does not raise, so the `except Exception` around the call never runs "
         "and the request stalls instead of degrading. Pass "
         + " and ".join(REQUIRED_KEYWORDS)
-        + ", or add an entry to OPERATOR_SCRIPTS_BY_DESIGN WITH THE REASON:\n  "
+        + ":\n  "
         + "\n  ".join(offenders)
     )
 
@@ -184,28 +166,6 @@ def test_the_hot_path_has_exactly_one_client() -> None:
 
     source = pathlib.Path(tenant_cache.__file__).read_text(encoding="utf-8")
     assert "from app.core import cache" in source
-
-
-def test_the_ledger_does_not_grow() -> None:
-    """An exemption list anybody may append to is not a rule."""
-    # `scripts/validate_auth.py` left the ledger on 2026-09-24: its Redis
-    # client only reset the retired code-login counters, and went with them.
-    assert set(OPERATOR_SCRIPTS_BY_DESIGN) == {
-        "scripts/validate_stack.py",
-    }
-    for reason in OPERATOR_SCRIPTS_BY_DESIGN.values():
-        assert len(reason.split()) >= 10, (
-            "a one-word reason is an exemption nobody has to defend"
-        )
-
-
-def test_every_ledger_entry_still_names_a_real_client() -> None:
-    """A ledger that outlives the code it excuses is a rule quietly relaxed."""
-    sites = _client_sites()
-    stale = [
-        module for module in OPERATOR_SCRIPTS_BY_DESIGN if module not in sites
-    ]
-    assert not stale, f"these ledger entries no longer build a client: {stale}"
 
 
 def test_the_matcher_recognises_the_shape_the_defect_had() -> None:

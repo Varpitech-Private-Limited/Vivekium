@@ -40,8 +40,6 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [ARCHITECTURE.md](ARCHITECTURE.md) | The system on one page |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | How a change reaches production, on one page |
 | [DECISIONS.md](DECISIONS.md) | Choices made during the 2026-12-19 finish run |
-| [FINISH_LEDGER.md](FINISH_LEDGER.md) | Every task of that run, with its proof |
-| [FINISH_REPORT.md](FINISH_REPORT.md) | What that run changed, what is live, and what was not tested |
 | [ROLES.md](ROLES.md) | Who may do what in the Company Workspace, and who manages whom |
 
 ### `product/` and `decisions/`: what the product is and what is decided
@@ -49,9 +47,9 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | File | Holds |
 |---|---|
 | [product/PRD.md](product/PRD.md) | Product requirements, current behaviour, with decided-pending sections labelled |
-| [product/LANDING_PAGE.md](product/LANDING_PAGE.md) | The public site: pages, wording rules, redirects, plans and prices (W-102, built, release pending) |
+| [product/LANDING_PAGE.md](product/LANDING_PAGE.md) | The public site: pages, wording rules, redirects, plans and prices (W-102) |
 | [product/website-brief-2026-12-24.md](product/website-brief-2026-12-24.md) | The owner's website and violet rebrand brief, text verbatim |
-| [product/LEGAL_PAGES.md](product/LEGAL_PAGES.md) | The Privacy Policy and Terms of 2026-12-21: source, versions, what changed, open points (built, not deployed) |
+| [product/LEGAL_PAGES.md](product/LEGAL_PAGES.md) | The Privacy Policy and Terms of 2026-12-21: source, versions, what changed, open points |
 | [product/Readypick Hiring Philosophy.md](product/Readypick%20Hiring%20Philosophy.md) | The Runbook, RPN-PHIL-001 v1.4. Owner-filed. Loaded by code at this path |
 | [decisions/REGISTER.md](decisions/REGISTER.md) | Every decision in force, with status and the Pending changes table |
 | [decisions/OPEN.md](decisions/OPEN.md) | Unresolved questions, accepted debt and contradictions found in audits |

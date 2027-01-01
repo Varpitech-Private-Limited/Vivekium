@@ -331,7 +331,7 @@ These are enforced, not aspirational. `backend/tests/test_platform_audit.py` and
   data. Build any matching character class from `chr(8212)` so a repo-wide sweep
   cannot rewrite the code that strips it.
 * No placeholder markers and no apologetic hedging in shipped code. The exact
-  banned token list lives in the tests that enforce it (for example `backend/tests/test_legacy_reset.py`),
+  banned token list lives in the tests that enforce it,
   deliberately not restated here: a document that spells them out is a document
   the grep flags, and an exception carved for it is an exception somebody else
   will use. The shape is the usual one, the three all-caps annotations plus any

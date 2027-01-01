@@ -8,6 +8,8 @@
 
 **Note (2026-12-21):** the owner removed the Role SWOT from the Vivekium platform (register W-57). Section 18, the SWOT parts of sections 19 and 20 and Appendix B are kept here as source text only; nothing in the product runs them. See [../history/removal-swot-2026-12-21.md](../history/removal-swot-2026-12-21.md).
 
+**Note (2027-01-01):** these parts are not built, and nothing in the product runs them: the recency decay of 6.3; the evidence quality modifiers of 6.4 (specificity, attribution clarity, scale relevance, corroboration) and the effective strength formula of 6.5 (only its contradiction penalties are used), also where section 56 step 3 and section 57.2 name them; and the weight modifiers that come from a client's philosophy, from seniority or from the role situation type (11.1 to 11.3, 18.4). Helper code for them existed, never ran, and was removed: [../history/removal-dead-code-2027-01-01.md](../history/removal-dead-code-2027-01-01.md).
+
 ---
 
 ## DOCUMENT CONTROL

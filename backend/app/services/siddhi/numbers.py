@@ -388,16 +388,6 @@ def assert_clean(payload: Any, *, where: str) -> None:
         )
 
 
-def assert_text_clean(text: str, *, where: str) -> None:
-    """Rule 3 alone, for an export format that is a bare string."""
-    violations = scan_text(text, path=where)
-    if violations:
-        listed = "; ".join(str(violation) for violation in violations)
-        raise NumberInDeliveredReport(
-            f"a number reached the delivered V-HINT Analysis via {where}: {listed}"
-        )
-
-
 def known_paths(payload: Any) -> list[str]:
     """Every leaf path in a payload, for a test that wants to prove coverage.
 

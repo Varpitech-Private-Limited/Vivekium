@@ -35,7 +35,7 @@ WHAT THIS MODULE DOES
 ---------------------
 Answers the one question the scoring path never asked: is there anything here to
 grade? An answer that fails is routed to the SAME unanswered path the product
-already has -- UNANSWERED_SCORE, which is Not Matching, and `_unanswered_remark`,
+already has -- UNANSWERED_SCORE, which is Not Matching, and a remark
 which says plainly that no usable evidence was produced. Nothing new is invented
 for this case; the honest output already existed and was simply unreachable.
 

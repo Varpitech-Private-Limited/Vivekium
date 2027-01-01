@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 from app.core import kv
 from app.core.redis_loop import LoopBoundRedis
@@ -51,8 +51,6 @@ _PREFIX = f"pickready:{_VERSION}"
 # TTLs, in seconds. Chosen per the latency brief's "5-60 minutes" guidance and
 # by how badly a stale read would read to a user.
 TTL_JOB_DESCRIPTION = 600      # 10 min: edited occasionally, read constantly
-TTL_COMPANY_PROFILE = 900      # 15 min
-TTL_CANDIDATE_PROFILE = 3600   # 1 hour: static between the candidate's edits
 TTL_SHORT = 60
 
 #: The one loop-bound Redis client for the rate limiter, the session store and
@@ -158,25 +156,6 @@ async def invalidate_prefix(prefix_key: str) -> None:
         await purge_prefix(prefix_key)
     except kv.KvUnavailable as exc:
         log.warning("cache.invalidate_prefix_failed key=%s err=%s", prefix_key, exc)
-
-
-async def get_or_set(
-    cache_key: str, loader: Callable[[], Awaitable[Any]], ttl: int = TTL_SHORT
-) -> Any:
-    """Read through the cache, computing on a miss.
-
-    Deliberately NOT a lock-protected single-flight: a stampede on a miss costs
-    a few duplicate computations, whereas a distributed lock costs a round trip
-    on every hit and a stuck lock takes the endpoint down. The wrong trade for
-    the data this module is allowed to hold.
-    """
-    cached = await get(cache_key)
-    if cached is not None:
-        return cached
-    value = await loader()
-    if value is not None:
-        await set(cache_key, value, ttl)
-    return value
 
 
 async def close() -> None:

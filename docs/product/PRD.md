@@ -125,7 +125,7 @@ Register W-106 (released 2026-12-25), W-107 and W-92, W-93. Detail: [../spec/ASS
 
 ## 10. The V-HINT Analysis
 
-The **Tatva Assessment** is the process; the **V-HINT Analysis** is the document it produces ("Evidence-Based Role Intelligence & Suitability Mapping"). The two names are never interchanged. Detail: [../spec/V_HINT_ANALYSIS.md](../spec/V_HINT_ANALYSIS.md). The current version is report 5.0, the Version 14 layout of the Final Build Document (2026-12-28), built and not yet released.
+The **Tatva Assessment** is the process; the **V-HINT Analysis** is the document it produces ("Evidence-Based Role Intelligence & Suitability Mapping"). The two names are never interchanged. Detail: [../spec/V_HINT_ANALYSIS.md](../spec/V_HINT_ANALYSIS.md). The current version is report 5.0, the Version 14 layout of the Final Build Document (released 2026-12-28, register W-121).
 
 - **Immutable**, with no retake. Every completed assessment gets one.
 - **Words only:** Very High, High, Medium, Low or Not enough information on every part and sub-parameter, each with its proof level (Shown, Only stated, Not shown).

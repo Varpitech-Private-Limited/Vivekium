@@ -6,8 +6,7 @@ WHY BOTH, AND WHY THEY ARE BUILT FROM ONE SOURCE
 somebody opens when a build goes red. They are rendered from the same
 `RunRecord` in the same function, because the failure that matters here is the
 two disagreeing: a recruiter approving a report on screen and mailing a PDF that
-reads differently is the exact shape this repository already pins in
-`test_the_screen_and_the_pdf_agree_on_the_section_order`.
+reads differently is exactly that failure.
 
 WHAT THE MARKDOWN HAS TO ANSWER
 ---------------------------------

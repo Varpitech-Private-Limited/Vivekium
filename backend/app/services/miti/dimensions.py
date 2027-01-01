@@ -82,13 +82,8 @@ __all__ = [
 
 # ── The five dimensions, OWNED HERE ─────────────────────────────────────────
 #
-# Moved from `hiring/department_models.py` and `hiring/situations.py` in the
-# Vivekium release (WP5-B). They are Miti's internal vocabulary: the readers
-# are Miti's evaluators, its aggregation and its caps. Keeping them in the
-# Layer 1 department model made the grading authority depend on the
-# matrix-building side of the product, which the skills contract retires. The
-# two hiring modules now import these names from here, so there is still ONE
-# definition of each.
+# They are Miti's internal vocabulary: the readers are Miti's evaluators, its
+# aggregation and its caps. This is the one definition of each.
 DIM_VERIFIED_COMPETENCE = "verified_competence"
 DIM_TRACK_RECORD = "track_record_impact"
 DIM_ROLE_FIT = "role_context_fit"
@@ -268,9 +263,8 @@ def dimension_rubric_anchors(runbook_dimension_id: str) -> tuple[RubricBand, ...
     `runbook_dimension_id` is D1..D5, the Runbook's own naming; use
     `RUNBOOK_ID_BY_DIMENSION` to convert from this codebase's names.
 
-    Read from `runbook_data/dimensions.yaml` directly (moved here from
-    `hiring/department_models.py` in WP5-B), inside the function so this module
-    stays importable without touching the filesystem. The anchors carry
+    Read from `runbook_data/dimensions.yaml` inside the function so this
+    module stays importable without touching the filesystem. The anchors carry
     NUMBERS, which is correct and stays internal: `services/rating.py` converts
     to the four words a client reads, and no caller may render one.
     """

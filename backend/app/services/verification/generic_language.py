@@ -44,7 +44,6 @@ from __future__ import annotations
 import re
 from typing import Sequence
 
-from app.services.verification import base
 
 #: Filler that survives being moved between two unrelated candidates unchanged.
 GENERIC_PHRASES: tuple[str, ...] = (
@@ -99,46 +98,3 @@ def matched_phrases(
         for phrase in phrases
         if (needle := _normalise(phrase)).strip() and needle in haystack
     )
-
-
-def findings(
-    text: str,
-    *,
-    location: str,
-    phrases: Sequence[str] = GENERIC_PHRASES,
-    severity: str = base.SEVERITY_MEDIUM,
-) -> list[base.Finding]:
-    """Generic-language findings for one piece of generated prose.
-
-    Medium by default rather than high: one filler phrase in an otherwise
-    specific 50-word remark is worth fixing and is not worth discarding the
-    remark over. A caller that knows better, such as a report section whose
-    entire value is specificity, raises the severity itself.
-    """
-    return [
-        base.Finding(
-            severity=severity,
-            issue="generic_language",
-            location=location,
-            detail=f"the text contains the filler phrase {phrase!r}",
-            recommendation=(
-                "replace filler with something that could only be written "
-                "about this person: name the system, the decision or the "
-                "number of people involved"
-            ),
-        )
-        for phrase in matched_phrases(text, phrases)
-    ]
-
-
-def rate(texts: Sequence[str], phrases: Sequence[str] = GENERIC_PHRASES) -> float:
-    """Share of `texts` containing at least one generic phrase, 0.0 to 1.0.
-
-    The metric the evaluation dataset tracks over time. Reported per output set
-    rather than per phrase: two filler phrases in one remark is one bad remark,
-    and counting occurrences would make a single verbose failure look like two.
-    """
-    if not texts:
-        return 0.0
-    hits = sum(1 for text in texts if matched_phrases(text, phrases))
-    return round(hits / len(texts), 4)

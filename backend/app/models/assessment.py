@@ -113,7 +113,7 @@ class JobCompetency(Base, UUIDPKMixin, CreatedAtMixin):
     dimension: Mapped[str | None] = mapped_column(String(40))
     #: Stage 2. "What would we SEE if this were true?"
     observable_evidence: Mapped[str | None] = mapped_column(Text)
-    #: Stage 3, a list of `department_models.EVIDENCE_SOURCES` keys.
+    #: Stage 3, a list of evidence source keys.
     evidence_sources: Mapped[list | None] = mapped_column(JSONB)
     #: Stage 4, one of `transformation.METHODS`.
     assessment_method: Mapped[str | None] = mapped_column(String(40))
@@ -155,13 +155,12 @@ class CandidateQuestion(Base, UUIDPKMixin, CreatedAtMixin):
     THE MESSAGE KEY IS THIS ROW'S OWN ID, NOT ITS COMPETENCY ID. This docstring
     said `question_key = str(CandidateQuestion.competency_id)` and had been
     wrong since the unified conversation landed: the engine (`turns`) stamps
-    `str(question.id)`, and `functional_assessment._score_item` looks the
+    `str(question.id)`, and the scorer looks the
     answer up with `answers.get(str(question.id))`. Those two agree, which is
     why nothing was broken -- but a reader who trusts this sentence writes a
     join against `competency_id`, gets zero rows, and cannot see why. Grouping
-    BY competency is a second step the scorer does separately
-    (`questions_by_item`), and that is where the competency actually enters.
-    `tests/test_conversation_key_contract.py` pins the pair.
+    BY competency is a second step the scorer does separately, and that is
+    where the competency actually enters.
 
     THIS IS NOW THE WHOLE CONVERSATION (Draft v4)
     ---------------------------------------------
@@ -365,7 +364,7 @@ class AssessmentConversation(Base, UUIDPKMixin, CreatedAtMixin):
     # INVARIANT (2026-09-24): it is either NULL or EQUAL to the row's `prompt`.
     # A rewrite rejected as a repeat is never persisted and never shown, so the
     # stored prompt, the stored rubric and the displayed question cannot come
-    # apart (`tests/test_question_rubric_consistency.py`). NULL means the
+    # apart. NULL means the
     # stored text is what is on screen.
     delivered_prompt: Mapped[str | None] = mapped_column(Text)
 

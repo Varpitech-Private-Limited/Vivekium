@@ -67,11 +67,15 @@ async def test_a_bad_behaviour_or_a_store_outage_never_raises(monkeypatch, caplo
             answer=ANSWER, rubric=RUBRIC,
         )
         broken = await interview_telemetry.record_assist(
-            conversation_id=uuid.uuid4(), position=1, behaviour=SimpleNamespace(keydown_offsets_ms=["x"]),
+            conversation_id=uuid.uuid4(), position=1, behaviour=SimpleNamespace(keydown_offsets_ms=["SMUGGLED"]),
             answer=ANSWER, rubric=RUBRIC,
         )
     assert signals.first_word_variance is None and broken is None
-    assert any("emit_failed emitter=assist" in r.getMessage() for r in caplog.records)
+    lines = [r.getMessage() for r in caplog.records]
+    assert any("emit_failed emitter=assist err=ValueError" in line for line in lines)
+    # The class and never the message: a message can quote the candidate.
+    assert not any("SMUGGLED" in line for line in lines)
+    assert all(r.exc_info is None for r in caplog.records)
 
 
 async def _graded(record) -> tuple[str, str]:

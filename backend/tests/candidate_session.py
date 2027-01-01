@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from fastapi import Response
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api import auth
@@ -167,19 +167,3 @@ async def close_candidate_session(
                     delete(Candidate).where(Candidate.id == candidate.candidate_id)
                 )
                 await session.execute(delete(User).where(User.id == candidate.user_id))
-
-
-async def candidate_ids_for_user(
-    factory: async_sessionmaker[AsyncSession], user_id: uuid.UUID
-) -> list[uuid.UUID]:
-    """Every candidate record linked to `user_id`, read on a fresh session."""
-    async with factory() as session:
-        async with session.begin():
-            async with superadmin_scope(session):
-                return list(
-                    (
-                        await session.execute(
-                            select(Candidate.id).where(Candidate.user_id == user_id)
-                        )
-                    ).scalars()
-                )

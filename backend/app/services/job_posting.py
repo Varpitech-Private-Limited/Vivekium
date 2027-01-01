@@ -131,11 +131,6 @@ def posting_status(
     return STATUS_EXPIRED
 
 
-def is_active(*args: Any, **kwargs: Any) -> bool:
-    """True only during the 30-day active window."""
-    return posting_status(*args, **kwargs) == STATUS_ACTIVE
-
-
 def days_remaining(end: datetime | None, now: datetime | None = None) -> int:
     """Whole days from `now` until `end`, floored at 0.
 
@@ -310,14 +305,6 @@ class PostingWindow:
     @property
     def is_active(self) -> bool:
         return self.posting_status == STATUS_ACTIVE
-
-    @property
-    def is_closed(self) -> bool:
-        return self.posting_status == STATUS_CLOSED
-
-    @property
-    def accepts_applications(self) -> bool:
-        return self.is_active
 
     def summary(self) -> str:
         """The one-line description shown on the recruiter's job page."""

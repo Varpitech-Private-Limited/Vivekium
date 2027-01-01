@@ -54,7 +54,6 @@ on a public page, neutral and precise in an internal report.
 |-------------------------------|---------------------------------|---------------------------|------------------|------|
 | services/company_research     | company_research_system.txt     | company_profile_research  | public           | `company_profile_states` |
 | services/jd_generation        | jd_document.txt                 | jd_generation             | public           | `jd_document_states` |
-| services/jd_generation        | jd_generation_system.txt        | jd_generation             | public           | `jd_json_states` |
 | services/gap_analysis         | report_gap_probes.txt           | gap_probe_writing         | internal         | `gap_probe_state` |
 | services/hiring/sutra         | sutra_skills_draft.txt          | skills_drafting           | internal         | `skills_draft_input_state` (a JD to draft from) |
 | services/hiring/sutra         | sutra_assessment_context.txt    | assessment_context        | internal, hidden | `skills.validate_for_save` |
@@ -103,7 +102,6 @@ __all__ = [
     "host_matches",
     "gap_probe_state",
     "jd_document_states",
-    "jd_json_states",
     "meta_commentary_defects",
 ]
 
@@ -117,7 +115,6 @@ __all__ = [
 GATED_PROMPTS: tuple[str, ...] = (
     "company_research_system",
     "jd_document",
-    "jd_generation_system",
     "report_gap_probes",
     # Sutra (Vivekium release): the Skills draft and the hidden assessment
     # context. Internal surfaces, and exactly where a model with thin input
@@ -745,33 +742,6 @@ def jd_document_states(brief: Mapping[str, Any]) -> dict[str, Sufficiency]:
             "education": _has_text(brief.get("education")),
             "skills": skills,
             "experience": years,
-        },
-        "job_description",
-    )
-
-
-def jd_json_states(brief: Mapping[str, Any]) -> dict[str, Sufficiency]:
-    """The same question for the older per-key JD path (`generate_job_description`).
-
-    A different brief shape, so a separate function rather than a parameter: one
-    of them carries `requirements` and `education`, the other carries
-    `experience_min_years`, and a single function taking both would have to
-    guess which caller it was serving.
-    """
-    brief = brief or {}
-    title = _has_text(brief.get("title"))
-    requirements = _has_items(brief.get("requirements"))
-    skills = _has_items(brief.get("skills"))
-    return _section_states(
-        {
-            "description": title,
-            "role": title,
-            "responsibilities": requirements or skills,
-            "accountabilities": requirements or skills,
-            "education": _has_text(brief.get("education")),
-            "skills": skills,
-            "experience": brief.get("experience") is not None
-            or brief.get("experience_years") is not None,
         },
         "job_description",
     )

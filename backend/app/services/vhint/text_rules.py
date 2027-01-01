@@ -25,9 +25,6 @@ from app.services.siddhi import numbers
 from app.services.vhint import spec
 
 EM_DASH = chr(8212)
-#: Listed the texts a version 3.0 analysis was written short of a minimum with.
-#: Version 4.0 never writes one short; stored 3.0 rows still carry the key.
-SHORT_SECTIONS = "short_sections"
 
 _WORD = re.compile(r"\S+")
 _REAL_WORD = re.compile(r"[A-Za-z][A-Za-z'’-]*")
@@ -265,8 +262,6 @@ def repeated(texts: Mapping[str, str], said: Mapping[str, str] | None = None) ->
                 )
             seen.setdefault(key, location)
     return found
-
-
 
 
 # ── Version 5.0, the Version 14 report (Final Build Document section 8) ──────

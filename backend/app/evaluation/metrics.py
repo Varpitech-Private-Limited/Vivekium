@@ -3,15 +3,14 @@
 WHY SEVERAL METRICS PER AGENT
 ------------------------------
 Every single metric here can be gamed by a change that makes the product worse.
-Precision@5 rises if the ranker collapses onto one obvious profile shape;
-diversity rises if it ranks randomly. Generic-language rate falls to zero if
-remarks become terse and uninformative. They are reported together because the
+Precision@5 rises if the ranker collapses onto one obvious profile shape.
+Generic-language rate falls to zero if remarks become terse and uninformative. They are reported together because the
 combination is much harder to move in the wrong direction than any one of them.
 
 WHAT IS MEASURABLE WITHOUT A HUMAN, AND WHAT IS NOT
 ----------------------------------------------------
 Structural metrics -- word ranges, evidence sourcing, generic-language rate,
-behavioural phrasing, no-numbers compliance -- are computed from the output
+no-numbers compliance -- are computed from the output
 alone and need no labels. Quality metrics -- is this the right ranking, is this
 report insightful -- need ground truth a recruiting expert produced, and this
 module computes them only when that ground truth exists. It never estimates
@@ -433,8 +432,7 @@ def cohens_kappa(matrix: ConfusionMatrix) -> float:
     the prevalence problem W7.1 warns about: on a rubric where 95% of items are
     "met", chance agreement is already near 1 and kappa collapses towards zero
     for a judge that is doing well. That is the kappa paradox, and the response
-    is to rebalance the SET (see `golden.BALANCED_POSITIVE_RATE`) and project
-    back, never to paper over the undefined case with a zero.
+    is to rebalance the SET, never to paper over the undefined case with a zero.
     """
     total = matrix.total
     if total == 0:
@@ -489,53 +487,6 @@ def matthews_corrcoef(matrix: ConfusionMatrix) -> float:
     return covariance / math.sqrt(float(predicted_spread) * float(truth_spread))
 
 
-def reweight_to_prevalence(
-    matrix: ConfusionMatrix, prevalence: Mapping[str, float]
-) -> ConfusionMatrix:
-    """Project a matrix measured on a rebalanced set back to production ratios.
-
-    WHY THIS EXISTS (W7.1, the kappa paradox). A judge is calibrated on a set
-    deliberately rebalanced towards 40/60, because on the production ratio of a
-    Must-have rubric -- roughly 95% "met" -- chance agreement swamps kappa and a
-    good judge and a useless judge both look like noise. But the number an
-    operator reads has to describe production, not the calibration set. So the
-    judge is MEASURED on the balanced set and REPORTED at the production
-    prevalence, and this is the projection.
-
-    It rescales each truth ROW to the target prevalence, preserving that row's
-    conditional error profile, which is the assumption being made and the one
-    that fails if the judge's behaviour itself depends on prevalence. Counts are
-    rounded to integers so the result is still a matrix of counts; the rounding
-    is why the projected total may differ from the source total by a few.
-    """
-    if matrix.total == 0:
-        raise InsufficientData("a matrix with no judgments cannot be reweighted")
-    missing = [label for label in matrix.labels if label not in prevalence]
-    if missing:
-        raise InsufficientData(
-            "target prevalence is missing labels: " + ", ".join(missing)
-        )
-    weight_total = sum(float(prevalence[label]) for label in matrix.labels)
-    if not math.isclose(weight_total, 1.0, abs_tol=1e-6):
-        raise ValueError(f"target prevalence must sum to 1.0, got {weight_total}")
-    truth = matrix.truth_totals()
-    total = matrix.total
-    rows: list[tuple[int, ...]] = []
-    for index, label in enumerate(matrix.labels):
-        row_total = truth[index]
-        if row_total == 0:
-            if float(prevalence[label]) > 0.0:
-                raise InsufficientData(
-                    f"label {label!r} carries target prevalence but no observed "
-                    "case, so its error profile is unknown"
-                )
-            rows.append(tuple(0 for _ in matrix.labels))
-            continue
-        scale = (float(prevalence[label]) * total) / row_total
-        rows.append(tuple(int(round(cell * scale)) for cell in matrix.counts[index]))
-    return ConfusionMatrix(matrix.labels, tuple(rows))
-
-
 # ── Ranking quality (needs ground truth) ─────────────────────────────────────
 
 
@@ -551,78 +502,6 @@ def ndcg(predicted: Sequence[Any], relevance: dict[Any, float], k: int = 5) -> f
     regression would then be measured on subtly different scales.
     """
     return ndcg_at_k(predicted, relevance, k)
-
-
-def spearman(predicted: Sequence[float], truth: Sequence[float]) -> float:
-    """Rank correlation between predicted scores and expert ratings.
-
-    Rank-based rather than Pearson because the two scales are not comparable:
-    an internal 0-100 and a 1-5 star rating agree about ORDER or they do not.
-    """
-    pairs = list(zip(predicted, truth))
-    n = len(pairs)
-    if n < 2:
-        raise InsufficientData(f"rank correlation needs at least two pairs, got {n}")
-
-    def ranks(values: Sequence[float]) -> list[float]:
-        order = sorted(range(len(values)), key=lambda i: values[i])
-        result = [0.0] * len(values)
-        index = 0
-        while index < len(order):
-            # Average tied ranks, or two identical scores would get an arbitrary
-            # order and a spurious correlation.
-            stop = index
-            while stop + 1 < len(order) and values[order[stop + 1]] == values[order[index]]:
-                stop += 1
-            average = (index + stop) / 2 + 1
-            for position in range(index, stop + 1):
-                result[order[position]] = average
-            index = stop + 1
-        return result
-
-    predicted_ranks, truth_ranks = ranks([p for p, _ in pairs]), ranks([t for _, t in pairs])
-    differences = sum((a - b) ** 2 for a, b in zip(predicted_ranks, truth_ranks))
-    return round(1 - (6 * differences) / (n * (n * n - 1)), 4)
-
-
-def diversity(profiles: Sequence[Sequence[str]]) -> float:
-    """How different the top-k candidates' skill profiles are from each other.
-
-    1.0 means no two share a skill; 0.0 means they are identical. Reported
-    alongside precision precisely because it is the metric precision cannot see:
-    a ranker that found five copies of one profile scores well on precision and
-    has told the recruiter nothing.
-    """
-    sets = [set(item) for item in profiles if item]
-    if len(sets) < 2:
-        raise InsufficientData(
-            f"diversity needs at least two non-empty profiles, got {len(sets)}"
-        )
-    overlaps = []
-    for i in range(len(sets)):
-        for j in range(i + 1, len(sets)):
-            union = sets[i] | sets[j]
-            overlaps.append(len(sets[i] & sets[j]) / len(union) if union else 0.0)
-    return round(1 - (sum(overlaps) / len(overlaps)), 4)
-
-
-# ── Output quality (no ground truth needed) ──────────────────────────────────
-
-
-#: A behavioural question asks what someone DID. A hypothetical asks what they
-#: WOULD do, and the answer to a hypothetical is imagination, not evidence.
-_HYPOTHETICAL = ("would you", "what would", "if you were", "imagine", "hypothetically")
-
-
-def behavioural_rate(probes: Sequence[str]) -> float:
-    if not probes:
-        raise InsufficientData("a behavioural rate needs at least one probe")
-    behavioural = sum(
-        1
-        for probe in probes
-        if not any(marker in str(probe).casefold() for marker in _HYPOTHETICAL)
-    )
-    return round(behavioural / len(probes), 4)
 
 
 # ── Ordinal agreement with human labels (Humalligence E3) ────────────────────
@@ -856,31 +735,5 @@ def human_label_report(
         unique = list({item.case_id: item for item in group}.values())
         report["top_quartile_recall"][stratum] = _measure(
             lambda: Measurement.measured(top(unique), bootstrap_interval(top, unique), sample_size=len(unique))
-        )
-    return report
-
-
-def run_to_run_report(
-    runs: Mapping[str, Sequence[str]], strata: Mapping[str, Mapping[str, str]]
-) -> dict[str, Measurement]:
-    """Run-to-run agreement for the whole set and per stratum. Needs no label."""
-    from types import SimpleNamespace
-
-    items = [SimpleNamespace(case_id=case_id, strata=strata.get(case_id, {})) for case_id in runs]
-    report: dict[str, Measurement] = {}
-    for stratum, group in _strata_groups(items).items():
-        subset = {item.case_id: runs[item.case_id] for item in group}
-
-        def agreement(sample: Sequence[str]) -> float:
-            return run_to_run_agreement({str(i): runs[case] for i, case in enumerate(sample)})
-
-        report[stratum] = _measure(
-            lambda: Measurement.measured(
-                run_to_run_agreement(subset),
-                bootstrap_interval(agreement, list(subset)) if len(subset) > 1
-                else Interval(run_to_run_agreement(subset), run_to_run_agreement(subset)),
-                sample_size=len(subset),
-                note=None if len(subset) > 1 else "one case: the interval is a point, not certainty",
-            )
         )
     return report

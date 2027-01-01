@@ -117,5 +117,3 @@ def test_the_module_names_no_target_anywhere():
 
 def test_the_two_calibration_sources_are_named_and_closed():
     assert calibration.CALIBRATION_SOURCES == ("outcome", "team_review_divergence")
-    assert calibration.sources_are_exhaustive(["outcome"])
-    assert not calibration.sources_are_exhaustive(["something_else"])

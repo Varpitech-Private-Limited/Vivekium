@@ -403,10 +403,6 @@ class _BreakerState:
 
 
 _breakers: dict[str, _BreakerState] = {}
-#: Set by `trip_provider`. A vendor-level write-off, separate from the
-#: credential breaker, so an operator can take the platform off models without
-#: touching a credential.
-_provider_written_off_at: float | None = None
 
 
 def _state(fingerprint: str) -> _BreakerState:
@@ -417,21 +413,7 @@ def _state(fingerprint: str) -> _BreakerState:
     return state
 
 
-def trip_provider(provider: str | None = None) -> None:
-    """Take the vendor out of service for the cooldown. Operator action."""
-    global _provider_written_off_at
-    _provider_written_off_at = time.monotonic()
-
-
-def provider_is_written_off(provider: str | None = None) -> bool:
-    if _provider_written_off_at is None:
-        return False
-    return (time.monotonic() - _provider_written_off_at) < _COOLDOWN_SECONDS
-
-
-def clear_provider_breaker(provider: str | None = None) -> None:
-    global _provider_written_off_at
-    _provider_written_off_at = None
+def clear_provider_breaker() -> None:
     _breakers.clear()
 
 
@@ -1081,7 +1063,7 @@ def _cached_prompt_tokens(usage: object) -> int | None:
     Chat Completions applies prompt caching AUTOMATICALLY to a sufficiently
     long identical prefix and reports the hit here; there is no request-side
     marker to send and this API does not take one. So the only thing the
-    product controls is prompt ORDER (`services/prompt_cache`), and the only
+    product controls is prompt ORDER (the unchanging part first), and the only
     thing it can observe is this field.
 
     THE ABSENT CASE IS A REAL CASE AND IS RETURNED AS None. A response with no
@@ -1194,7 +1176,6 @@ class _CallRecord:
 OUTCOME_OK = call_trace.OUTCOME_OK
 OUTCOME_REFUSAL = "refusal"
 OUTCOME_TRUNCATED = "truncated"
-OUTCOME_SCHEMA_VIOLATION = "schema_violation"
 OUTCOME_UNAVAILABLE = "unavailable"
 OUTCOME_COST_REFUSED = "cost_refused"
 OUTCOME_BUDGET_DEFERRED = "budget_deferred"
@@ -1948,12 +1929,6 @@ async def _invoke_llm_inner(
         model = model_for(task_type)  # raises ValueError on an unknown task type
     if record is None:
         record = _CallRecord()
-
-    if provider_is_written_off():
-        raise LLMUnavailableError(
-            f"{PROVIDER} is written off by operator action; "
-            f"task_type={task_type} using the caller's fallback"
-        )
 
     key = key_for_model(model)
     if key is None:

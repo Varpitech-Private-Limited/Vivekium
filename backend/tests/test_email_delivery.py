@@ -213,19 +213,18 @@ def test_every_template_name_the_app_sends_has_a_default() -> None:
 
     app_root = Path(__file__).resolve().parents[1] / "app"
     # Parsed, not regexed: the call is
-    # `dispatch("pickready.send_email", args=[<tenant>, <to>, "<name>", {...}])`
-    # and the template name is args[2]. A regex over this shape kept picking up
+    # `dispatch_after_commit(session, "pickready.send_email", args=[<tenant>, <to>,
+    # "<name>", {...}])` (or `dispatch(...)`) and the template name is args[2]. A regex over this shape kept picking up
     # keys out of the context dict that follows it.
     found: set[str] = set()
     for path in app_root.rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
-            if not isinstance(node, ast.Call) or not node.args:
+            if not isinstance(node, ast.Call):
                 continue
-            first = node.args[0]
-            if not (
-                isinstance(first, ast.Constant)
-                and first.value == "pickready.send_email"
+            if not any(
+                isinstance(arg, ast.Constant) and arg.value == "pickready.send_email"
+                for arg in node.args[:2]
             ):
                 continue
             task_args = next(
@@ -236,7 +235,7 @@ def test_every_template_name_the_app_sends_has_a_default() -> None:
                 if isinstance(name, ast.Constant) and isinstance(name.value, str):
                     found.add(name.value)
 
-    assert found, "scanner matched nothing; the dispatch shape must have changed"
+    assert len(found) >= 8, f"only {sorted(found)} matched; the dispatch shape must have changed"
     missing = sorted(name for name in found if name not in DEFAULT_TEMPLATES)
     assert not missing, (
         f"template name(s) {missing} are sent by the app but have no entry in "

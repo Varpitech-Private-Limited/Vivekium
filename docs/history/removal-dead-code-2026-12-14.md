@@ -10,6 +10,6 @@
 
 **Replaced by.** `TenantScopeMissing` is defined in `services/tools/executor.py`. Nothing else replaces the rest.
 
-**Kept on purpose.** `services/jd_generation.generate_job_description` and `prompts/jd_generation_system.txt` still have a caller (`app/scripts/backfill_job_descriptions.py`). The `agent_execution_traces` table stays (dropping it is a migration for the owner).
+**Kept on purpose.** `services/jd_generation.generate_job_description` and its prompt still had a caller then; both went on 2027-01-01 ([removal-dead-code-2027-01-01.md](removal-dead-code-2027-01-01.md)). The `agent_execution_traces` table stays (dropping it is a migration for the owner).
 
 **Original text.** `git show 8e8d7b6b:backend/app/services/coalescing.py`; `git show 8e8d7b6b:backend/app/workers/entrypoints/agents.py`; `git show 8e8d7b6b:backend/app/services/observability/trace.py`.

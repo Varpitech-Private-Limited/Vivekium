@@ -80,7 +80,6 @@ __all__ = [
     "RUBRIC_SCORED_CATEGORIES",
     "is_forbidden_competency",
     "load_framework",
-    "requirement_word",
 ]
 
 # ── Aspects ──────────────────────────────────────────────────────────────────
@@ -109,7 +108,6 @@ CATEGORY_LABELS: dict[str, str] = {
 RUBRIC_SCORED_CATEGORIES: frozenset[str] = frozenset(
     {CATEGORY_MUST_HAVE, CATEGORY_NICE_TO_HAVE}
 )
-
 
 
 # ── The Culture refusal (spec §5) ────────────────────────────────────────────
@@ -165,33 +163,11 @@ REQUIRED_LEVEL_SCORES: dict[str, int] = {
 DEFAULT_REQUIRED_LEVEL = REQUIRED_LEVEL_SCORES[GRADE_MATCHING]
 
 
-# ── Sutra builds the matrix: `hiring/scorecard.compile_matrix` ──────────────
+# ── Reading a job's active rows ─────────────────────────────────────────────
 #
-# DELETED 2026-08-29 (spec-doc6 D1, section 4.1 "delete on activation").
-#
-# `generate_framework` lived here: one model call asking for a whole matrix in
-# one pass, with `_fallback_framework` assembling a matrix out of the JD's own
-# noun phrases whenever the model was unavailable. Both are gone, along with
-# `_normalise`, `_ensure_every_aspect`, `_maximum_total`, `_valid_competency`,
-# `_jd_terms`, the intake-term readers, `_captured_points` and
-# the intake loader. The prompt file went with them.
-#
-# TWO THINGS WERE WRONG WITH IT AND ONLY ONE WAS VISIBLE.
-#
-# The visible one: a weight a model chooses in one pass has no terms to store,
-# so the matrix could not carry "which Layer 1 / Layer 2 / Layer 3 input
-# produced this and what each contributed" -- which is the product requirement
-# this phase is built around.
-#
-# The quiet one: the fallback produced a matrix that LOOKED like the real
-# thing. It was reviewed, approved, and graded against for the life of the job,
-# and it rested on nothing but the JD -- which Runbook section 18 calls "almost
-# never an accurate specification of the hiring problem". A degradation that
-# leaves no trace in what it produces is indistinguishable from success.
-#
-# What survives in this module is the vocabulary of the three aspects and the
-# one reader of a job's active rows. Saving, locking and snapshotting the rows
-# are `services/skills` and `services/assessment_contract`; the questions are
+# This module holds the vocabulary of the three aspects and the one reader of a
+# job's active rows. Saving, locking and snapshotting the rows are
+# `services/skills` and `services/assessment_contract`; the questions are
 # `services/assessment_conversation`.
 
 
@@ -205,20 +181,6 @@ async def load_framework(session: AsyncSession, job_id: Any) -> list[JobCompeten
         )
     ).scalars().all()
     return sorted(rows, key=lambda row: (CATEGORIES.index(row.category), row.ordinal))
-
-
-def requirement_word(required_level: Any) -> str:
-    """The required level as a WORD.
-
-    An integer here would be a number crossing an agent boundary on its way
-    towards a report, and the point at which it stops being convertible is the
-    point at which somebody renders it. The internal score exists so the radar
-    has a radius; nothing downstream of this artifact needs it.
-    """
-    for label, score in REQUIRED_LEVEL_SCORES.items():
-        if score == required_level:
-            return label
-    return GRADE_MATCHING
 
 
 # Import-time integrity checks.

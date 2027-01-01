@@ -116,11 +116,6 @@ MANAGE_DEMO_BOOKINGS = "manage_demo_bookings"
 #: VIEW_COMPANY_JOBS held by a Recruiter would read as a lie.
 VIEW_COMPANY_JOBS = "view_company_jobs"
 
-# RBAC 9.3's "send the JD to the Hiring Manager" capability is DELETED
-# (Vivekium release) with the approval-chain route that was its only reader.
-# Migration 0119 deletes its `role_permissions` rows: a capability and its
-# seeding are one change, and so is its removal.
-
 # The five Hiring-Manager-controlled fields (10.4; a sixth field was
 # removed by the owner on 2026-12-21, migration 0155).
 EDIT_MUST_HAVE_SKILLS = "edit_must_have_skills"
@@ -214,11 +209,6 @@ SKILL_CAPABILITIES: frozenset[str] = frozenset(
 # operations, so it is withheld there. Seeded by migration 0082, because a
 # capability constant is only half a change (claude.md).
 VIEW_INTELLIGENCE_DASHBOARDS = "view_intelligence_dashboards"
-
-# RPN-AI-UP-001 W3.6's learning-revocation capability is DELETED (Vivekium
-# release) with the experience memory it guarded, which no route or worker
-# could reach. Migration 0128 deletes its `role_permissions` rows: a
-# capability and its seeding are one change, and so is its removal.
 
 # Business Development Portal (the fourth portal, /bd). Three grants, one per
 # area of the console, so a BD lead can be given the customer database and the

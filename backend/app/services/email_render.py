@@ -117,11 +117,7 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
     # email_log row, no audit_log row, and nothing the user could see. The
     # invariant is enforced by tests/test_email_delivery.py, which walks every
     # literal name passed to pickready.send_email in backend/app.
-    # The `sender_verification` template was REMOVED with the mailbox OTP on
-    # 2026-09-08. It was the only carrier of a six-digit code into a client
-    # mailbox, and nothing dispatches it any more. Left in place it would be
-    # a renderable OTP email one dispatch call away from coming back.
-    # api/admin.py, when the platform owner creates a customer.
+    #
     # BACKGROUND VERIFICATION, and it is deliberately a PASS-THROUGH.
     #
     # Every other entry here is a template because the product writes the
@@ -134,6 +130,7 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
     # email inherits everything the delivery path already guarantees: the
     # verified-sender selection, the SES transport, the `email_log` row, the
     # permanent-versus-transient failure taxonomy and the retry policy.
+    #
     # The candidate asked for their own profile to be deleted and it has been
     # (feature 7, DPDP Act 2023). DELIBERATELY EMPTY OF CONTEXT: it carries no
     # name, no application, no verification and no count, because by the time

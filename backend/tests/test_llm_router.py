@@ -28,7 +28,6 @@ three places instead of one.
 """
 from __future__ import annotations
 
-import asyncio
 import time
 
 import httpx
@@ -249,16 +248,6 @@ def test_the_credential_mapping_covers_every_permitted_model() -> None:
     )
     with pytest.raises(ValueError):
         _real_key_for_model("some-model-we-do-not-route-to")
-
-
-@pytest.mark.asyncio
-async def test_an_operator_write_off_is_reversible(monkeypatch) -> None:
-    _stub_calls(monkeypatch, ["ok"])
-    llm_router.trip_provider()
-    with pytest.raises(LLMUnavailableError):
-        await llm_router.invoke_llm("extraction", [{"role": "user", "content": "hi"}])
-    llm_router.clear_provider_breaker()
-    assert await llm_router.invoke_llm("extraction", [{"role": "user", "content": "hi"}]) == "ok"
 
 
 # ── Retries ──────────────────────────────────────────────────────────────────

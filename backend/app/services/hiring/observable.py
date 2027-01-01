@@ -33,7 +33,6 @@ import re
 
 __all__ = [
     "is_observable",
-    "rejection_message",
     "PROHIBITED_DISQUALIFIERS",
     "prohibited_in",
 ]
@@ -100,30 +99,6 @@ def is_observable(answer: str) -> bool:
     # No event verb. A trait word now decides it, and its absence is not enough
     # on its own -- an answer with neither is prose about nothing.
     return not any(trait in text for trait in _TRAIT_WORDS)
-
-
-def rejection_message(answer: str) -> str:
-    """What an agent says when it refuses a statement and asks again.
-
-    Names the specific phrase it caught and gives the accepted example
-    the Runbook quotes verbatim. A rejection that does not show the difference
-    teaches nothing, and the client simply rephrases the same adjective.
-    """
-    text = (answer or "").strip().lower()
-    caught = next((trait for trait in sorted(_TRAIT_WORDS) if trait in text), None)
-    if caught:
-        return (
-            f"That is a description of a person rather than something I could "
-            f"have watched happen -- \"{caught}\" is the part I mean. Could you "
-            f"give me the specific thing they did? For instance, instead of "
-            f"\"ownership mindset\": \"has taken a project from an unclear brief "
-            f"to a shipped outcome\"."
-        )
-    return (
-        "I need a bit more than that -- something specific enough that I could "
-        "picture it happening. For instance, instead of \"ownership mindset\": "
-        "\"has taken a project from an unclear brief to a shipped outcome\"."
-    )
 
 
 # ── Disqualifiers ────────────────────────────────────────────────────────────

@@ -199,13 +199,3 @@ class ActivityStream:
             self.publish(self.payload())
         except Exception:  # noqa: BLE001 -- see the module docstring
             logger.debug("activity.publish_failed", exc_info=True)
-
-
-def idle_payload(task: str, *, operation_id: str = "") -> dict[str, Any]:
-    """The shape before the workflow has emitted anything.
-
-    Returned for an operation that has been accepted but not picked up, so the
-    reader sees the operation exists rather than an empty region that fills in
-    later and jumps the layout.
-    """
-    return ActivityStream(task, operation_id=operation_id).payload()

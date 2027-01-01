@@ -1,6 +1,6 @@
 # The Intelligence Dashboard
 
-**Status:** current. Released to production on 2026-12-22 ([record](../verification/OWNER_SPECS_RELEASE_2026-12-22.md)); the section 15 rows below are built on `lane/intelligence` and not yet released. **Owner source:** the owner's specification of 2026-12-21, and the build document of 2026-12-27, sections 14 (step 15) and 15. **Design and API contract:** [../architecture/JOB_ACCESS_AND_INTELLIGENCE.md](../architecture/JOB_ACCESS_AND_INTELLIGENCE.md) section 3.
+**Status:** current. Released to production on 2026-12-22 ([record](../verification/OWNER_SPECS_RELEASE_2026-12-22.md)); the section 15 rows below were released on 2026-12-28 ([record](../verification/FINAL_BUILD_RELEASE_2026-12-28.md)). **Owner source:** the owner's specification of 2026-12-21, and the build document of 2026-12-27, sections 14 (step 15) and 15. **Design and API contract:** [../architecture/JOB_ACCESS_AND_INTELLIGENCE.md](../architecture/JOB_ACCESS_AND_INTELLIGENCE.md) section 3.
 
 One dashboard, exactly seven sections. It replaced the 18 dashboards ([../history/removal-intelligence-dashboards-2026-12-21.md](../history/removal-intelligence-dashboards-2026-12-21.md)).
 

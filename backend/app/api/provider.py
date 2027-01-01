@@ -388,18 +388,6 @@ async def get_customer(
     )
 
 
-@router.get("/customers/{customer_id}/analytics", response_model=CustomerAnalyticsOut)
-async def get_customer_analytics(
-    customer_id: uuid.UUID,
-    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
-) -> CustomerAnalyticsOut:
-    """Spec §6.3. Same counters as the list row, addressable on their own so a
-    panel can refresh them without re-fetching the whole customer."""
-    tenant = await _load_customer(session, customer_id)
-    analytics = await provider_analytics.counts_for_tenant(session, tenant.id)
-    return CustomerAnalyticsOut(**vars(analytics))
-
-
 async def _apply_customer_update(
     session: AsyncSession,
     tenant: Tenant,
@@ -659,21 +647,6 @@ async def archive_customer(
 
 # ── Compliance documents (READ ONLY — no upload route exists here) ───────────
 
-@router.get(
-    "/customers/{customer_id}/compliance-documents",
-    response_model=list[ComplianceDocumentSlot],
-)
-async def list_compliance_documents(
-    customer_id: uuid.UUID,
-    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
-) -> list[ComplianceDocumentSlot]:
-    """All six slots in fixed order: the three Indian tax/compliance records,
-    then the three commercial ones. A slot with `document: null` has not been
-    supplied yet."""
-    tenant = await _load_customer(session, customer_id)
-    return await _slots_for(session, tenant.id)
-
-
 async def _load_document(
     session: AsyncSession, document_id: uuid.UUID
 ) -> ComplianceDocument:
@@ -681,23 +654,6 @@ async def _load_document(
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
     return document
-
-
-@router.get(
-    "/compliance-documents/{document_id}", response_model=ComplianceDocumentOut
-)
-async def get_compliance_document(
-    document_id: uuid.UUID,
-    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
-) -> ComplianceDocumentOut:
-    """Metadata for one document (spec §6.2). The bytes are behind
-    `/download`, never inlined here."""
-    document = await _load_document(session, document_id)
-    uploader_name: str | None = None
-    if document.uploaded_by is not None:
-        uploader = await session.get(User, document.uploaded_by)
-        uploader_name = (uploader.full_name or uploader.email) if uploader else None
-    return _document_out(document, uploader_name)
 
 
 @router.get("/compliance-documents/{document_id}/download")
@@ -749,8 +705,7 @@ async def download_compliance_document(
 # RBAC 31 asks for a SUPER ADMIN activity dashboard, and in that document
 # "Super Admin" means the CLIENT Super Admin, which is `Role.client` in this
 # codebase and works in the Company Workspace (`api/companies.py`). That is where
-# the client-facing version of this view belongs, and it does not exist yet;
-# `docs/reference/RBAC.md` records it under "Not yet wired".
+# the client-facing version of this view belongs, and it does not exist yet.
 #
 # What is here is the PLATFORM owner's view of the same rows, for one customer
 # at a time. It is not a substitute: it answers the same seven questions 31

@@ -449,11 +449,6 @@ class TargetStatus:
     shadowed: int = 0
     without_text: int = 0
 
-    @property
-    def ready_to_swap(self) -> bool:
-        return self.pending == 0 and self.shadowed > 0
-
-
 @dataclass
 class Plan:
     statuses: list[TargetStatus] = field(default_factory=list)

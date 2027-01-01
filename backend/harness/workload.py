@@ -802,8 +802,7 @@ class _JudgeLike:
     A tiny stand-in rather than a real jury run, and the distinction is worth
     stating: the SUBJECT of this scenario is the gate's decision rule, not the
     jury's agreement. Running three real juries to produce three known numbers
-    would make a deterministic assertion depend on a model, which is the rule
-    `eval_interview.py` already follows by being fully stubbed and offline.
+    would make a deterministic assertion depend on a model.
     """
 
     def __init__(self, mcc: float | None) -> None:

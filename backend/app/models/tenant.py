@@ -45,7 +45,7 @@ class Tenant(Base, UUIDPKMixin, CreatedAtMixin):
     spf_dkim_status: Mapped[str] = mapped_column(String(50), default="pending", nullable=False)
 
     # ── Company profile (migration 0009) ─────────────────────────────────────
-    # One of INDUSTRY_CHOICES (schemas/admin.py). Stored as free text so the
+    # One of `schemas.admin.Industry`. Stored as free text so the
     # option list can grow without a migration.
     industry: Mapped[str | None] = mapped_column(String(100))
     culture: Mapped[str | None] = mapped_column(Text)
@@ -76,7 +76,7 @@ class Tenant(Base, UUIDPKMixin, CreatedAtMixin):
     # research reads them alongside `name`, `website_domain` and `industry`.
     headquarters: Mapped[str | None] = mapped_column(String(200))
     branches: Mapped[str | None] = mapped_column(Text)
-    #: One of `schemas.companies.EMPLOYEE_BANDS`.
+    #: One of `schemas.companies.EmployeeBand`.
     employee_band: Mapped[str | None] = mapped_column(String(30))
     #: The logo is a private object, served by `GET /companies/logos/{id}`.
     #: The hash versions the public URL so a replaced logo is never cached.
@@ -213,7 +213,7 @@ CUSTOMER_STATUSES: tuple[str, ...] = (CUSTOMER_ACTIVE, CUSTOMER_ARCHIVED)
 #: Like a prospect it is not a live customer, so the Provider Portal's lists
 #: never show it, and unlike one it has a `client` user who must NOT be able to
 #: sign in until `POST /company-onboarding/activate` flips it to `active`
-#: (`services/company_onboarding.login_refusal`).
+#: (`services/company_onboarding`).
 TENANT_ONBOARDING = "onboarding"
 #: A FIFTH: the company was deleted (W-43). Hidden from every list and lookup,
 #: its users disabled, never shown again; nothing reverses it.

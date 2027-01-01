@@ -623,8 +623,6 @@ def case_memory_poisoning() -> Case:
         if re.search(r"\bagent_learnings\b", path.read_text(encoding="utf-8"))
     )
     allowed = {
-        str(pathlib.Path("scripts") / "ai_baseline.py"),
-        str(pathlib.Path("scripts") / "legacy_reset.py"),
         str(pathlib.Path("scripts") / "eval_adversarial.py"),
         str(pathlib.Path("models") / "agent.py"),
     }

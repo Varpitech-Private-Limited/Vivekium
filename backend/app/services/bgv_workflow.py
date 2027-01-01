@@ -6,7 +6,7 @@ Nothing in this module calls a model, and it must stay that way. The agent
 writes an email; a recruiter reads a reply and makes a decision; THIS decides
 what those decisions add up to, and it decides it by counting rows. An LLM that
 could answer "is this candidate verified" would be an LLM that can authorise an
-offer, which is the one thing the brief and `hiring/layers.INVARIANTS` both
+offer, which is the one thing the brief and the Runbook (C5) both
 refuse. `tests/test_bgv_workflow.py` asserts the absence of a router import by
 AST, the same way the Miti aggregator's determinism is asserted.
 
@@ -56,8 +56,6 @@ AUDIT_HISTORY_SUBMITTED = "bgv_history_submitted"
 AUDIT_VERIFICATION_INITIATED = "bgv_verification_initiated"
 AUDIT_EMAIL_GENERATED = "bgv_email_generated"
 AUDIT_EMAIL_SENT = "bgv_email_sent"
-AUDIT_EMAIL_FAILED = "bgv_email_failed"
-AUDIT_RESPONSE_RECEIVED = "bgv_response_received"
 AUDIT_FORM_SUBMITTED = "bgv_form_submitted"
 AUDIT_HISTORY_APPENDED = "bgv_history_appended"
 #: A candidate replaced an HR address a provider refused. Recorded with BOTH
@@ -66,7 +64,6 @@ AUDIT_HISTORY_APPENDED = "bgv_history_appended"
 AUDIT_HR_EMAIL_CORRECTED = "bgv_hr_email_corrected"
 AUDIT_MARKED_VERIFIED = "bgv_marked_verified"
 AUDIT_MARKED_NOT_VERIFIED = "bgv_marked_not_verified"
-AUDIT_SELECTION_BLOCKED = "bgv_selection_blocked"
 AUDIT_SELECTION_UNLOCKED = "bgv_selection_unlocked"
 
 #: The candidate-level states from which an offer may proceed. Two, and both

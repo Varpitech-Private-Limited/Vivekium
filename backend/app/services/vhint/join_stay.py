@@ -121,7 +121,6 @@ def scrub(text: str | None) -> str:
 # ── Small validators ─────────────────────────────────────────────────────────
 
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-_MONTH = re.compile(r"(\d{4})-(0[1-9]|1[0-2])")
 
 
 def _is_int(value: Any) -> bool:
@@ -141,12 +140,6 @@ def _date(value: Any, refusal: str) -> str:
         date.fromisoformat(value.strip())
     except ValueError as exc:
         raise JoinStayRefused(refusal) from exc
-    return value.strip()
-
-
-def _month(value: Any, refusal: str) -> str:
-    if not isinstance(value, str) or not _MONTH.fullmatch(value.strip()):
-        raise JoinStayRefused(refusal)
     return value.strip()
 
 

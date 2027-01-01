@@ -40,9 +40,7 @@ nine modules, pinned by tests, and never existed.
 
 CONTENT NEVER CROSSES THIS MODULE, AND THE ENFORCEMENT IS AN ALLOWLIST
 -----------------------------------------------------------------------
-`observability/trace._SAFE_STAGE_KEYS` already applies this discipline to the
-stage records that reach the database. Span and metric attributes get the same
-treatment here, for a stronger reason: a trace store is far more widely
+Span and metric attributes pass an allowlist: a trace store is far more widely
 readable than the database, and the content in question is candidate answers,
 resumes and job descriptions.
 
@@ -181,7 +179,7 @@ ATTR_ROUTE = "readypick.route"
 #: without it a span says which model was called and not what was asked of it.
 #: `error.type` is here because the operation-duration metric is uninterpretable
 #: when a failed call is indistinguishable from a successful one, and an
-#: exception CLASS NAME is precisely what `RequestTrace` already records.
+#: exception CLASS NAME is precisely what the model-call trace already records.
 _ALLOWED_SPAN_ATTRIBUTES = frozenset(
     {
         ATTR_OPERATION_NAME,
@@ -233,8 +231,7 @@ ATTR_LOOP_DEGRADED = "readypick.loop.degraded"
 ATTR_LOOP_ELAPSED_MS = "readypick.loop.elapsed_ms"
 ATTR_LOOP_GENERATED_TOKENS = "readypick.loop.generated_tokens"
 #: Defect TYPES only, never a defect's `detail`. A detail can quote the output
-#: it rejected, and the output was written from a candidate's answers; the
-#: same rule `observability/trace._SAFE_STAGE_KEYS` applies to stored traces.
+#: it rejected, and the output was written from a candidate's answers.
 ATTR_LOOP_DEFECT_TYPES = "readypick.loop.defect_types"
 
 #: Everything a loop span may carry. Counts, bounds, a boolean, a loop name the

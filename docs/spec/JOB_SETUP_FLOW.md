@@ -125,7 +125,6 @@ Harness worlds: `job_with_drafted_skills`, `job_with_team_written_skills`, `job_
 - `python -m app.scripts.backfill_publish_locks`: dry run by default; lists published jobs with saved skills and no contract snapshot; `--apply` locks each through `assessment_contract.freeze_at_publish`, one transaction per job. Idempotent.
 - `python -m app.scripts.backfill_assessment_context`: dry run by default; lists saved, unfrozen jobs whose hidden context Sutra did not write; `--apply --operator-email` re-saves each through `skills.save`, one transaction per job, naming the platform operator on the audit rows.
 - `python -m app.scripts.seed_demo_applications`: saves demo jobs' drafted skills through `skills.save` (demo tenants only), then seeds applications.
-- `python -m app.scripts.legacy_reset`: clears the saved stamp, hidden context and draft state; `job_skill_snapshots` is preserved.
 
 ## 6. Roles today
 

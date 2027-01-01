@@ -28,7 +28,6 @@ NEEDS_HR = "needs_hr_input"
 NEEDS_EXTERNAL = "needs_external_data"
 NOT_MEASURABLE = "not_measurable"
 NOT_APPLICABLE = "not_applicable"
-STATUSES = (AVAILABLE, PARTIAL, WAITING, NEEDS_HR, NEEDS_EXTERNAL, NOT_MEASURABLE, NOT_APPLICABLE)
 
 
 @dataclass(frozen=True)
@@ -167,7 +166,6 @@ R_SHARED = "A shared cost is divided once, by its one method, across every job o
 R_PERIOD_COST = "Costs and joiners both come from the selected period."
 R_SERIES = "Planned, approved, committed and actual amounts are kept apart and never added together."
 R_WORDS = "Uses the V-HINT engine's own words, never a number, and nothing is averaged."
-
 
 
 def _funnel(

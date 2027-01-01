@@ -59,8 +59,6 @@ def test_expiry_is_ttl_days_from_issue():
 
     ttl = get_settings().verification_link_ttl_days
     assert bgv_form.expires_at(issued) == issued + timedelta(days=ttl)
-    assert not bgv_form.is_expired(issued, now=issued + timedelta(days=ttl, seconds=-1))
-    assert bgv_form.is_expired(issued, now=issued + timedelta(days=ttl))
 
 
 def test_the_masked_address_shows_one_character_and_the_domain():

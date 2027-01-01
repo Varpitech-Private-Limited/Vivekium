@@ -194,10 +194,6 @@ class LeadershipContext:
             },
         )
 
-    @property
-    def supplied_sources(self) -> frozenset[str]:
-        return frozenset(line.source for line in self.lines)
-
     def prompt_lines(self) -> list[dict[str, str]]:
         """What a model prompt is given: the source, the scope and the text.
         Never an id, a version or a person's name."""

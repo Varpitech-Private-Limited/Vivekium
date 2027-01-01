@@ -83,18 +83,6 @@ async def dashboard_summary(
     )
 
 
-# ── The AI Dashboard: REMOVED from the Company Workspace ───────────────────────
-#
-# `GET /dashboard/ai-insights` lived here and is DELETED, not deprecated
-# (spec 30, client instruction: "Remove the AI Dashboard feature completely from
-# Readypick platform in customer's portal"). The page, its component and its
-# response schema went in the same change.
-#
-# Deleted rather than left returning an empty payload: a route that answers is a
-# route a client keeps calling, and a 404 from an unregistered path is the
-# honest answer to a request for a feature that does not exist.
-
-
 # ═══════════════════════════════════════════════════════════════════════════
 # THE CANDIDATE DASHBOARD (spec-doc6 §8)
 # ═══════════════════════════════════════════════════════════════════════════

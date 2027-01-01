@@ -247,18 +247,6 @@ async def _project_pack(text: str, capture: Capture) -> Any:
     return await _pure("project_evidence", messages)(capture)
 
 
-async def _jd_brief(text: str, capture: Capture) -> Any:
-    from app.services import jd_generation
-
-    messages = [
-        {"role": "system", "content": "Expand the brief."},
-        {"role": "user", "content": jd_generation._brief_user_message(
-            {"title": "Data engineer", "requirements": text, "skills": ["Kafka"]}
-        )},
-    ]
-    return await _pure("jd_generation", messages)(capture)
-
-
 async def _jd_document(text: str, capture: Capture) -> Any:
     from app.services import jd_generation
 
@@ -321,7 +309,6 @@ ADAPTERS: tuple[Adapter, ...] = (
             _context_prefix, "This passage sits in the experience section of a data engineer resume."),
     Adapter("projects.evidence.build_evidence_pack", "project_evidence", "quoted", (),
             _project_pack, "{}"),
-    Adapter("jd_generation._brief_user_message", "jd_generation", "json", (), _jd_brief, "{}"),
     Adapter("jd_generation._document_user_message", "jd_generation", "json", (), _jd_document, "{}"),
     Adapter("vhint.prose.invoke", "vhint_analysis", "json", (), _vhint_prose, "{}"),
     Adapter("api.candidates.team_review_rewrite_messages", "report_synthesis", "tags", ("remark",),

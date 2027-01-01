@@ -54,7 +54,6 @@ PARAMETERS: tuple[tuple[str, str], ...] = (
     ("D", "Performance outcomes"),
 )
 PARAMETER_KEYS: tuple[str, ...] = tuple(key for key, _ in PARAMETERS)
-PARAMETER_LABELS: dict[str, str] = dict(PARAMETERS)
 
 #: Shown where nothing was graded. Inventing a grade would be a silent fallback.
 NOT_ASSESSED = "Not assessed"
@@ -116,88 +115,6 @@ REPORT_PARAMETERS: tuple[tuple[str, str, str], ...] = (
      "Evidence of achievements and the individual's capacity to contribute to the role's "
      "expected outcomes."),
 )
-#: The row of the emphasis table (V-38) each parameter reads.
-EMPHASIS_KEY: dict[str, str] = dict(
-    zip((key for key, *_ in REPORT_PARAMETERS), PARAMETER_KEYS)
-)
-
-#: (contract bucket, group key, group label).
-REQUIREMENT_GROUPS: tuple[tuple[str, str, str], ...] = (
-    (MUST_HAVE, "must_have", "Must-have"),
-    ("nice_to_have", "nice_to_have", "Nice-to-have"),
-    ("behavioural", "capabilities", "Capabilities"),
-)
-
-#: The working areas of the other three, as the owner's reference names them,
-#: with the meaning the tagging call is given.
-AXES: dict[str, tuple[tuple[str, str], ...]] = {
-    FUNCTIONAL_ALIGNMENT: (
-        ("functional_depth", "Functional depth"),
-        ("leadership", "Leadership"),
-        ("execution", "Execution"),
-        ("stakeholder_influence", "Stakeholder influence"),
-    ),
-    BUSINESS_MATCH: (
-        ("sector_context", "Sector context"),
-        ("business_model", "Business model"),
-        ("growth_stage", "Growth stage"),
-        ("strategic_agenda", "Strategic agenda"),
-    ),
-    PERFORMANCE_OUTCOMES: (
-        ("business_impact", "Business impact"),
-        ("delivery", "Delivery"),
-        ("scale", "Scale"),
-        ("sustainability", "Sustainability"),
-    ),
-}
-AXIS_MEANING: dict[str, str] = {
-    "functional_depth": "knowing the function's own methods and using them correctly",
-    "leadership": "directing, developing or holding other people to account",
-    "execution": "planning, sequencing and finishing work under real limits",
-    "stakeholder_influence": "bringing colleagues, customers or partners to a decision",
-    "sector_context": "the customers, rules and conditions of this employer's sector",
-    "business_model": "how this employer earns, spends and serves",
-    "growth_stage": "working at this employer's size, pace and maturity",
-    "strategic_agenda": "the priorities this employer has set for the role",
-    "business_impact": "the effect of a choice on money, customers, risk or quality",
-    "delivery": "getting a committed result out on time",
-    "scale": "what still works when volume, teams or complexity grow",
-    "sustainability": "results that hold after the first delivery",
-}
-OUTCOMES_GROUP = "expected_outcomes"
-OUTCOMES_LABEL = "Expected outcomes"
-
-#: What each parameter's remarks open on. They are written side by side, so this
-#: is what keeps four sections from starting with the same sentence.
-OPENS_ON: dict[str, str] = {
-    JOB_REQUIREMENTS: "the skill that decides whether this person can do the work",
-    FUNCTIONAL_ALIGNMENT: "how this person would work with the people around the role",
-    BUSINESS_MATCH: "what this person sees or misses about the employer's business",
-    PERFORMANCE_OUTCOMES: "the result this person would most likely deliver, or miss",
-}
-#: The questions a parameter without evidence asks for, one set each.
-OPEN_PROBES: dict[str, tuple[str, ...]] = {
-    JOB_REQUIREMENTS: (
-        "Tell us about a recent piece of work that needed the main skill of this role. What did you do yourself?",
-        "Which part of this role would be new to you, and how would you close that gap?",
-        "What do you check before you call this kind of work finished?",
-    ),
-    FUNCTIONAL_ALIGNMENT: (
-        "How was your last team organised, and what was yours to decide?",
-        "Describe a time a colleague outside your function disagreed with your plan. What happened next?",
-        "What would you want to learn about how our function works before changing anything?",
-    ),
-    BUSINESS_MATCH: (
-        "Which business you have worked in was most like ours, and where does the likeness end?",
-        "What about our customers or our market would change the way you normally work?",
-        "Tell us about a priority you had to drop because the business needed something else.",
-    ),
-    PERFORMANCE_OUTCOMES: (
-        "What result are you known for in your last role, and what was your part in it?",
-        "How did people know the result was real, and who could confirm it?",
-        "What happened to that result after you moved on to other work?",
-    ),
-}
 
 #: What the analysis weighs at each level (design section 4): technical depth
 #: for the first two, judgement and direction above them.
@@ -222,14 +139,4 @@ LEVEL_FOR_ASSESSMENT_GRADE: dict[str, str] = {
 #: rich report from being a padded one.
 REMARKS_MIN_WORDS = 75
 REMARKS_MAX_WORDS = 260
-FINDING_MIN_WORDS = 12
-FINDING_MAX_WORDS = 60
-CONSEQUENCE_MIN_WORDS = 6
-CONSEQUENCE_MAX_WORDS = 40
-GROUP_MIN_WORDS = 15
-GROUP_MAX_WORDS = 90
-POINT_MAX_WORDS = 40
-POINTS_MAX = 5
-STATEMENT_MAX_WORDS = 40
 PROBE_MAX_WORDS = 35
-ASSUMPTIONS_MAX = 3

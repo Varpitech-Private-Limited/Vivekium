@@ -329,8 +329,8 @@ def urls_in(text: str) -> list[str]:
 def link_defects(email_type: str, ctx: dict[str, Any], body: str) -> list[str]:
     """Why this body's action link is wrong, or [] when it is right.
 
-    Used by the email critic (`verification/email`) on text a person edited:
-    the action link must be present and exactly the one supplied.
+    The action link must be present and exactly the one supplied. The copy
+    tests hold every template to it.
     """
     key = _REQUIRED_LINK_KEY.get(email_type)
     if key is None:

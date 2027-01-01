@@ -159,18 +159,6 @@ PROVENANCE_VALUES: tuple[str, ...] = tuple(TARGET_PROVENANCE)
 #: retrieval execution. Only the second can carry a quality claim.
 RUN_PROVENANCE_VALUES: tuple[str, ...] = ("reference_fixture", "recorded")
 
-#: W7.1: "Rebalance binary rubrics to roughly 40/60 internally, then project
-#: back to production ratios on dashboards." This is the internal rate, and it
-#: is not cosmetic. On a rubric where almost every item is "met", which is
-#: exactly the Must-have shape (W7.1 illustrates it at 95%), chance agreement
-#: is already near one, so a judge can post high accuracy and near-zero kappa.
-#: That is the kappa paradox: it makes a good judge look useless and a useless
-#: judge look fine. `metrics.reweight_to_prevalence` is the projection back, and
-#: it takes the production prevalence as an ARGUMENT rather than reading a
-#: constant, because this codebase has never measured that rate.
-BALANCED_POSITIVE_RATE = 0.40
-
-
 class GoldenSetError(RuntimeError):
     """A golden set on disk is missing, unreadable or internally inconsistent.
 

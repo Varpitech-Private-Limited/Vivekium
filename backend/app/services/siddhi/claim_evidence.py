@@ -76,7 +76,6 @@ from app.services.siddhi import evidence as siddhi_evidence
 
 __all__ = [
     "SECTION_KEY",
-    "SECTION_TITLE",
     "MIN_ENTRIES",
     "MAX_ENTRIES",
     "ABSENT_EVIDENCE",
@@ -103,7 +102,6 @@ CLAIM_INFERRED_ONLY = "inferred_only"
 CLAIM_UNSUPPORTED = "unsupported"
 
 SECTION_KEY = "claim_evidence"
-SECTION_TITLE = "Evidence vs Claim Summary"
 
 #: The brief's three to six. MIN is a target, not a floor that gets padded to:
 #: `build` never invents an entry to reach it, for the same reason the
@@ -176,9 +174,8 @@ _EMPLOYER_OUTCOME: dict[str, str] = {
 class ClaimRecord:
     """One claim, as this section needs it.
 
-    NOTE THE FIELD LIST. No score, no plausibility, no assessment. The same
-    absence `miti.claims.Claim` keeps and for the same reason: extraction must
-    not evaluate, and a summary of extraction must not either. Every judgment
+    NOTE THE FIELD LIST. No score, no plausibility, no assessment: a summary of
+    extraction must not evaluate. Every judgment
     in this section is a word derived from counting sources.
     """
 

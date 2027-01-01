@@ -30,8 +30,7 @@ logger = logging.getLogger("pickready.audit")
 
 
 # ── Auth action constants (single source of truth for auth audit rows) ───────
-# Kept here so callers (api/auth.py, services/otp.py, workers/tasks.py,
-# api/deps.py) reference names, never string literals.
+# Kept here so callers (api/auth.py, workers/tasks.py, api/deps.py) reference names, never string literals.
 AUTH_OTP_REQUESTED = "otp_requested"
 AUTH_OTP_VERIFIED = "otp_verified"
 AUTH_OTP_FAILED = "otp_failed"

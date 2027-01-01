@@ -55,16 +55,6 @@ def _hidden(text: str) -> set[str]:
     return {char for char in text if not char.isspace() and char not in screen.visible(char)}
 
 
-def _json_strings(value: Any) -> list[str]:
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, dict):
-        return [s for item in value.values() for s in _json_strings(item)]
-    if isinstance(value, list):
-        return [s for item in value for s in _json_strings(item)]
-    return []
-
-
 def _outside_data(content: str, adapter: builders.Adapter) -> str:
     """The part of a user message that is NOT a data region."""
     if adapter.region == "json":

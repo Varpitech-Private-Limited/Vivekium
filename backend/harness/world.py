@@ -948,8 +948,7 @@ async def _seed_candidate_questions(
 ) -> None:
     """The one question stream, seeded rather than generated.
 
-    Seeded directly for the reason `tests/test_conversation_flow.py` already
-    records: calling the real generator would couple every completion and
+    Seeded directly because calling the real generator would couple every completion and
     billing assertion to the matrix allocation, which is measured elsewhere,
     and with no model credential it would run the deterministic fallback whose
     question COUNT is a separate question from whether the charge fires once.
