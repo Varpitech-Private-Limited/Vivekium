@@ -1,6 +1,6 @@
 # Vivekium AI Interview: design
 
-**Status:** current. Released 2026-12-25 (register W-106, W-107, [evidence](../verification/AI_INTERVIEW_RELEASE_2026-12-25.md)); the coverage engine of sections 1 to 4 is built on branch `lane/coverage` for the Final Build Document of 2026-12-28 (sections 3, 4, 5, 13B, 13C) and reaches production with that release. **Owner statements:** 2026-12-24, 2026-12-25 and 2026-12-28. The fixed 25 or 15 question plan it replaced is recorded in [../history/removal-fixed-count-interview-2026-12-28.md](../history/removal-fixed-count-interview-2026-12-28.md).
+**Status:** current. Released 2026-12-25 (register W-106, W-107, [evidence](../verification/AI_INTERVIEW_RELEASE_2026-12-25.md)); the coverage engine of sections 1 to 4 was released on 2026-12-28 with the Final Build Document (sections 3, 4, 5, 13B, 13C; [evidence](../verification/FINAL_BUILD_RELEASE_2026-12-28.md)). **Owner statements:** 2026-12-24, 2026-12-25 and 2026-12-28. The fixed 25 or 15 question plan it replaced is recorded in [../history/removal-fixed-count-interview-2026-12-28.md](../history/removal-fixed-count-interview-2026-12-28.md).
 
 This is the design every lane builds against. When code and this file disagree, fix one of them in the same change.
 

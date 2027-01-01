@@ -28,7 +28,7 @@ Proctoring is browser only (P-32, P-33) and the live site has no demo mode (I-36
 - Mail a person sends or triggers (outreach, interview and staff invitations) counts against a per-company daily cap (`services/mail_caps`, `MAIL_DAILY_CAP_PER_TENANT`, `MAIL_DAILY_CAP_TRIAL` for a company that has not paid). While payments are off a company gets one free plan (`credit_packs.require_no_free_grant`).
 - Every previous-employer HR address passes `bgv.require_company_hr_email` (no free or personal provider), at declaration, append, correction and portal inquiry alike.
 - A rate limit keys an anonymous caller by the address CloudFront observed (`CloudFront-Viewer-Address`, port stripped; `rate_limit.client_address`), never by `X-Forwarded-For`, which the caller writes. The socket address is the fallback when the header is absent (the local stack).
-- A deliberate unauthenticated route is declared in both sweeps (`test_deploy_secret_hygiene._PUBLIC_BY_DESIGN`, `test_authorization_surface.PUBLIC_BY_DESIGN`) with a reason.
+- A deliberate unauthenticated route is declared in `test_authorization_surface.PUBLIC_BY_DESIGN` with a reason.
 
 ## Hostile input
 

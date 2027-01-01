@@ -23,6 +23,8 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [2026-12-14-readypick-pilot-operations.md](2026-12-14-readypick-pilot-operations.md) | The pilot runbooks, topology, restore, demo-mode facts and stack rows removed from current documents on 2026-12-14, with the commit that holds each |
 | [removal-analysis-service-2026-12-14.md](removal-analysis-service-2026-12-14.md) | The proctoring analysis service, its compose service, CI job and image builds (register row 10, P-32) |
 | [removal-pilot-infra-2026-12-14.md](removal-pilot-infra-2026-12-14.md) | `infra/legacy/`, `deploy.yml` and the pilot deploy scripts (register row 17, code part) |
+| [removal-dead-code-2027-01-01.md](removal-dead-code-2027-01-01.md) | Callerless modules, routes, settings, scripts, assets and finished working papers removed in the cleanup of 2027-01-01 |
+| [2026-12-24-dark-theme-and-theme-choice.md](2026-12-24-dark-theme-and-theme-choice.md) | The dark theme and the theme choice (replaced by W-104 and W-105) |
 | [removal-dead-code-2026-12-14.md](removal-dead-code-2026-12-14.md) | `services/coalescing.py`, `workers/entrypoints/agents.py`, `RequestTrace.add_cost`, the `lambda/` residue (Q-26) |
 | [removal-registered-email-senders-2026-12-16.md](removal-registered-email-senders-2026-12-16.md) | The registered company email sender, its pages and routes (W-45); the SES webhook and the table are kept |
 | [removal-yukti-six-part-2026-12-14.md](removal-yukti-six-part-2026-12-14.md) | Yukti's sixth part, `validation_fit`, and the 40/15/15/15/5/10 weights (register row 6, S-21) |
@@ -56,7 +58,7 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [removal-candidate-table-2026-12-28.md](removal-candidate-table-2026-12-28.md) | The twelve-column candidate table, the blended AI Match on it, the New Candidates section, the credit check at invitation and the assessment reminder (build document 2026-12-27, section 10) |
 | [RELEASES.md](RELEASES.md) | The deployment log, the Vivekium release working notes and the 2026-08 build log |
 | [DEVOPS_UPGRADE_2026-12-15.md](DEVOPS_UPGRADE_2026-12-15.md) | The owner's DevOps upgrade brief (findings, target, four phases) and what replaced it |
-| `diagnostics/`, `baseline/` | Raw evidence only: screenshots, one PDF, a raw SQL audit, the two original specdoc4 `.docx` baselines, and two pilot measurements kept whole (the 2026-09-09 AI upgrade baseline, the 2026-11-01 production defects matrix) |
+| `diagnostics/`, `baseline/` | Two pilot measurements kept whole (the 2026-09-09 AI upgrade baseline, the 2026-11-01 production defects matrix) |
 
 ## Dated verification records
 
@@ -67,6 +69,7 @@ Moved from `docs/verification/` on 2026-12-19. Each is what was measured on its 
 | [VHINT_ACCEPTANCE_2026-12-12.md](verification/VHINT_ACCEPTANCE_2026-12-12.md) | V-HINT phase 4 step 10: the 18 acceptance criteria against tests, with the gaps |
 | [PRODUCTION_WIRING_AUDIT_2026-12-11.md](verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md) | Code against live AWS configuration: findings, severity, what is still owed |
 | [JOURNEY_TEST_2026-12-11.md](verification/JOURNEY_TEST_2026-12-11.md) | Every journey driven locally: what passed, what was fixed, what is open or not run |
+| [FINISH_REPORT_2026-12-19.md](verification/FINISH_REPORT_2026-12-19.md) | The finish run of 2026-12-19: what changed, what went live, what was not tested (measurement) |
 | [DNS_DELEGATION_2026-12-02.md](verification/DNS_DELEGATION_2026-12-02.md) | Route 53 zone, Google Workspace records, certificate and the Squarespace nameserver change, as read from public DNS and the AWS CLI (measurement) |
 | [DNS_MAIL_LOSS_2026-12-09.md](verification/DNS_MAIL_LOSS_2026-12-09.md) | Why moving the name servers cost mail, the DNS state since, and the pending certificate (measurement) |
 | [ACCOUNT_CHECKS_2026-12-02.md](verification/ACCOUNT_CHECKS_2026-12-02.md) | Bedrock model access as measured (record only), quotas, SES state and tool versions at the start of the rebuild, plus the quota requests filed (measurement) |
@@ -96,7 +99,8 @@ Code comments and older documents cite these paths. Use this table to find where
 | `docs/verification/<dated record>.md` | [verification/](verification/), moved 2026-12-19 |
 | `docs/engineering/rebuild-prompt.md`, `docs/engineering/rebuild/phase-*.md` | [rebuild/](rebuild/), moved 2026-12-19: the rebuild is released |
 | `docs/engineering/rebuild/sign-in-across-hosts.md` | [../architecture/sign-in-across-hosts.md](../architecture/sign-in-across-hosts.md) |
-| `docs/engineering/handoff/` | [handoff/](handoff/), moved 2026-12-19 |
+| `docs/engineering/handoff/`, `docs/history/handoff/` | Removed 2027-01-01, the work shipped: `git show 6c681b6f:docs/history/handoff/EMAIL_MAILBOXES_AND_STRAFT_HANDOFF_2026-12-14.md` |
+| `docs/FINISH_REPORT.md`, `docs/FINISH_LEDGER.md` | [verification/FINISH_REPORT_2026-12-19.md](verification/FINISH_REPORT_2026-12-19.md), moved 2027-01-01; the ledger is in Git |
 | `docs/intern.md` | [intern-2026-12-15.md](intern-2026-12-15.md); current overview in [../ARCHITECTURE.md](../ARCHITECTURE.md) |
 | `docs/development-storage-policy.md` | [../engineering/development-storage-policy.md](../engineering/development-storage-policy.md) |
 | `CLAUDE.md` sections by date, `claude.md` | [RULINGS.md](RULINGS.md) crosswalk; current rules in [../../CLAUDE.md](../../CLAUDE.md) and [../engineering/](../engineering/) |

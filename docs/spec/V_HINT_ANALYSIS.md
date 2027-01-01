@@ -205,7 +205,7 @@ A stored video of a report 4.0 paper is not shown and is deleted (owner, 2026-12
 
 ## 18. Join and Stay
 
-**Status:** the manager inputs are released since 2026-12-14 ([record](../history/verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)). The questions, the fourteen checks, private answers and the report block below are built in code on 2026-12-28 from the build document of 27 December 2026 (section 6, section 1 item 4) and are not yet released. A lawyer must approve the start screen and private answers before real candidates use them (build document section 14). Join and Stay is inside the report's credits (W-49); O-J4 and O-J5 stay open ([../decisions/OPEN.md](../decisions/OPEN.md)). The design before 2026-12-28 is recorded in [../history/2026-12-28-join-and-stay-predictions.md](../history/2026-12-28-join-and-stay-predictions.md).
+**Status:** the manager inputs are released since 2026-12-14 ([record](../history/verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)). The questions, the fourteen checks, private answers and the report block below were released on 2026-12-28 from the build document of 27 December 2026 (section 6, section 1 item 4; [evidence](../verification/FINAL_BUILD_RELEASE_2026-12-28.md)). A lawyer must approve the start screen and private answers before real candidates use them (build document section 14). Join and Stay is inside the report's credits (W-49); O-J4 and O-J5 stay open ([../decisions/OPEN.md](../decisions/OPEN.md)). The design before 2026-12-28 is recorded in [../history/2026-12-28-join-and-stay-predictions.md](../history/2026-12-28-join-and-stay-predictions.md).
 
 ### 18.1 Purpose
 
