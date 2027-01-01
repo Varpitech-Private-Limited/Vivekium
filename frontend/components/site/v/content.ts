@@ -11,7 +11,7 @@ export const HOME_DESCRIPTION =
 export const FAQS = [
   {
     q: "What is Vivekium?",
-    a: "Vivekium helps your leaders know a candidate before they meet them. Your leaders tell us what the business needs. Each candidate then has a conversation shaped to the role and to their own experience. You receive one written analysis, called a V-HINT Analysis, for every candidate who completes it.",
+    a: "Vivekium helps your leaders know a candidate before they meet them. Each candidate has one conversation, and you receive one written analysis, called a V-HINT Analysis.",
   },
   {
     q: "How is it different from other AI tools?",
@@ -19,23 +19,23 @@ export const FAQS = [
   },
   {
     q: "What do I get for each candidate?",
-    a: "One V-HINT Analysis. It reads the person on job-based requirements, functional alignment, business match and performance outcomes, and adds an overall analysis with a suggested next step. Join and Stay shows how likely the person is to join, and to stay for the years you choose. Background verification is in the same report.",
+    a: "One V-HINT Analysis for each candidate who completes the conversation. It tells your leaders how well the person suits the role and your business, and how likely they are to join and to stay. BGV is included.",
   },
   {
     q: "Will the same person get the same report everywhere?",
-    a: "No. Each report is made for one job in one company. It changes from company to company, and from job to job inside the same company, because the business need changes.",
+    a: "No. Each report is made for one job in one company.",
   },
   {
-    q: "Does the AI make the decision?",
-    a: "No. AI informs. People decide. The report keeps apart what the candidate said, what was confirmed and what the AI read into it, so your team can question it and decide.",
+    q: "Does Vivekium recommend whom to select?",
+    a: "No. Vivekium informs through the V-HINT Analysis. People decide.",
   },
   {
     q: "What does the candidate agree to?",
-    a: "Each candidate is told what the conversation is for and agrees before it begins. Background verification needs the candidate\u2019s consent. So does the same employer keeping the report.",
+    a: "Each candidate is told what the conversation is for and agrees before it begins. BGV needs the candidate\u2019s consent. So does the employer keeping the report, if the candidate does not join.",
   },
   {
     q: "Which job levels does it cover?",
-    a: "Five: Entry Level, Junior, Managerial, Leadership and CXO. The four parameters stay the same. The conversation and the standard of evidence change with the level. Our focus is Managerial and above.",
+    a: "Five: Entry Level, Junior, Managerial, Leadership and CXO. Our focus is Managerial and above.",
   },
   {
     q: "What does it cost?",
@@ -43,7 +43,7 @@ export const FAQS = [
   },
   {
     q: "How is candidate data protected?",
-    a: "Access is by role, and a V-HINT Analysis is never shown to another company. When the job closes, its interview transcripts and reports leave your team\u2019s view, and all assessment data for that job is deleted 30 days later. No video or voice is kept. If a candidate does not become an employee, the company may keep the V-HINT report, interview answers and background verification only for the period the candidate has chosen.",
+    a: "A V-HINT Analysis is never shown to another company. No voice or video is kept. The interview answers and report are deleted 30 days after the job closes. If the candidate does not join, the company may keep its copies only for the period the candidate has chosen.",
   },
   {
     q: "How do I start?",

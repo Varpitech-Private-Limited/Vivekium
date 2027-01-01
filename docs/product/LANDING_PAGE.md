@@ -15,7 +15,7 @@ Explain Vivekium to an organisation that takes decisions about people seriously,
 - The brief's text is not rewritten, shortened or added to. If it does not fit, the layout changes.
 - Never add a client name, logo, testimonial, certificate, integration or number that the brief does not give.
 - Never name an internal agent. Never say Vivekium is "first" or "only", except "the first product" of Humalligence Lab.
-- The sample report names a fictional person, keeps "Sample, fictional person" or the illustrative note beside it, and grades in words only: Very High, High, Medium, Low, and Confirmed for what was confirmed.
+- The sample report names a fictional person, keeps "Sample, fictional person" beside it, and grades in words only: Very High, High, Medium, Low, and Confirmed for what was confirmed.
 - Not used on public pages: Matching, Joining Prediction, Stay Prediction, People & Business Solutions Lab, Popular, "first monthly payment", "Not another AI-powered".
 - The product's own grade words are unchanged (V-17).
 
@@ -38,7 +38,7 @@ Varpitech is the company; Humalligence Lab is its product lab (always that name,
 The sections of each page, in order, are those of the brief.
 
 - **Header:** Home, Why and How, V-HINT Analysis, Humalligence Lab, Pricing, Insights, Company, then Login and the Book Demo button. All fit on one line from 1141 px wide. No drop-down menus. On a phone: logo, Book Demo and a menu button.
-- **Footer:** Product (Why and How, V-HINT Analysis, Pricing, FAQ at `/#faq`), Company (Varpitech, Humalligence Lab, Insights, Contact at `/company#contact`, Book Demo), Legal (Privacy and Refund Policy, Terms), the tagline, "A Varpitech Private Limited product." and the copyright line.
+- **Footer:** Product (Why and How, V-HINT Analysis, Pricing, FAQ at `/#faq`), Company (Varpitech, Humalligence Lab, Insights, Contact at `/company#contact`, Book Demo), Legal (Privacy and Refund Policy, Terms), the tagline, the company name and address in four lines, and the copyright on one line.
 - **Hidden:** `/clients` is out of the menu, footer and sitemap and redirects to Home temporarily. Its code is kept.
 - **Insights** (W-108): `/insights` and one page per article, from `frontend/lib/insights.ts`. In the top menu (owner, 2026-12-28) and the footer.
 - **Permanent redirects:** `/investment` to `/pricing`, `/contact` to `/company#contact`, `/faq` to `/#faq`, `/about` to `/company`.
@@ -106,3 +106,12 @@ The public site says "Likely to join" and "Likely to stay for 3 years", never pr
 
 The guard is `lib/landing-copy.test.tsx` ("the change document of 2026-12-29"): no "photo", "Senior", "six", "13 hours", "Managerial grade" or "every grade from" on a public page or in the legal pages, the plan table's columns and rows, and the v4 film. One known exception: the Home diagram's alt text "Six views of a person come together in one V-HINT Analysis" names its own picture, and the owner gave no new words for it.
 
+## 12. Change document of 2026-12-31 (Part A, sections 1 to 5)
+
+| Page | Change |
+|---|---|
+| Every page | The footer shows "Varpitech Private Limited / 13th Floor, Building No. 9, / Raheja Mindspace, Madhapur, / Hyderabad, Telangana 500081" in place of the product line |
+| Home | Seven FAQ answers are the owner's new ones; question 5 reads "Does Vivekium recommend whom to select?". The page and its FAQ structured data are both rendered from `FAQS` in `components/site/v/content.ts` |
+| Why and How | The five levels are cards with an icon above the name |
+| V-HINT Analysis | The illustrative line, the "Pay" row and the matching-consent line are gone; "Experience" reads "BGV"; the seven boxes have icons and new text. "One company, one job" is the one public heading with a comma (the owner's words) |
+| Humalligence Lab | A white "Share a challenge" button and the address contact@vivekium.com beside it |

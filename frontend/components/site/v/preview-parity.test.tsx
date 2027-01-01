@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The public site is the owner's Vivekium Website Preview (2026-12-24), word
- * for word. The fixture is that file with its images and fonts taken out.
+ * for word, with the text changes of 2026-12-31. The fixture is that file with its images and fonts taken out.
  * Every string of text on each preview page must appear on our page, and the
  * interactive parts must behave as the preview's script does.
  */
@@ -64,7 +64,10 @@ describe("every preview page, word for word", () => {
     // Headings carry no full stop or comma (owner, 2026-12-24): compare those loosely.
     const loose = (s: string) => s.replace(/[.,]/g, "").replace(/\s+/g, "");
     expect(want.filter((t) => !ours.includes(t) && !loose(container.textContent ?? "").includes(loose(t)))).toEqual([]);
-    for (const h of container.querySelectorAll("h1, h2, h3")) expect(h.textContent, id).not.toMatch(/[.,\u2014]/);
+    // The owner's box heading of 2026-12-31 carries a comma.
+    for (const h of container.querySelectorAll("h1, h2, h3")) {
+      if (h.textContent !== "One company, one job") expect(h.textContent, id).not.toMatch(/[.,\u2014]/);
+    }
   });
 
   // A <tr> straight inside <table> is moved into a <tbody> by the browser, so
@@ -142,8 +145,10 @@ describe("what the preview's script does", () => {
 
   it("keeps the FAQ structured data in step with the page", () => {
     render(<HomePage />);
-    const questions = [...document.querySelectorAll("#faq summary")].map((s) => s.textContent);
-    expect(faqJsonLd().mainEntity.map((q: { name: string }) => q.name)).toEqual(questions);
+    const shown = [...document.querySelectorAll("#faq details")].map((d) => [d.querySelector("summary")!.textContent, d.querySelector("p")!.textContent]);
+    const data = faqJsonLd().mainEntity.map((q) => [q.name, q.acceptedAnswer.text]);
+    expect(shown).toHaveLength(10);
+    expect(data).toEqual(shown);
     expect(document.querySelector("#faq details")?.hasAttribute("open")).toBe(true);
   });
 });
