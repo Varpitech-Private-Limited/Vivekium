@@ -141,6 +141,8 @@ Dated measurements from earlier releases are in [history/README.md](history/READ
 |---|---|
 | [VERIFICATION_RESULTS.md](verification/VERIFICATION_RESULTS.md) | Live vendor runs that succeeded, with dates |
 | [VERIFICATION_PENDING.md](verification/VERIFICATION_PENDING.md) | What remains unproven, stated plainly |
+| [VOICE_BROWSER_RESEARCH_2027-01-01.md](verification/VOICE_BROWSER_RESEARCH_2027-01-01.md) | What Chrome and Safari do when they turn speech into text, from their own sources, each fact marked verified or not, 2027-01-01 |
+| [VOICE_MIC_TEST_SHEET.md](verification/VOICE_MIC_TEST_SHEET.md) | The microphone test a person does in Chrome on Windows, Chrome on a Mac and Safari on a Mac. Not done yet |
 | [LEADERSHIP_RELEASE_2026-12-20.md](verification/LEADERSHIP_RELEASE_2026-12-20.md) | The release of three-field leader input, departments first and the internal skill matrix (W-54 to W-56) |
 | [WALKTHROUGH_RELEASE_2026-12-21.md](verification/WALKTHROUGH_RELEASE_2026-12-21.md) | The release of the owner walkthrough of 2026-12-21 and the incident fixes (W-57 to W-71) |
 | [DEMO_IS_THE_PRODUCT_RELEASE_2026-12-22.md](verification/DEMO_IS_THE_PRODUCT_RELEASE_2026-12-22.md) | The demo runs the product: release and live check, 2026-12-22 |

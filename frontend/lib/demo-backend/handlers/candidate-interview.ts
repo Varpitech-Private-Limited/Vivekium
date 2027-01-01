@@ -5,8 +5,7 @@
 // next question is prepared, and an interview that ends itself when the 90 minutes are over.
 //
 // Voice: the demo offers no microphone (`voice_input_available` is false), so
-// its page hides the mic, and the stream route refuses. The product's own run
-// covers speaking an answer.
+// its page hides the mic.
 import { findJob, finishAssessment } from "@/lib/demo-sim/actions";
 import { isMatched } from "@/lib/demo-sim/evaluation";
 import { inputsFor, setupOf } from "@/lib/demo-sim/hiring";
@@ -25,10 +24,9 @@ import {
 } from "@/lib/demo-sim/interview";
 import { getState, update } from "@/lib/demo-sim/store";
 import type { Application, DemoState } from "@/lib/demo-sim/types";
-import type { AnswerBehaviour } from "@/lib/assessment/contracts";
 import { projectsHold, projectsOf } from "../project-reading";
 import { refuse, reply, route } from "../router";
-import { SAME_ACT_MS, SILENCE_MS, wholeAnswerAtOnce, type MonitoringEvent } from "../proctoring";
+import { SAME_ACT_MS, SILENCE_MS, type MonitoringEvent } from "../proctoring";
 import { CONFIG, conversationId, linkOf, NO_PAUSE, PROCTORING, readRuntime, ready, restartIfOlder, runtimeOf, type Runtime } from "./candidate-assessment";
 import { change, me, myApplication, now } from "./candidate-common";
 import { startRefusal } from "./jobs-shared";
@@ -78,7 +76,6 @@ export const SAID = {
   waiting: "The next question is being prepared. It will appear in a moment.",
   empty: "Write an answer before you send it.",
   tooLong: "Your answer is too long. Shorten it and send it again.",
-  voice: "Voice is not available for this interview. Type your answer.",
 };
 
 export const interviewOf = (application: Application): InterviewRun | null => readRuntime(application).interview ?? null;
@@ -177,6 +174,7 @@ function view(state: DemoState, application: Application) {
       pause_reason: done || !paused ? null : "generation",
     },
     voice_input_available: false,
+    voice_terms: [],
     termination_message: null,
   };
 }
@@ -319,17 +317,12 @@ function violation(runtime: Runtime, run: InterviewRun, label: Label): void {
   ai(run, "warning", label === "abusive" ? SAYS.abusive : SAYS.injection);
 }
 
-/** Typed answers only: a voice answer never feeds the typing rule. Fast typing is fine. */
-function typing(runtime: Runtime, behaviour: AnswerBehaviour | undefined, length: number): void {
-  if (behaviour && wholeAnswerAtOnce(behaviour, length)) (runtime.events ??= []).push({ type: "WHOLE_ANSWER_AT_ONCE", at: now() });
-}
-
 route("POST", `${CONVERSATION}/respond`, ({ params, body }) =>
   change((draft) => {
     const { application, run } = running(draft, params.cid);
     if (timeUp(draft, application) || application.assessment.status === "complete") return view(draft, application);
     settle(run);
-    const sent = (body ?? {}) as { turn_seq?: unknown; answer?: unknown; input?: unknown; behaviour?: AnswerBehaviour };
+    const sent = (body ?? {}) as { turn_seq?: unknown; answer?: unknown };
     const answer = typeof sent.answer === "string" ? sent.answer.trim() : "";
     // The same answer again is a retry of a call whose reply was lost.
     const last = run.messages.findLast((message) => message.speaker === "candidate");
@@ -338,10 +331,8 @@ route("POST", `${CONVERSATION}/respond`, ({ params, body }) =>
     if (run.waiting) throw refuse(409, SAID.waiting);
     if (!answer) throw refuse(422, SAID.empty);
     if (answer.length > MAX_ANSWER) throw refuse(422, SAID.tooLong);
-    const input = sent.input === "voice" || sent.input === "mixed" ? sent.input : "typed";
 
     const runtime = runtimeOf(application);
-    if (input === "typed") typing(runtime, sent.behaviour, answer.length);
     const question = questionAt(run, run.position);
     const label = inspect(answer, question);
     run.messages.push({ speaker: "candidate", kind: "answer", text: answer });
@@ -349,7 +340,7 @@ route("POST", `${CONVERSATION}/respond`, ({ params, body }) =>
     run.draft = null;
     let moveOn = true;
     if (run.turnKind === "main") {
-      run.answers[run.position] = { main: answer, input, labels: [label] };
+      run.answers[run.position] = { main: answer, labels: [label] };
       if (label === "abusive" || label === "injection") violation(runtime, run, label);
       else if (label === "short" || label === "off_topic") {
         // One extra turn, never two: it does not count towards the total.
@@ -403,21 +394,8 @@ route("POST", `${CONVERSATION}/resume-code/verify`, ({ params }) =>
   }),
 );
 
-// The demo takes no voice, so there is nothing spoken to review or delete.
-const NO_VOICE = { state: "none", lines: [], closes_at: null, deleted_message: null };
-route("GET", `${CONVERSATION}/voice-review`, () => reply(200, { ...NO_VOICE, server_now: now() }));
-route("POST", `${CONVERSATION}/voice-review/lines/:line`, () => {
-  throw refuse(409, "The time to check your spoken answers has ended.");
-});
-route("POST", `${CONVERSATION}/voice-review/done`, () => {
-  throw refuse(409, "The time to check your spoken answers has ended.");
-});
-
-// The demo streams no voice. A page that asks anyway is told to type.
-route("POST", `${CONVERSATION}/voice/stream`, () => {
-  throw refuse(404, SAID.voice);
-});
-route("POST", `${CONVERSATION}/voice/limit`, () => reply(204));
+// The demo offers no microphone, so nothing ever fails; the product's page can ask all the same.
+route("POST", `${LINKS}/voice-failures`, () => reply(204));
 
 // ── Conversation notes: every event is a note; nothing warns and nothing ends the interview ──
 

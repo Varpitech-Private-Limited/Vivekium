@@ -97,7 +97,7 @@ const START_SCREEN = [
     "Please keep 90 minutes free. Many conversations can end earlier.",
     "",
     "Your answers will be used only for this job and only by this employer.",
-    "You may speak or type.",
+    "You may speak or type. If you speak, your browser changes your voice into text. Depending on your device, this happens on your computer or through the speech service of Google (Chrome) or Apple (Safari), under their terms. Vivekium receives and stores only the text.",
     "Your text answers become part of your V-HINT Analysis. They cannot be changed after you give them.",
     "For some Join and Stay questions, the employer will see only the topic, not your exact words.",
     "Please answer in your own words, on one device, and stay on this screen. We note if you leave the screen or paste text.",
@@ -107,10 +107,10 @@ export const TERMS = {
   statements: START_SCREEN.filter(Boolean),
   checkbox_label: "I agree, and the answers will be my own.",
   voice_checkbox_label:
-    "I agree that, if I speak, my voice will be changed into text and then deleted automatically. The text will be used as my answer for this job.",
-  consent_version: "2026-12-30.1",
-  privacy_policy_version: "2026-12-30",
-  terms_version: "2026-12-30",
+    "I agree to use my voice on these terms. If you speak, your browser changes your voice into text. Depending on your device, this happens on your computer or through the speech service of Google (Chrome) or Apple (Safari), under their terms. Vivekium receives and stores only the text.",
+  consent_version: "2027-01-01.1",
+  privacy_policy_version: "2027-01-01",
+  terms_version: "2027-01-01",
 };
 
 /** An assessment begun in an earlier format starts again as an AI interview

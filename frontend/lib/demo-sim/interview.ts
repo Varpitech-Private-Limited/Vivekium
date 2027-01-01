@@ -219,7 +219,6 @@ export interface AnswerRecord {
   main: string;
   extra?: string;
   extraKind?: "follow_up" | "redirect";
-  input: "typed" | "voice" | "mixed";
   /** The guardrail label of each candidate message on this question, in order. */
   labels: Label[];
 }

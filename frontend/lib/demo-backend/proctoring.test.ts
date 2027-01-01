@@ -6,17 +6,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CLIENT_EVENTS } from "@/lib/proctoring/catalog";
-import { CLOSING, EVENTS, SAME_ACT_MS, SILENCE_MS, isShown, numberWord, proctoringSection, secondsPhrase, wholeAnswerAtOnce, type MonitoringEvent } from "./proctoring";
+import { CLOSING, EVENTS, SAME_ACT_MS, SILENCE_MS, isShown, numberWord, proctoringSection, secondsPhrase, type MonitoringEvent } from "./proctoring";
 import { RULES } from "./handlers/candidate-assessment";
 
 const source = (file: string) => readFileSync(resolve(process.cwd(), "../backend/app", file), "utf-8").replace(/\r\n/g, "\n");
 /** The file with its adjacent string literals joined, as Python reads them. */
 const phrasing = source("services/proctoring/phrasing.py").replace(/"\s*\n\s*f?"/g, "");
 const at = (second: number) => new Date(Date.UTC(2026, 11, 28, 5, 2, second)).toISOString();
-const behaviour = (keys: number[]) => ({
-  keydown_offsets_ms: keys, backspace_offsets_ms: [], blocked_action_count: 0, focus_ms: 0, mouse_samples: 0,
-  mouse_path_px: 0, mouse_idle_ms: 0, mouse_clicks: 0, option_click_offsets_ms: [], scroll_events: 0,
-});
 
 describe("the product's words", () => {
   it("are used for every fact, the closing line and what the candidate is told", () => {
@@ -34,9 +30,6 @@ describe("the product's words", () => {
     const settings = source("core/config.py");
     expect(settings).toContain(`proctoring_attempt_merge_seconds: int = ${SAME_ACT_MS / 1000}\n`);
     expect(settings).toContain(`proctoring_heartbeat_gap_seconds: int = ${SILENCE_MS / 1000}\n`);
-    for (const limit of ["low_ratio_min_length: int = 150", "low_ratio_threshold: float = 0.85", "quick_answer_gap_seconds: int = 90", "quick_answer_min_chars: int = 100", "quick_answer_max_seconds: int = 20"]) {
-      expect(settings).toContain(`proctoring_${limit}\n`);
-    }
     expect(settings).not.toContain("proctoring_max_warnings");
   });
 
@@ -55,18 +48,9 @@ describe("what is noted", () => {
     [{ type: "BLOCKED_ACTION_ATTEMPTED", action: "copy" }, false],
     [{ type: "ABUSIVE_INPUT" }, false],
     [{ type: "FAST_TEXT_ENTRY" }, false],
+    [{ type: "WHOLE_ANSWER_AT_ONCE" }, false],
     [{ type: "CAMERA_PERMISSION_LOST" }, false],
   ])("%o: %s", (event, shown) => expect(isShown({ ...event, at: at(0) })).toBe(shown));
-
-  it("a whole answer appearing at once, and never fast typing", () => {
-    const steady = Array.from({ length: 400 }, (_, index) => index * 15);
-    expect(wholeAnswerAtOnce(behaviour(steady), 400)).toBe(false);
-    expect(wholeAnswerAtOnce(behaviour(steady.slice(0, 20)), 600)).toBe(true);
-    const afterWait = [1_000, ...Array.from({ length: 120 }, (_, index) => 96_000 + index * 100)];
-    expect(wholeAnswerAtOnce(behaviour(afterWait), 121)).toBe(true);
-    const thought = [1_000, ...Array.from({ length: 120 }, (_, index) => 96_000 + index * 400)];
-    expect(wholeAnswerAtOnce(behaviour(thought), 121)).toBe(false);
-  });
 });
 
 describe("the notes section", () => {
@@ -82,7 +66,6 @@ describe("the notes section", () => {
     const section = proctoringSection(events);
     expect(section.checks.map((check) => [check.label, check.status])).toEqual([
       ["Screen and browser", "Left the conversation screen twice, for forty-seven seconds in total. Tried to paste text into an answer once."],
-      ["Answer patterns", "A whole answer appeared at once."],
       ["Monitoring", "Complete for the whole session."],
     ]);
     expect(section.events.map(({ label, detail }) => `${label}. ${detail}`)).toEqual([
@@ -90,7 +73,6 @@ describe("the notes section", () => {
       "Left the conversation window. eight seconds. Noted",
       "Left the conversation window. thirty-one seconds. Noted",
       "Tried to paste text. Momentary. Noted",
-      "A whole answer appeared at once. Momentary. Noted",
     ]);
     expect(section.review_note).toBe(CLOSING);
     expect(JSON.stringify(section)).not.toMatch(/camera|warn|suspicious|cheat|fail|\u2014/i);

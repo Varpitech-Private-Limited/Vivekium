@@ -95,6 +95,7 @@ The employer allows extra time before the start (`PUT /api/v2/pipeline/applicati
 - Detection: `conversation_guardrails.inspect_answer` (deterministic) flags; `answer_classification.classify` (model) confirms. Only a confirmed violation is labelled. Every answer is screened; every turn on one question is screened together (the main answer, every stored follow-up answer and the new one), so an attempt split across turns is held, before the agent reads anything.
 - The screen fails closed, as before: an attempt that cannot be located or removed, or a whole that cannot be screened, holds the question (`needs_review = "not_assessed"`, only the marker kept). Each detected attempt logs `interview.injection_attempt ...` with no answer text.
 - Injected text is neutralised before any model sees it (writer, agent, classifier, grader). The stored message keeps the original for the transcript, credential-redacted.
+- Spoken and typed words are not told apart: `respond` carries no `input`, and no note judges how an answer was written.
 
 ### 4.6 Models
 
@@ -159,12 +160,23 @@ Proctoring (`/api/v2/proctoring/...`): `config` returns the rewritten `candidate
 
 ## 7. Voice
 
-Owner, 2027-01-01; built, not yet released. The browser turns speech into text and the server receives the text only: [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md), "Speaking an answer". On the server:
+Owner, 2027-01-01; built, not yet released. The candidate's own browser turns speech into text; the server receives the text only, and Vivekium calls and pays for no speech service. What the candidate sees: [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md), "Speaking an answer".
 
+In the browser:
+
+- **The recogniser** (`frontend/lib/assessment/recogniser.ts`) wraps the Web Speech API and holds no React. Language `en-IN`, `continuous` and `interimResults` on, a new recognition object for every session. It recognises on the computer only when `available()` says the language is already there, and never downloads a pack; otherwise the browser uses Google's or Apple's service. `voice_terms` become `phrases` only on the computer, with one retry without them.
+- **Sessions end by themselves** (silence, a time limit). `end` starts the next one; four in a row without a word stop the mic with `no-speech` or `network`. Three or more words repeated across the join are dropped.
+- **The words** (`lib/assessment/spoken-words.ts`) go to the caret, or to the end if the box was not touched. What the candidate types, before or during, is never overwritten, and the longest answer allowed stops the mic.
+- **Failures** are one sentence each in `components/assessment/mic-button.tsx`, reported once.
+- **Not proven:** no automated browser recognises speech, so the microphone itself is checked by a person with [../verification/VOICE_MIC_TEST_SHEET.md](../verification/VOICE_MIC_TEST_SHEET.md).
+
+On the server:
+
+- **The browser gate** is one rule in `services/browser_policy.py` and `frontend/lib/proctoring/browser.ts`.
 - `turns.view` offers the mic (`voice_input_available`) on `VOICE_INPUT_ENABLED` and `assessment_consent.voice_agreed`, and the terms (`turns.voice_terms`) from `assessment_contract.load_contract_for_conversation`. A contract that cannot be read costs the terms (logged), never the interview.
-- `interview_telemetry.record_voice_failure` stores a failure. No migration: it is a row of `telemetry_events`.
+- `interview_telemetry.record_voice_failure` stores a failure as a row of `telemetry_events`.
 - `voice_audio` and the sweep `pickready.reconcile_interviews` close what interviews before the release left open. The row lock and `deleted_at` make one caller close a row, and only a row whose review had opened asks for the grading, so an interview is graded and charged once however often the sweep runs.
-- Sarvam through the relay and the Transcribe fallback still answer a page opened before the release, for a candidate who agreed to version 2 of the voice words. Their design is in Git (`git show d600301e:docs/architecture/AI_INTERVIEW_DESIGN.md`, section 7); release 2 deletes them ([../operations/VOICE_RELEASE_2_REMOVAL.md](../operations/VOICE_RELEASE_2_REMOVAL.md)).
+- **The old speech routes** (Sarvam through the relay, Transcribe as its fallback) answer only a page opened before the release, for a candidate who agreed to version 2 of the voice words. Nothing in the frontend calls them. Their design is in Git (`git show d600301e:docs/architecture/AI_INTERVIEW_DESIGN.md`, section 7); release 2 deletes them ([../operations/VOICE_RELEASE_2_REMOVAL.md](../operations/VOICE_RELEASE_2_REMOVAL.md)).
 
 ## 8. Assessments already in progress
 

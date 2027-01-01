@@ -2,7 +2,7 @@
 
 **Status:** current in code from 2026-12-28 (owner, build document section 5, "Fair checks, without a camera", and section 1 items 6 and 10); not yet released. The file keeps its name because the register links to it. What it replaced: [../history/removal-proctoring-warnings-2026-12-28.md](../history/removal-proctoring-warnings-2026-12-28.md); the second-voice check (W-129): [../history/removal-second-voice-2026-12-28.md](../history/removal-second-voice-2026-12-28.md). Earlier: released W-106 on 2026-12-25 ([evidence](../verification/AI_INTERVIEW_RELEASE_2026-12-25.md)): no camera, no recording, no device pause.
 
-Current behaviour in one paragraph: the notes record facts only, on desktop Chrome or Safari on a Mac: how many times and for how many seconds the candidate left the screen, paste attempts and a second device. A note never warns the candidate, never ends the conversation and never changes a grade. How an answer was made, typed or spoken, fast or slow, is not noted (owner, 2027-01-01: [../history/removal-server-speech-2027-01-01.md](../history/removal-server-speech-2027-01-01.md)). There is no camera and no recording; the microphone is used only by the browser to turn a spoken answer into text.
+Current behaviour in one paragraph: the notes record facts only, in Google Chrome on a desktop or laptop or Safari on a Mac: how many times and for how many seconds the candidate left the screen, paste attempts and a second device. Spoken and typed words are not told apart, and no note judges how or how fast an answer was written (owner, 2027-01-01: [../history/removal-server-speech-2027-01-01.md](../history/removal-server-speech-2027-01-01.md)). A note never warns the candidate, never ends the conversation and never changes a grade. There is no camera and no recording; the microphone is used only for spoken answers, which the candidate's own browser turns into text; no sound reaches Vivekium.
 
 ## The principles, and where each one is enforced
 
@@ -50,7 +50,24 @@ The candidate sees no warning and no count: the indicator says "Conversation not
 
 - JavaScript fullscreen is asked for, and `navigator.keyboard.lock()` is called where the browser has it.
 - Copy, cut, paste, drop, right click and every Ctrl, Alt and Meta shortcut the page can intercept are refused; arrows, Backspace, Delete and Shift work. A refused shortcut is not noted.
+- Words the browser's speech recognition adds to the answer box are written by the page itself, raise no paste event and are never noted; a real paste still is (`assessment-conversation.test.tsx`, "the lockdown beside the mic").
 - A web page cannot block Alt+Tab, the Windows key or Ctrl+Alt+Del in every case. No screen claims it can.
+
+### Safari on a Mac
+
+**Status:** current in code, **not tested on a real Mac**. What follows is read from the code and from the browsers' own documents ([../verification/VOICE_BROWSER_RESEARCH_2027-01-01.md](../verification/VOICE_BROWSER_RESEARCH_2027-01-01.md)); the real check is [../verification/VOICE_MIC_TEST_SHEET.md](../verification/VOICE_MIC_TEST_SHEET.md).
+
+| Rule | On Safari |
+|---|---|
+| Full screen, and noting that it was left | Asked for and noted as in Chrome (the standard names exist from Safari 16.4) |
+| Keyboard lock (`navigator.keyboard.lock`) | **Cannot be enforced.** Safari does not have it, so Escape leaves full screen at once. Leaving is still noted |
+| Cmd+Tab, Cmd+Space, Mission Control, Spaces and Stage Manager | **Cannot be blocked** in any browser on a Mac. The focus loss they cause is noted |
+| Cmd+Q, Cmd+W, Cmd+T, Cmd+N and the three finger swipe | **Cannot be relied on.** Safari may act on them before the page sees them. Leaving the page is noted by its heartbeat |
+| A second screen (`window.screen.isExtended`) | **Cannot be seen.** Safari does not have it, so no "second screen" fact comes from a Mac with Safari. A second browser or computer is still noted by the server |
+| Copy, cut, paste, drop, right click, selection | The same page events as in Chrome |
+| Dictation by macOS (the microphone key) | **Cannot be told apart** from typing, and need not be: speaking is allowed |
+
+Safari may show its question about speech recognition or the microphone when the candidate first presses the mic. If that takes the page out of focus or out of full screen, it is noted as leaving the screen; whether it does is step 6 of the test sheet.
 
 ## The pause record
 

@@ -522,7 +522,7 @@ function Conversation({ value }: { value: VHintReport["questions_answers"] }) {
         {value.items.map((item) => (
           <li key={item.ref} className="break-inside-avoid border-t border-border py-3.5 first:border-t-0 first:pt-0">
             <p className="text-body-sm font-semibold text-muted-foreground">
-              {item.ref}. {item.kind} · {item.mode}
+              {item.ref}. {[item.kind, item.mode].filter(Boolean).join(" · ")}
             </p>
             <p className="mt-0.5 text-body font-semibold text-ink">{item.question}</p>
             <p className={cn(PALE, "mt-1.5 whitespace-pre-line break-words px-3.5 py-2.5 text-body")}>

@@ -258,14 +258,14 @@ describe("system check", () => {
 
   it("shows the server's sentence when the server refuses the browser at the session", async () => {
     createSession.mockRejectedValue(
-      new ApiError(422, { detail: { code: "unsupported_browser" } }, "Use Chrome or Edge on a computer.")
+      new ApiError(422, { detail: { code: "unsupported_browser" } }, "Use Google Chrome, or Safari on a Mac.")
     );
     runSystemCheck.mockResolvedValue(outcome(true));
     renderShell();
     await agree();
     fireEvent.click(await screen.findByRole("button", { name: /Start the interview/i }));
     expect(await screen.findByTestId("unsupported-browser")).toBeTruthy();
-    expect(screen.getByText("Use Chrome or Edge on a computer.")).toBeTruthy();
+    expect(screen.getByText("Use Google Chrome, or Safari on a Mac.")).toBeTruthy();
     expect(screen.queryByText("The first question")).toBeNull();
   });
 });

@@ -2,16 +2,16 @@
  * The system check: four rows, each answered with a plain-language fix when
  * it fails. Browser, fullscreen and the connection must pass before the
  * interview starts. The microphone is optional and informational: without it
- * the candidate types, and the mic button is simply not offered. No video
+ * the candidate types, and the mic button says why it cannot listen. No video
  * device is ever asked for.
  *
  * The microphone is asked for here, once, so the permission prompt appears
  * before fullscreen rather than in the middle of the interview, which would
- * take the page out of fullscreen. Its stream is stopped at once; the mic
- * button opens its own when the candidate speaks.
+ * take the page out of fullscreen. Its stream is stopped at once; the browser's
+ * own speech recognition opens the microphone when the candidate speaks.
  */
 import { type DeviceContextIn, type SystemCheckIn } from "./api";
-import { isSupportedBrowser } from "./browser";
+import { BROWSER_REFUSED, isSupportedBrowser } from "./browser";
 import { isExtended } from "./displays";
 import { isFullscreenSupported } from "./focus";
 
@@ -28,7 +28,7 @@ export interface CheckRow {
 }
 
 export const CHECK_LABELS: Record<CheckKey, string> = {
-  browser_supported: "Chrome or Microsoft Edge on a desktop or laptop computer",
+  browser_supported: "Google Chrome on a desktop or laptop computer, or Safari on a Mac",
   fullscreen_supported: "Fullscreen supported",
   network: "Connection to Vivekium",
   microphone: "Microphone (optional)",
@@ -39,12 +39,11 @@ export const CHECK_ORDER: CheckKey[] = ["browser_supported", "fullscreen_support
 const OPTIONAL: ReadonlySet<CheckKey> = new Set<CheckKey>(["microphone"]);
 
 export const FIX_INSTRUCTIONS = {
-  browser:
-    "This interview works only in Chrome or Microsoft Edge on a desktop or laptop computer. Open this link there to continue.",
+  browser: BROWSER_REFUSED,
   fullscreen:
-    "This browser cannot enter fullscreen. Use a current version of Chrome or Microsoft Edge, not an embedded or in-app browser.",
+    "This browser cannot enter fullscreen. Use a current version of Google Chrome, or of Safari on a Mac, not an embedded or in-app browser.",
   network: "We could not reach Vivekium. Check your internet connection, then check again.",
-  microphone: "You can type your answers; the microphone is optional.",
+  microphone: "You can type your answers. To speak them, allow the microphone for this page in your browser, then check again.",
 } as const;
 
 export type CheckResults = Record<CheckKey, boolean>;
@@ -90,7 +89,7 @@ function deviceContext(win: Window): DeviceContextIn {
 }
 
 /** Ask for the microphone and let it go at once. False when there is none or
- *  the candidate said no; both only hide the mic button. */
+ *  the candidate said no; neither stops the interview. */
 export async function microphoneAvailable(nav: Navigator): Promise<boolean> {
   if (!nav.mediaDevices || typeof nav.mediaDevices.getUserMedia !== "function") return false;
   try {

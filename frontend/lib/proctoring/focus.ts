@@ -20,9 +20,9 @@
  * requests it on its own; the shell calls `requestFullscreen` from the Start
  * button and from the "Return to fullscreen" button. Each time fullscreen is
  * entered the keyboard lock is asked for where the browser has it
- * (`navigator.keyboard.lock`, Chrome and Edge in fullscreen): it lets the page
- * see shortcuts such as Ctrl+W that the browser would otherwise take. It is
- * not available everywhere and the interview does not depend on it.
+ * (`navigator.keyboard.lock`, Chrome in fullscreen): it lets the page see
+ * shortcuts such as Ctrl+W that the browser would otherwise take. Safari does
+ * not have it, and the interview does not depend on it.
  *
  * The shell is told when fullscreen is left or entered (`onFullscreenChange`)
  * and when the candidate came back from another tab or window

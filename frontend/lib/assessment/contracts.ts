@@ -11,8 +11,7 @@
  *   InterviewOut         POST links/{id}/start and conversations/{id}/respond
  *   RespondBody          the respond body
  *   DraftBody            the PUT conversations/{id}/draft body
- *   VoiceStreamOut       POST conversations/{id}/voice/stream
- *   VoiceLimitBody       POST conversations/{id}/voice/limit
+ *   VoiceFailureBody     POST links/{id}/voice-failures
  *   AnswerBehaviour      schemas AnswerBehaviourIn
  *
  * THE SERVER OWNS THE CLOCK. The interview arrives with its deadline and the
@@ -20,6 +19,8 @@
  * instants and nothing the client measures is ever sent back as time.
  */
 
+import type { AssessmentBrowser } from "@/lib/proctoring/browser";
+import type { VoiceFailureCode } from "./recogniser";
 
 export type QuestionType =
   | "evidence_based"
@@ -146,10 +147,10 @@ export interface CoverageProgress {
   total: number;
 }
 
-/** Seconds to think, to speak and to type for the turn on screen. */
+/** Seconds to think, then to answer by speaking or typing (`type`), for the
+ *  turn on screen. */
 export interface TurnTiming {
   think: number;
-  speak: number;
   type: number;
 }
 
@@ -183,20 +184,19 @@ export interface InterviewOut {
   /** The draft the server holds for the current turn. */
   draft: string | null;
   clock: InterviewClock;
-  /** Whether the mic is offered at all (streaming is switched on). */
+  /** Whether the mic is offered: voice is switched on and consented to. */
   voice_input_available: boolean;
+  /** Short technical terms from the job that the browser's recognition is
+   *  told to expect, where it can be told. May be empty. */
+  voice_terms: string[];
   termination_message: string | null;
 }
 
-/** How the answer on screen was written. Only `typed` answers feed the
- *  server's typing rules, so words added by voice never count as typing. */
-export type InputSource = "typed" | "voice" | "mixed";
-
-/** The body of POST /conversations/{id}/respond. */
+/** The body of POST /conversations/{id}/respond. Spoken and typed words are
+ *  not told apart. */
 export interface RespondBody {
   turn_seq: number;
   answer: string;
-  input: InputSource;
   behaviour?: AnswerBehaviour;
 }
 
@@ -207,42 +207,11 @@ export interface DraftBody {
   answer: string;
 }
 
-/** POST /conversations/{id}/voice/stream (AI_INTERVIEW_DESIGN section 7):
- *  a Sarvam relay session (primary) or a short lived presigned WebSocket URL
- *  for Amazon Transcribe streaming (fallback). A response without `provider`
- *  is Transcribe. */
-export interface TranscribeStreamOut {
-  provider?: "transcribe";
-  url: string;
-  expires_at: string;
-  max_seconds: number;
-  language_code: string;
-  sample_rate: number;
-}
-
-export interface SarvamStreamOut {
-  provider: "sarvam";
-  session_id: string;
-  events_url: string;
-  /** Single-use; sent as the `X-Voice-Token` header, never in a URL. */
-  events_token: string;
-  audio_url: string;
-  max_seconds: number;
-  sample_rate: number;
-}
-
-export type VoiceStreamOut = TranscribeStreamOut | SarvamStreamOut;
-
-/** The body of POST voice/stream: empty, or a request for Transcribe after
- *  the relay failed. */
-export interface VoiceStreamBody {
-  provider?: "transcribe";
-}
-
-/** POST /conversations/{id}/voice/limit. */
-export interface VoiceLimitBody {
-  reason: "aws_limit" | "stream_error" | "sarvam_error";
-  code?: string;
+/** POST links/{id}/voice-failures: why the browser's speech to text stopped.
+ *  Never words, never sound. */
+export interface VoiceFailureBody {
+  code: VoiceFailureCode;
+  browser: AssessmentBrowser;
 }
 
 /** A blocked clipboard or drag action inside an answer field. The same

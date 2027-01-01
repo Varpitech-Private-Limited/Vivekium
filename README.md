@@ -40,7 +40,7 @@ Next.js 16 frontend, FastAPI backend, Firebase identity, PostgreSQL with pgvecto
 | Database | PostgreSQL with pgvector (Aurora Serverless v2 in production, version 17 everywhere), row-level security per tenant |
 | Shared state | DynamoDB (`core/kv.py`): rate limiting, auth sessions, the proctoring counter, background run status, caches |
 | AI | One vendor, three endpoints: `gpt-6.1-terra` (judge and write), `gpt-6-luna` (extract and classify), `voyage-4` (embeddings), routed through `services/llm_router` with per-task timeouts, budgets and a circuit breaker |
-| Speech | Amazon Transcribe streaming (`en-IN`, `ap-south-1`) from the browser on a URL the backend presigns; no audio is stored |
+| Speech | The candidate's own browser (Web Speech API, `en-IN`): on the computer, or through Google (Chrome) or Apple (Safari). No sound reaches Vivekium |
 | Auth | Firebase Authentication (Google or email and password) plus session cookies backed by a server-side session record |
 | Payments | Razorpay Orders for the plans; the price list comes from the billing API |
 | Email | Google Workspace SMTP relay with Amazon SES as failover, company mailboxes by OAuth (`noreply@vivekium.com` for security codes, `contact@vivekium.com` for other platform mail and as the recorded fallback) |
