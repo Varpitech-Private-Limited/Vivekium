@@ -14,7 +14,7 @@ import { Label } from "@/components/ui/label";
 /** Under the email box wherever a candidate creates an account (owner, 2026-12-31). */
 export function UsernameNotice({ id }: { id: string }) {
   return (
-    <div id={id} className="mt-3 space-y-1 rounded-xl bg-violet-50 px-5 py-4">
+    <div id={id} className="!mt-3 space-y-1 rounded-xl bg-violet-50 px-5 py-4">
       <p className="font-semibold text-ink">Your email is your username</p>
       <p>
         Please use the same email address on which the employer contacted you about this job. It will remain your

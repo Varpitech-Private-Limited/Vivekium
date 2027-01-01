@@ -204,7 +204,7 @@ async def resolve_invitation(
 
     account = await session.get(User, user.user_id)
     signed_in_email = account.email if account else None
-    if not assessment_invite.emails_match(invited_email, signed_in_email):
+    if account is None or not assessment_invite.emails_match(invited_email, signed_in_email):
         # Never silently attach the assessment to whoever happens to be signed
         # in. Both addresses are reported (one masked) because "wrong account"
         # with no way to tell which account is right is an unactionable error.
@@ -255,7 +255,7 @@ async def resolve_invitation(
     # The holder of the signed link, signed in with the address it was mailed
     # to, owns this application even when the account has another record (a
     # password account Firebase has not verified links to nothing by email).
-    if not await candidate_identity.claim_invited_link(session, user.user_id, link):
+    if not await candidate_identity.claim_invited_link(session, account, link):
         return _invite_out("gone", **context)
 
     # REMOVED 2026-09-24: the six-month classification that explained a

@@ -22,7 +22,7 @@ from app.models.candidate import Candidate, JobCandidateLink
 from app.models.enums import Role
 from app.models.user import User
 from app.schemas.auth import CandidateSignUpIn
-from app.services import assessment_invite, candidate_identity, rate_limit
+from app.services import assessment_invitations, assessment_invite, candidate_identity, rate_limit
 from app.services.phone_numbers import canonical_mobile
 
 #: The owner's own words. Never with the address it belongs to.
@@ -119,8 +119,8 @@ async def _invited_record(session: AsyncSession, token: str, email: str) -> Cand
     record = await session.get(Candidate, link.candidate_id) if link is not None else None
     # The hiring team corrected the address after this link was sent: the old
     # link makes no account.
-    if record is None or not assessment_invite.emails_match(
-        email, link.assessment_email or record.email
+    if link is None or record is None or await assessment_invitations.address_replaced(
+        session, link, email
     ):
         raise HTTPException(status_code=422, detail=INVITE_UNUSABLE_DETAIL)
     return record

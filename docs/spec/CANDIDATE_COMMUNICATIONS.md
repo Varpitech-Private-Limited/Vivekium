@@ -57,13 +57,28 @@ candidate record is the `candidates` row whose `user_id` is theirs.
 `email = users.email` at request time hands a password sign-up that typed
 somebody else's address the record a recruiter sourced for that somebody.
 
-**Records are never merged.** When a verified applicant applies to a job on
-which an UNLINKED record with the same address holds a `sourced` link, that
-one link is re-pointed to the applicant (`rehome_sourced_link`, audited
-`candidate_link_rehomed`) and then moved `sourced -> applied` through
-`hiring_pipeline.apply_transition`. The old record, its profile and its feed
-rows stay as history. Twenty-odd tables reference `candidates.id`, so a bulk
-merge on live data is erasure-grade risk for a problem one link solves.
+**Records are never merged; one company's rows move.** A company cannot see the
+record of a person it has no application from, so its upload makes a second,
+unlinked record for the same address. `candidate_identity.move_company_rows`
+moves what that ONE company holds (applications, the resumes they use, message
+threads; with them the mail and updates of those applications) to the account's
+record, each application audited `candidate_link_rehomed`:
+
+- at every VERIFIED sign-in, for every company;
+- when the holder of a company's signed invitation opens it, for that company
+  only, whether or not Firebase verified the address, and also when the person
+  was signed in all along;
+- when a verified applicant applies to a job that holds a `sourced` link, which
+  then moves `sourced -> applied` through `hiring_pipeline.apply_transition`.
+
+A job the account is already on keeps both applications. Twenty-odd tables
+reference `candidates.id`, so a bulk merge on live data is erasure-grade risk.
+
+**What a company sees.** A record a company uploaded is shown to that company
+alone. When a second company has an application on it, the record becomes the
+person's (`open_to_company`): it carries the name the person gave, and a phone
+number only when it is the person's own, so nothing one company typed reaches
+another. Resumes stay visible to the company that uploaded them only.
 
 **One candidate, one account (owner 2026-12-31, section 11).** One email, one
 mobile number, one account. `services/candidate_signup.check` decides before a
@@ -104,9 +119,10 @@ goes to Login, Candidate side, with the email filled in from the resolver's
 answer and never from a URL; signing in or creating an account returns to the
 invitation, which opens that job's assessment. When the account's record is not
 the one the company invited (a password account Firebase has not verified),
-that one application moves to it (`candidate_identity.claim_invited_link`,
+that company's applications move to it (`candidate_identity.claim_invited_link`,
 audited `candidate_link_rehomed`): holding the mailed link is the proof of the
-address. So the company's email log and messages show the link without its token.
+address. A link sent to an address the hiring team has since corrected fills in
+nothing, makes no account and opens nothing (`address_replaced`). So the company's email log and messages show the link without its token.
 
 **Sign-in is Google or email and password for a candidate.** Phone sign-in is
 removed (owner ruling); `users.phone` survives as contact data.

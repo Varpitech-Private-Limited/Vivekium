@@ -2209,6 +2209,7 @@ async def apply_to_job(
             detail="Attach a resume file or set reuse_previous=true (FR-6.2)",
         )
 
+    await candidate_identity.open_to_company(session, candidate, job.tenant_id)
     source = _application_source(application_source)
     profile = Profile(
         candidate_id=candidate.id,

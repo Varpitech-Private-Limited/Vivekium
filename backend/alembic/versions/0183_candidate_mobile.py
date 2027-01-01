@@ -1,7 +1,7 @@
 """One candidate, one mobile number, one account.
 
 Revision ID: 0183_candidate_mobile
-Revises: 0178_retention_consent
+Revises: 0182_demo_message
 
 Owner change document of 2026-12-31, section 11. Additive only.
 
@@ -23,7 +23,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0183_candidate_mobile"
-down_revision = "0178_retention_consent"
+down_revision = "0182_demo_message"
 branch_labels = None
 depends_on = None
 

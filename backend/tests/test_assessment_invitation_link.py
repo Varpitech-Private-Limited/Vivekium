@@ -239,7 +239,7 @@ def _world(
         Candidate: SimpleNamespace(email="Asha@Example.com"),
         Job: job,
         Tenant: SimpleNamespace(name="Northwind"),
-        User: SimpleNamespace(email=signed_in_email),
+        User: SimpleNamespace(id=uuid.uuid4(), email=signed_in_email),
     }
     convo = (
         SimpleNamespace(

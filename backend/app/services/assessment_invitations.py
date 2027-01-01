@@ -59,12 +59,10 @@ from dataclasses import dataclass, field
 from typing import Any
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, text, update
+from sqlalchemy import text, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 
-from app.models.candidate import Candidate, JobCandidateLink, Profile
-from app.models.conversation import Conversation
+from app.models.candidate import Candidate, JobCandidateLink
 from app.models.dual_mode import MODE_CONVERSATIONAL
 from app.models.email_log import EMAIL_TYPE_ASSESSMENT_INVITATION
 from app.models.enums import Role
@@ -564,61 +562,13 @@ async def _change_address(
         )
         session.add(target)
         await session.flush()
-    uploaded = (Profile.candidate_id == candidate_id, Profile.source_tenant_id == tenant_id)
-    # First, while this company's application still lets it see the old record.
-    await session.execute(
-        update(Candidate)
-        .where(Candidate.id == candidate_id, Candidate.main_profile_id.in_(select(Profile.id).where(*uploaded)))
-        .values(main_profile_id=None)
-        .execution_options(synchronize_session="fetch")
-    )
-    other = aliased(JobCandidateLink)
-    moved = set(
-        (
-            await session.execute(
-                update(JobCandidateLink)
-                .where(
-                    JobCandidateLink.tenant_id == tenant_id,
-                    JobCandidateLink.candidate_id == candidate_id,
-                    ~select(other.id)
-                    .where(other.job_id == JobCandidateLink.job_id, other.candidate_id == target.id)
-                    .correlate(JobCandidateLink)
-                    .exists(),
-                )
-                .values(candidate_id=target.id, assessment_email=None)
-                .returning(JobCandidateLink.id)
-                .execution_options(synchronize_session="fetch")
-            )
-        ).scalars()
+    moved, resumes = await candidate_identity.move_company_rows(
+        session, tenant_id=tenant_id, source_id=candidate_id, target_id=target.id
     )
     if link_id not in moved:
         raise InvitationRefused(409, TAKEN_DETAIL)
-    resumes = (
-        await session.execute(
-            update(Profile)
-            .where(
-                *uploaded,
-                # A resume a remaining application still uses stays with it.
-                ~select(JobCandidateLink.id)
-                .where(
-                    JobCandidateLink.profile_id == Profile.id,
-                    JobCandidateLink.candidate_id == candidate_id,
-                )
-                .correlate(Profile)
-                .exists(),
-            )
-            .values(candidate_id=target.id)
-            .returning(Profile.id, Profile.created_at)
-            .execution_options(synchronize_session="fetch")
-        )
-    ).all()
     if target.main_profile_id is None and resumes:
         target.main_profile_id = max(resumes, key=lambda row: row.created_at).id
-    await session.execute(
-        update(Conversation)
-        .where(Conversation.tenant_id == tenant_id, Conversation.candidate_id == candidate_id)
-        .values(candidate_id=target.id)
-    )
     await session.flush()
     return "application"
 

@@ -406,7 +406,7 @@ async def test_an_application_somebody_else_signed_in_to_is_never_taken(
                 await session.execute(
                     update(JobCandidateLink)
                     .where(JobCandidateLink.id == link_id)
-                    .values(candidate_id=holder.candidate_id)
+                    .values(candidate_id=holder.candidate_id, assessment_email=invited)
                 )
         out = await _open_invitation(factory, token, made.user.id)
         assert (out.state, out.redirect_to) == ("gone", None)
