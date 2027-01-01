@@ -6,10 +6,10 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { Briefcase, FileText, Users } from "lucide-react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const place = vi.hoisted(() => ({ path: "/org/hiring-team", replace: vi.fn() }));
+const place = vi.hoisted(() => ({ path: "/org/hiring-team", client: vi.fn() }));
 vi.mock("next/navigation", () => ({
   usePathname: () => place.path,
-  useRouter: () => ({ replace: place.replace, push: vi.fn() }),
+  useRouter: () => ({ replace: place.client, push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
 const session = vi.hoisted(() => ({
@@ -79,13 +79,17 @@ describe("AppShell without a session", () => {
     ["/org/jobs", "/company/login?next=%2Forg%2Fjobs"],
     ["/portal/updates", "/login?next=%2Fportal%2Fupdates"],
     ["/bd/customers", "/login?next=%2Fbd%2Fcustomers"],
-  ])("sends %s to the sign-in page of that account, and back after it", (path, expected) => {
+  ])("sends %s to the sign-in page of that account with a full load, and back after it", (path, expected) => {
     const signedIn = { ...session };
+    const real = window.location;
+    const replace = vi.fn();
     place.path = path;
-    window.history.replaceState(null, "", path);
+    Object.defineProperty(window, "location", { configurable: true, value: { pathname: path, search: "", replace } });
     Object.assign(session, { user: null, loading: false });
     render(<AppShell title="Workspace" nav={NAV}><p>content</p></AppShell>);
-    expect(place.replace).toHaveBeenCalledWith(expected);
+    expect(replace).toHaveBeenCalledWith(expected);
+    expect(place.client).not.toHaveBeenCalled();
+    Object.defineProperty(window, "location", { configurable: true, value: real });
     Object.assign(session, signedIn);
     place.path = "/org/hiring-team";
   });

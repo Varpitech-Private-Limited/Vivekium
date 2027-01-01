@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import {
   Building2,
@@ -272,7 +272,6 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
   const { user, loading, logout } = useAuth();
   const [open, setOpen] = React.useState(false);
 
@@ -328,9 +327,11 @@ export function AppShell({
         typeof window === "undefined"
           ? pathname
           : window.location.pathname + window.location.search;
-      router.replace(withNext(signInPath(pathname), here));
+      // A full load: sign-in is on the other host, which a client-side
+      // navigation is refused (lib/cross-host-links.test.ts).
+      window.location.replace(withNext(signInPath(pathname), here));
     }
-  }, [loading, user, router, pathname]);
+  }, [loading, user, pathname]);
 
   // Close the mobile sheet whenever the route changes, otherwise it stays open
   // over the page the user just navigated to.
