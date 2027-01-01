@@ -64,9 +64,12 @@ const NO_HOOKS: ProctoringFieldHooks = {
 
 export function ProctoringShell({
   linkId,
+  voiceAgreed = false,
   children,
 }: {
   linkId: string;
+  /** The candidate ticked the voice consent on this page. */
+  voiceAgreed?: boolean;
   children: React.ReactNode;
 }) {
   const [phase, setPhase] = React.useState<Phase>("consenting");
@@ -141,7 +144,7 @@ export function ProctoringShell({
     setCheckError(null);
     outcome.current = null;
     try {
-      const result = await runSystemCheck(() => fetchClientConfig(linkId));
+      const result = await runSystemCheck(() => fetchClientConfig(linkId), voiceAgreed);
       outcome.current = result;
       setRows(result.rows);
     } catch (error) {
@@ -153,7 +156,7 @@ export function ProctoringShell({
       running.current = false;
       setChecking(false);
     }
-  }, [config, linkId]);
+  }, [config, linkId, voiceAgreed]);
 
   /**
    * The check runs when the phase reaches it AND the thresholds have arrived,

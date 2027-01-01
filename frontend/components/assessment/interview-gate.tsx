@@ -75,7 +75,7 @@ function Waiting({ readiness }: { readiness: InterviewReadiness & { state: keyof
   );
 }
 
-export function InterviewGate({ linkId }: { linkId: string }) {
+export function InterviewGate({ linkId, voiceAgreed = false }: { linkId: string; voiceAgreed?: boolean }) {
   const [gate, setGate] = React.useState<Gate>({ kind: "loading" });
   const path = `/api/v2/assessments/conversations/links/${linkId}/readiness`;
 
@@ -160,7 +160,7 @@ export function InterviewGate({ linkId }: { linkId: string }) {
     );
   }
   return (
-    <ProctoringShell linkId={linkId}>
+    <ProctoringShell linkId={linkId} voiceAgreed={voiceAgreed}>
       <AssessmentConversation linkId={linkId} />
     </ProctoringShell>
   );

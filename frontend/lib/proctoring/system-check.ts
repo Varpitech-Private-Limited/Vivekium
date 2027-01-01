@@ -10,8 +10,10 @@
  * take the page out of fullscreen. Its stream is stopped at once; the browser's
  * own speech recognition opens the microphone when the candidate speaks.
  */
+import { LANGUAGE, browserSpeech } from "@/lib/assessment/recogniser";
+
 import { type DeviceContextIn, type SystemCheckIn } from "./api";
-import { BROWSER_REFUSED, isSupportedBrowser } from "./browser";
+import { BROWSER_REFUSED, assessmentBrowser, isSupportedBrowser } from "./browser";
 import { isExtended } from "./displays";
 import { isFullscreenSupported } from "./focus";
 
@@ -102,12 +104,46 @@ export async function microphoneAvailable(nav: Navigator): Promise<boolean> {
   }
 }
 
+/** How long the candidate may take over Safari's question. */
+const SPEECH_QUESTION_MS = 15_000;
+
 /**
- * Run the checks. `reachBackend` is a request to the backend that resolves
+ * Safari asks about speech recognition apart from the microphone. Raise the
+ * question here, before fullscreen, by starting one recognition and ending it
+ * as soon as it listens. Whatever happens, the check goes on: the mic button
+ * says later why it cannot listen.
+ */
+export function raiseSpeechQuestion(win: Window): Promise<void> {
+  const { Recognition } = browserSpeech(win);
+  if (!Recognition || assessmentBrowser(win.navigator) !== "safari") return Promise.resolve();
+  return new Promise((resolve) => {
+    const asked = new Recognition();
+    const done = () => {
+      clearTimeout(timer);
+      asked.onstart = asked.onerror = asked.onend = null;
+      asked.abort();
+      resolve();
+    };
+    const timer = setTimeout(done, SPEECH_QUESTION_MS);
+    asked.lang = LANGUAGE;
+    asked.onstart = asked.onerror = asked.onend = done;
+    try {
+      asked.start();
+    } catch (error) {
+      console.warn("speech recognition did not start: " + (error instanceof Error ? error.name : "unknown"));
+      done();
+    }
+  });
+}
+
+/**
+ * Run the checks. `voiceAgreed` is the candidate's own tick: without it no
+ * recognition is ever started. `reachBackend` is a request to the backend that resolves
  * when the server answered; its failure is the network row.
  */
 export async function runSystemCheck(
   reachBackend: () => Promise<unknown>,
+  voiceAgreed: boolean,
   win: Window = window
 ): Promise<SystemCheckOutcome> {
   const browserSupported = isSupportedBrowser(win.navigator);
@@ -119,6 +155,7 @@ export async function runSystemCheck(
     ),
     microphoneAvailable(win.navigator),
   ]);
+  if (microphone && voiceAgreed) await raiseSpeechQuestion(win);
   const rows = buildRows({
     browser_supported: browserSupported,
     fullscreen_supported: fullscreenSupported,

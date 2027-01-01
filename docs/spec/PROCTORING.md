@@ -67,7 +67,9 @@ The candidate sees no warning and no count: the indicator says "Conversation not
 | Copy, cut, paste, drop, right click, selection | The same page events as in Chrome |
 | Dictation by macOS (the microphone key) | **Cannot be told apart** from typing, and need not be: speaking is allowed |
 
-Safari may show its question about speech recognition or the microphone when the candidate first presses the mic. If that takes the page out of focus or out of full screen, it is noted as leaving the screen; whether it does is step 6 of the test sheet.
+Safari asks about speech recognition apart from the microphone. The system check raises that question before full screen, by starting one recognition and ending it as soon as it listens, and only when the candidate ticked the voice consent on that page. After a reload the question can still come at the first press of the mic; if it then takes the page out of focus or out of full screen, it is noted as leaving the screen. Step 6 of the test sheet checks this on a Mac.
+
+The mic turns off when the page is hidden, when full screen is left and when another window takes the focus.
 
 ## The pause record
 

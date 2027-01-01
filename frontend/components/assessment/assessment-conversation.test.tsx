@@ -440,6 +440,22 @@ describe("reload", () => {
   });
 });
 
+describe("the draft while words keep arriving", () => {
+  it("is kept by this browser though no pause ever comes", async () => {
+    const voice = speech();
+    server([withVoice()]);
+    mount();
+    await speak(voice);
+    const kept = () => JSON.parse(window.localStorage.getItem(draftKey(LINK, TURN_KEY)) ?? "{}").text ?? "";
+    // A result every 50 ms for a second: never 400 ms without a change.
+    for (let count = 1; count <= 20; count += 1) {
+      voice.hear([Array.from({ length: count }, (_, index) => `word${index}`).join(" "), false]);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    }
+    expect(kept().split(" ").length).toBeGreaterThan(5);
+  });
+});
+
 describe("the mic", () => {
   it("is not offered when voice is switched off or not agreed to", async () => {
     server([interview({ voice_input_available: false })]);
@@ -622,6 +638,24 @@ describe("the mic turns off and keeps the words shown", () => {
     expect(voice.sessions[1].calls).toContain("abort");
     expect(mic.getAttribute("data-phase")).toBe("idle");
     expect(box().value).toBe("Before leaving and after");
+  });
+
+  it("when another window takes the focus, but not while the browser may be asking for permission", async () => {
+    const voice = speech();
+    server([withVoice()]);
+    mount();
+    const mic = await screen.findByTestId("mic-button");
+    fireEvent.click(mic);
+    await waitFor(() => expect(voice.sessions).toHaveLength(1));
+    fireEvent.blur(window);
+    expect(voice.last().calls).not.toContain("abort");
+
+    act(() => voice.last().onstart?.());
+    voice.hear(["before leaving", false]);
+    fireEvent.blur(window);
+    expect(voice.last().calls).toContain("abort");
+    expect(mic.getAttribute("data-phase")).toBe("idle");
+    expect(box().value).toBe("Before leaving");
   });
 
   it("when the page goes away", async () => {

@@ -1,29 +1,22 @@
 # Release 2 of the voice change
 
-**Status:** built, release pending (owner gate O-V6 in [../decisions/OPEN.md](../decisions/OPEN.md)). Nothing is deleted in production until the steps below are done. What was removed from the code: [../history/removal-server-speech-2027-01-01.md](../history/removal-server-speech-2027-01-01.md).
+**Status:** built, release pending (W-147 in [../decisions/REGISTER.md](../decisions/REGISTER.md), approved by the owner on 2027-01-01). Nothing is deleted in production until the steps below are done. What was removed from the code: [../history/removal-server-speech-2027-01-01.md](../history/removal-server-speech-2027-01-01.md).
 
 Release 1 made the browser turn a spoken answer into text and kept the old speech routes for pages opened before it. This release deletes those routes, their settings, the relay function and the Transcribe permissions.
 
 ## When it may ship
 
-All of these hold:
+Once release 1 is checked live. The build first asked for three days between the two; on 2027-01-01 the owner asked for both to ship without waiting. What that costs:
 
-1. Release 1 has been live for three days. By then no interview begun on the old page is open, and every chunk of voice the old relay held (26 hours at most) has expired.
-2. All three counts are 0:
+- A candidate in the middle of an interview on a page opened before release 1 loses the mic and goes on by typing. A reload brings the new page.
+- A chunk of voice the relay was still holding is no longer deleted early by an erasure request. It expires by itself: unreadable after 26 hours at most, and physically gone within a few days more.
 
-   ```sql
-   SELECT count(*) FROM voice_deletions WHERE deleted_at IS NULL;
-   SELECT count(*) FROM voice_answers WHERE s3_key IS NOT NULL AND audio_deleted_at IS NULL;
-   SELECT count(*) FROM assessment_conversations c JOIN assessment_consents a ON a.conversation_id = c.id
-   WHERE c.started_at IS NOT NULL AND c.submit_reason IS NULL AND a.consent_version < '2027-01-01.1';
-   ```
-
-3. `/aws/lambda/vivekium-voice-relay` has had no request for a day, and `/aws/lambda/vivekium-api` has logged no `voice_sarvam_grant` or `voice_transcribe_grant` in that day.
+Spoken answers stored earlier are not affected: their purge and erasure stay (the last section).
 
 ## The owner's steps in order
 
-1. Check the three conditions above. Export `/aws/lambda/vivekium-voice-relay` first if its log lines are wanted: the log group is deleted with the function.
-2. Approve the pull request of `feat/browser-voice-removal` and read its Terraform plan. It may only:
+1. Check that release 1 is live. Export `/aws/lambda/vivekium-voice-relay` first if its log lines are wanted: the log group is deleted with the function.
+2. Read the Terraform plan of the pull request of `feat/browser-voice-removal`. It may only:
    - delete the `voice-relay` function with its alias, URL, role, role policy, invoke permissions, log group, function alarms and model vendor metric filters; the metric filters `voice_stream_limit_hit` and `voice_provider_fallback` (two) and their two alarms; the budget `vivekium-transcribe-monthly`;
    - update in place: the distribution (one origin and one behaviour fewer), the description of its origin access control, the api role's policy, and the functions' environment.
 
@@ -49,6 +42,15 @@ None. `scripts/release/guard_plan.py` protects databases, DNS, mail identities, 
 `rollback.yml` still works to a release made before this one: its record names `voice-relay`, and `move_live.py` leaves that function out with a warning. Going back to release 1 loses nothing. Going back to a release before release 1 leaves the mic of that page without a service, so its candidates type.
 
 ## What stays and until when
+
+The counts named below:
+
+```sql
+SELECT count(*) FROM voice_deletions WHERE deleted_at IS NULL;
+SELECT count(*) FROM voice_answers WHERE s3_key IS NOT NULL AND audio_deleted_at IS NULL;
+SELECT count(*) FROM assessment_conversations c JOIN assessment_consents a ON a.conversation_id = c.id
+WHERE c.started_at IS NOT NULL AND c.submit_reason IS NULL AND a.consent_version < '2027-01-01.1';
+```
 
 | Kept | Why | May go when |
 |---|---|---|
