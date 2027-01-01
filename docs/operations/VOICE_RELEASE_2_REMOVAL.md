@@ -1,6 +1,6 @@
 # Release 2 of the voice change
 
-**Status:** built, release pending (W-147 in [../decisions/REGISTER.md](../decisions/REGISTER.md), approved by the owner on 2027-01-01). Nothing is deleted in production until the steps below are done. What was removed from the code: [../history/removal-server-speech-2027-01-01.md](../history/removal-server-speech-2027-01-01.md).
+**Status:** released on 2027-01-02 ([evidence](../verification/VOICE_RELEASE_2027-01-01.md); W-147 in [../decisions/REGISTER.md](../decisions/REGISTER.md), approved by the owner on 2027-01-01). Steps 1 to 3 below are done. **Steps 4 to 6 are still the owner's to do.** What was removed from the code: [../history/removal-server-speech-2027-01-01.md](../history/removal-server-speech-2027-01-01.md).
 
 Release 1 made the browser turn a spoken answer into text and kept the old speech routes for pages opened before it. This release deletes those routes, their settings, the relay function and the Transcribe permissions.
 

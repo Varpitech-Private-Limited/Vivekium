@@ -160,7 +160,7 @@ Proctoring (`/api/v2/proctoring/...`): `config` returns the rewritten `candidate
 
 ## 7. Voice
 
-Owner, 2027-01-01; built, not yet released. The candidate's own browser turns speech into text; the server receives the text only, and Vivekium calls and pays for no speech service. What the candidate sees: [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md), "Speaking an answer".
+Owner, 2027-01-01; released 2027-01-02. The candidate's own browser turns speech into text; the server receives the text only, and Vivekium calls and pays for no speech service. What the candidate sees: [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md), "Speaking an answer".
 
 In the browser:
 
@@ -176,7 +176,7 @@ On the server:
 - `turns.view` offers the mic (`voice_input_available`) on `VOICE_INPUT_ENABLED` and `assessment_consent.voice_agreed`, and the terms (`turns.voice_terms`) from `assessment_contract.load_contract_for_conversation`. A contract that cannot be read costs the terms (logged), never the interview.
 - `interview_telemetry.record_voice_failure` stores a failure as a row of `telemetry_events`.
 - `voice_audio` and the sweep `pickready.reconcile_interviews` close what interviews before the release left open. The row lock and `deleted_at` make one caller close a row, and only a row whose review had opened asks for the grading, so an interview is graded and charged once however often the sweep runs.
-- **No speech service.** The relay, its function and the stream routes are deleted (release 2, built, release pending; the owner's steps: [../operations/VOICE_RELEASE_2_REMOVAL.md](../operations/VOICE_RELEASE_2_REMOVAL.md)). `backend/tests/test_server_speech_removed.py` keeps them out.
+- **No speech service.** The relay, its function and the stream routes are deleted (release 2, released 2027-01-02; the owner's steps: [../operations/VOICE_RELEASE_2_REMOVAL.md](../operations/VOICE_RELEASE_2_REMOVAL.md)). `backend/tests/test_server_speech_removed.py` keeps them out.
 
 ## 8. Assessments already in progress
 
@@ -189,7 +189,7 @@ On the server:
 
 ## 9. What is removed
 
-On 2027-01-01 (owner; built, not yet released): speech to text on the server, the typed, voice or mixed flag, the speaking time, the review of spoken text, the unsure spans and the whole-answer note. Sweep: `tests/test_server_speech_removed.py`. Record: [../history/removal-server-speech-2027-01-01.md](../history/removal-server-speech-2027-01-01.md).
+On 2027-01-01 (owner; released 2027-01-02): speech to text on the server, the typed, voice or mixed flag, the speaking time, the review of spoken text, the unsure spans and the whole-answer note. Sweep: `tests/test_server_speech_removed.py`. Record: [../history/removal-server-speech-2027-01-01.md](../history/removal-server-speech-2027-01-01.md).
 
 On 2026-12-28 (Final Build Document): the fixed 25 or 15 question plan, its slot types, angles, reserves and the live retarget (`slots.plan_for`, `LIVE_ANGLE_FROM_EVIDENCE`); the generic "explain more" follow-up and the word-count follow-up rule; the content-aware probe (`probe.py`, `CONTENT_AWARE_PROBE`); and the last code-writing path, the paper's coding review and syntax check (`services/assessment_paper/`, the `coding_paper_review` prompt, the `coding_quality_review` task). Sweeps: `tests/test_code_writing_removed.py`. Record: [../history/removal-fixed-count-interview-2026-12-28.md](../history/removal-fixed-count-interview-2026-12-28.md).
 

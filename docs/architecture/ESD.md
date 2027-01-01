@@ -58,7 +58,7 @@ Four authenticated workspaces plus public token and link workflows: Company and 
 | Files | Private S3, one object per upload (the sha256 is stored beside it, never the key), SSE-S3 (AES256) |
 | Payments | Razorpay Orders (C-11 plans); subscription webhooks for the retired monthly plans; webhooks deduplicated |
 | Email | Google Workspace SMTP relay, Amazon SES failover; company mailboxes by Gmail API and Microsoft Graph; see section 14 |
-| Speech | The candidate's own browser changes speech into text (Web Speech API, `en-IN`: Google Chrome, or Safari on a Mac); Vivekium receives only the text (owner 2027-01-01, built, not yet released, [AI_INTERVIEW_DESIGN.md](AI_INTERVIEW_DESIGN.md) section 7). The old relay and Transcribe routes are deleted in release 2 ([../operations/VOICE_RELEASE_2_REMOVAL.md](../operations/VOICE_RELEASE_2_REMOVAL.md), built, release pending) |
+| Speech | The candidate's own browser changes speech into text (Web Speech API, `en-IN`: Google Chrome, or Safari on a Mac); Vivekium receives only the text (owner 2027-01-01, released 2027-01-02, [AI_INTERVIEW_DESIGN.md](AI_INTERVIEW_DESIGN.md) section 7). The old relay and Transcribe routes are deleted in release 2 ([../operations/VOICE_RELEASE_2_REMOVAL.md](../operations/VOICE_RELEASE_2_REMOVAL.md), built, release pending) |
 | Web research | Tavily |
 | Containers and IaC | Docker, Docker Compose for local, Terraform in `infra/`, GitHub Actions |
 
