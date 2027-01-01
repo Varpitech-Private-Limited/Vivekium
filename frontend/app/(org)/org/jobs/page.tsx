@@ -164,6 +164,8 @@ export default function OrgJobsPage() {
                     <TableCell className="font-semibold">
                       <Link
                         href={`/org/jobs/${job.id}`}
+                        // A list of jobs is not a list of likely next pages.
+                        prefetch={false}
                         className="underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {job.title}
@@ -204,6 +206,7 @@ export default function OrgJobsPage() {
                   title={
                     <Link
                       href={`/org/jobs/${job.id}`}
+                      prefetch={false}
                       className="underline-offset-4 hover:underline"
                     >
                       {job.title}

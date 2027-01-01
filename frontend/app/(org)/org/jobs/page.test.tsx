@@ -9,6 +9,12 @@ vi.mock("@/lib/api", () => http);
 vi.mock("@/lib/use-permissions", () => ({ usePermissions: () => ({ can: () => false }) }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock("@/components/app-shell", () => ({ PageHeader: ({ title }: { title: string }) => <h1>{title}</h1> }));
+// Only what this page asks of each link: next/link keeps it out of the HTML.
+vi.mock("next/link", () => ({
+  default: ({ href, prefetch, children }: { href: string; prefetch?: boolean; children: React.ReactNode }) => (
+    <a href={href} data-prefetch={String(prefetch)}>{children}</a>
+  ),
+}));
 
 import OrgJobsPage from "./page";
 
@@ -23,4 +29,11 @@ it("shows a job older than the server's first page", async () => {
   });
   render(<OrgJobsPage />);
   expect((await screen.findAllByText("Role 200", {}, { timeout: 10_000 })).length).toBeGreaterThan(0);
+});
+
+it("does not download the page of every job in the list", async () => {
+  http.apiGet.mockResolvedValue([{ id: "job-1", title: "Backend Engineer", status: "active" }]);
+  render(<OrgJobsPage />);
+  const rows = await screen.findAllByRole("link", { name: "Backend Engineer" });
+  expect(rows.map((row) => row.getAttribute("data-prefetch"))).toEqual(["false", "false"]);
 });
