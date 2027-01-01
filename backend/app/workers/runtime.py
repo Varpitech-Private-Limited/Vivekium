@@ -428,8 +428,7 @@ class _Heartbeat:
     """Proves a long run is alive, so the sweep can tell slow from lost.
 
     A daemon thread writing `heartbeat_at` every `jobs.HEARTBEAT_INTERVAL`
-    seconds. A task that publishes no progress for ten minutes (an ffmpeg
-    transcode) would otherwise look identical to a killed worker.
+    seconds. A task that publishes no progress for ten minutes would otherwise look identical to a killed worker.
     """
 
     def __init__(self, run_id: str) -> None:

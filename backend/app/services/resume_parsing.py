@@ -15,8 +15,7 @@ linked profile whose text is stored and whose vector is not, and the retrieval
 index sweep reads the committed text. Yukti needs no vector at all: it reads
 the resume text, and retrieval never decides who is read.
 
-The parse NO LONGER GRADES. It used to end in `hiring.prescreen.grade_profile`,
-a deterministic A / B / C / Hold letter that reached the dashboard. The live
+The parse does not grade. The live
 reading of a resume is Yukti's, and `pickready.parse_resume` dispatches
 `pickready.yukti_score_profile` AFTER this commit, so every application this
 profile is attached to is read against its job's saved skills with no recruiter

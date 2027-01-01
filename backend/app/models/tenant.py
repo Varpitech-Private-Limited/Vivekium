@@ -213,7 +213,7 @@ CUSTOMER_STATUSES: tuple[str, ...] = (CUSTOMER_ACTIVE, CUSTOMER_ARCHIVED)
 #: Like a prospect it is not a live customer, so the Provider Portal's lists
 #: never show it, and unlike one it has a `client` user who must NOT be able to
 #: sign in until `POST /company-onboarding/activate` flips it to `active`
-#: (`services/company_onboarding.login_refusal`).
+#: (`services/company_onboarding`).
 TENANT_ONBOARDING = "onboarding"
 #: A FIFTH: the company was deleted (W-43). Hidden from every list and lookup,
 #: its users disabled, never shown again; nothing reverses it.

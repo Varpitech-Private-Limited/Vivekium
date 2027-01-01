@@ -43,7 +43,7 @@ see it.
 CREDENTIALS
 -----------
 None are read here. `boto3` resolves them from the environment, and in a
-deployed environment that is the ECS task role -- an IAM role scoped to exactly
+deployed environment that is the function role: an IAM role scoped to exactly
 this bucket, per the per-service scoping rule in spec-doc5 §D.4. A long-lived
 access key in an env var is what that rule exists to avoid, so this module must
 never grow a parameter for one.

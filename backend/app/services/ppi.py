@@ -163,33 +163,11 @@ REQUIRED_LEVEL_SCORES: dict[str, int] = {
 DEFAULT_REQUIRED_LEVEL = REQUIRED_LEVEL_SCORES[GRADE_MATCHING]
 
 
-# ── Sutra builds the matrix: `hiring/scorecard.compile_matrix` ──────────────
+# ── Reading a job's active rows ─────────────────────────────────────────────
 #
-# DELETED 2026-08-29 (spec-doc6 D1, section 4.1 "delete on activation").
-#
-# `generate_framework` lived here: one model call asking for a whole matrix in
-# one pass, with `_fallback_framework` assembling a matrix out of the JD's own
-# noun phrases whenever the model was unavailable. Both are gone, along with
-# `_normalise`, `_ensure_every_aspect`, `_maximum_total`, `_valid_competency`,
-# `_jd_terms`, the intake-term readers, `_captured_points` and
-# the intake loader. The prompt file went with them.
-#
-# TWO THINGS WERE WRONG WITH IT AND ONLY ONE WAS VISIBLE.
-#
-# The visible one: a weight a model chooses in one pass has no terms to store,
-# so the matrix could not carry "which Layer 1 / Layer 2 / Layer 3 input
-# produced this and what each contributed" -- which is the product requirement
-# this phase is built around.
-#
-# The quiet one: the fallback produced a matrix that LOOKED like the real
-# thing. It was reviewed, approved, and graded against for the life of the job,
-# and it rested on nothing but the JD -- which Runbook section 18 calls "almost
-# never an accurate specification of the hiring problem". A degradation that
-# leaves no trace in what it produces is indistinguishable from success.
-#
-# What survives in this module is the vocabulary of the three aspects and the
-# one reader of a job's active rows. Saving, locking and snapshotting the rows
-# are `services/skills` and `services/assessment_contract`; the questions are
+# This module holds the vocabulary of the three aspects and the one reader of a
+# job's active rows. Saving, locking and snapshotting the rows are
+# `services/skills` and `services/assessment_contract`; the questions are
 # `services/assessment_conversation`.
 
 

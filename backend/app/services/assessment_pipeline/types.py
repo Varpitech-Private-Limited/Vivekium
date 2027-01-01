@@ -99,9 +99,6 @@ class ProvenanceRecorder:
     def models(self) -> tuple[str, ...]:
         return tuple(self._models)
 
-    def prompt_versions(self) -> tuple[str, ...]:
-        return tuple(self._prompts)
-
     def templates(self) -> tuple[str, ...]:
         return tuple(self._templates)
 

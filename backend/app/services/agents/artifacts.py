@@ -399,9 +399,6 @@ def require_contract_complete(artifact: Artifact) -> Artifact:
     actionable -- the consumer cannot fix a producer's missing provenance, and
     the producer can.
 
-    Called by `orchestration.enforcement.run_stage` for every Part A stage, so
-    a new stage physically cannot publish an untraceable artifact, while the
-    legacy publishers being deleted keep working until they are gone.
     """
     gaps = provenance.contract_gaps(contract_fields(artifact))
     # `context` and `provenance` are composites and are never empty dicts, so a

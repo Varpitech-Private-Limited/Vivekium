@@ -7,7 +7,7 @@ are read on first use and cached.
 
 Placeholders use Python `str.format` syntax (`{candidate_name}`). Because JSON
 examples inside a prompt contain literal braces, those must be doubled (`{{`
-and `}}`) exactly as they are in `email_generation.txt`.
+and `}}`) in the file.
 
 THE LEADING COMMENT BLOCK IS DOCUMENTATION AND IS NOT SENT (2026-09-09)
 ----------------------------------------------------------------------

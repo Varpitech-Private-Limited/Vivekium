@@ -118,8 +118,8 @@ SETTING_ATTR = "retrieval_reranker"
 CREDENTIAL_ATTR = "voyage_rerank_2_5"
 
 #: One bounded attempt. Generous against the 50 to 200ms the vendor documents
-#: for this document count, tight enough that a hung endpoint cannot hold an
-#: ECS task open: an unreachable endpoint that HANGS defeats every `try/except`
+#: for this document count, tight enough that a hung endpoint cannot hold a
+#: worker open: an unreachable endpoint that HANGS defeats every `try/except`
 #: around the call, because nothing is ever raised for the handler to catch.
 REQUEST_TIMEOUT_SECONDS = 10.0
 

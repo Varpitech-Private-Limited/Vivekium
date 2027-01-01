@@ -29,8 +29,8 @@ other for the names.
 
 WHAT HAS NOT CHANGED since the 2026-09-22 owner ruling that assessment media
 is stored: nothing under `services/proctoring/` reads or writes these rows,
-and no scorer imports `services/video` (`tests/test_session_recording.py` and
-`tests/test_proctoring_scoring_isolation.py` pin both directions). Proctoring
+and no scorer imports `services/video` (`tests/test_proctoring_scoring_isolation.py`
+pins it). Proctoring
 decides nothing about the media, and the media pipeline reads no proctoring
 state; they meet only at the assessment session both are attached to.
 """

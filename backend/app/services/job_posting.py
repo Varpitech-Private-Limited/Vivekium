@@ -306,14 +306,6 @@ class PostingWindow:
     def is_active(self) -> bool:
         return self.posting_status == STATUS_ACTIVE
 
-    @property
-    def is_closed(self) -> bool:
-        return self.posting_status == STATUS_CLOSED
-
-    @property
-    def accepts_applications(self) -> bool:
-        return self.is_active
-
     def summary(self) -> str:
         """The one-line description shown on the recruiter's job page."""
         if self.posting_status == STATUS_CLOSED:

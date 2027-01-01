@@ -377,7 +377,6 @@ class TriangulationResult:
     contradictions: list[TriangulatedContradiction] = field(default_factory=list)
     independence: int = 0
     #: Contradictions at MATERIAL or above with no supported benign explanation.
-    #: This is what `aggregation.confidence_for` counts.
     unresolved: int = 0
     #: Human-readable reasons, passed to `aggregate(integrity_flags=...)`.
     integrity_flags: list[str] = field(default_factory=list)

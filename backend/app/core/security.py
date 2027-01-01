@@ -2,10 +2,6 @@
 
 - Access JWT: 15 min, embeds user_id / tenant_id / role / audience.
   Candidate-portal sessions use a distinct audience claim (ESD §13).
-
-The login one-time-code helpers (generate, hash, verify) and the deprecated
-single "internal" audience alias were deleted on 2026-09-24: their only caller
-was the retired code-login service.
 """
 import secrets
 import uuid

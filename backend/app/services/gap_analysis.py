@@ -604,9 +604,3 @@ async def build_gap_groups(
         "must_have_cap_applied": cap_applied,
         "groups": groups,
     }
-
-
-# The two self-checks that used to run here are now
-# `tests/test_functional_assessment.py`. An `assert` at module scope is stripped
-# by `python -O`, so it protected nothing in a production image, and it read
-# `ppi` at import time, which is the cycle-fatal pattern this file just removed.

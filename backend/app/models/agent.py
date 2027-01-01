@@ -63,8 +63,7 @@ class AgentExecutionTrace(Base, UUIDPKMixin, CreatedAtMixin):
 # The `agent_learnings` table is UNMAPPED since the Vivekium release:
 # the experience memory that was its only writer and reader could not be
 # reached from any route or worker and was deleted. The TABLE is kept as
-# history (S4 posture) and is still reached by raw SQL in the legacy reset
-# classification and the AI baseline count.
+# history (S4 posture).
 
 
 class AgentToolApprovalRule(Base, UUIDPKMixin, CreatedAtMixin):

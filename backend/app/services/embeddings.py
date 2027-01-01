@@ -26,7 +26,7 @@ historical rows to remain STORABLE.
 
 It does not follow that the old and new vectors are COMPARABLE, and they are
 not -- a BGE-M3 vector and a Voyage vector share a width and nothing else.
-`scripts/reembed_corpus.py` is the migration for that, and until it has run over
+`scripts/reembed.py` is the migration for that, and until it has run over
 a given tenant, retrieval on that tenant mixes two spaces. This is called out
 here rather than buried in a script because a same-width swap is exactly the
 kind of change that looks free and silently degrades ranking; `stale_embeddings`

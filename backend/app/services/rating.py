@@ -142,17 +142,6 @@ def parameter_grade_for_percent(score: int | float | None) -> str | None:
     return parameter_word_for_phrase(grade_for_percent(score))
 
 
-# `cap_to_moderately` was DELETED on 2026-08-29, not deprecated. It was the
-# arithmetic half of a rule called "the Must-have hard cap" that cited a spec
-# section the Runbook does not have, and it implemented ONE of the three
-# band-capping controls RPN-PHIL-001 states. All three now live in
-# `services/miti/caps.py`, with their ceilings read from
-# `runbook_data/bands.yaml` and composed by taking the lowest. Leaving this
-# function in place would have been a second implementation of one concept,
-# capping three points higher than the Runbook does, available to any caller
-# who reached for the obvious name.
-
-
 def band_index_for(label: str | None) -> int:
     """Radar radius for a grade: 1 (Not Matching, innermost) .. 4 (outermost).
 

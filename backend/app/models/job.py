@@ -98,7 +98,7 @@ class Job(Base, UUIDPKMixin, CreatedAtMixin):
     compensation_json: Mapped[dict | None] = mapped_column(JSONB)
     #: The job's hiring team (migration 0155): Recruiter, Hiring Manager, HR
     #: Head and Functional Head, each {"role", "name", "email"}. INTERNAL: no
-    #: public or candidate schema carries it (tests/test_job_hiring_team.py).
+    #: public or candidate schema carries it.
     hiring_team_json: Mapped[list] = mapped_column(
         JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
     )

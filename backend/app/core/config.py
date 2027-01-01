@@ -20,10 +20,8 @@ PLATFORM_EMAIL_DOMAIN = "vivekium.com"
 #: What an unpopulated secret holds in Secrets Manager, and what this module
 #: turns back into "" before anything reads it.
 #:
-#: WHY IT EXISTS AT ALL. ECS fetches every secret in a task definition before
-#: the container starts, so a secret with no version stops the whole service
-#: rather than degrading one feature. Secrets Manager will not accept an empty
-#: string, so the pilot Terraform (removed 2026-12-14) seeded each one with this.
+#: WHY IT EXISTS AT ALL. Secrets Manager will not accept an empty string, so a
+#: secret that is not set yet holds this.
 #:
 #: WHY IT IS NORMALISED HERE AND NOWHERE ELSE. Every "is this configured"
 #: check in the product tests for a falsy value: `llm_router.key_for_model`, `checkout_ready`, the Tavily gate. Handing any of
@@ -91,27 +89,10 @@ class Settings(BaseSettings):
     # are small enough that a few concurrent tabs queue for a connection and
     # every request in the queue reads as "slow".
     #
-    # THE CEILING IS THE DATABASE'S, AND THE AUTOSCALER COULD EXCEED IT.
-    # ------------------------------------------------------------------
-    # `db.t4g.micro` has 1 GiB, and RDS derives `max_connections` as
-    # LEAST(DBInstanceClassMemory/9531392, 5000), which is about 112, of which
-    # three are reserved for the superuser: roughly 109 usable.
-    #
-    # At 20 + 10 the previous values, four API tasks alone want 120. The ECS
-    # target-tracking policy scales to `local.service_count * 2` = 4 on CPU, so
-    # the failure was reachable BY LOAD: the autoscaler's response to traffic
-    # was what took the database out. And it does not fail as a pool timeout
-    # that sheds one request -- Postgres answers `FATAL: sorry, too many
-    # connections`, `/health` probes the database too, all four tasks leave the
-    # target group, and the product is fully down.
-    #
-    # 12 + 3 gives 4 x 15 = 60 at the autoscaler's own maximum, leaving room
-    # for the Lambda workers (one engine each, account concurrency 10).
-    #
-    # These are the numbers for THIS instance class. Moving to a larger one is
-    # the other half of the trade and raises them; the rule is that the product
-    # of tasks and (pool_size + max_overflow) stays under the usable ceiling
-    # with headroom for the workers, not that these two integers are sacred.
+    # THE CEILING IS THE DATABASE'S. Above `max_connections` Postgres answers
+    # `FATAL: sorry, too many connections` and the whole product is down, so
+    # running instances times (pool_size + max_overflow) stays under it, with
+    # headroom for the workers.
     db_pool_size: int = 12
     db_max_overflow: int = 3
     db_pool_timeout_seconds: int = 30
@@ -262,12 +243,6 @@ class Settings(BaseSettings):
     # FRONTEND_URL, and so does the Origin check on state-changing requests.
     cors_allowed_origins: str = ""
 
-    # The three login-code settings (ttl, attempts, cooldown) were REMOVED with
-    # the code-login flow on 2026-09-24, not left behind as dead settings. A
-    # setting nothing reads is one an operator will eventually tune expecting
-    # an effect. Firebase owns identity; `.env.example` parity is pinned by
-    # `tests/test_env_example_parity.py`.
-
     # ── LLM and embeddings ──────────────────────────────────────────────────
     #
     # THREE CREDENTIALS PLATFORM-WIDE, ONE PER MODEL. This replaced a 21-slot
@@ -332,16 +307,6 @@ class Settings(BaseSettings):
     # a live interview turn and finished-assessment scoring go on with an
     # alert. 0 disables it.
     ai_daily_budget_usd_per_company: float = 20.0
-
-    # `llm_key_encryption_secret` WAS DELETED ON 2026-09-24. Nothing in the tree
-    # read it: the router that decrypted the multi-vendor key roster went with
-    # that roster, and migration 0128 drops the roster's table (only when it is
-    # empty). A setting kept "as key material" is a setting that reads as live.
-    # The KEY MATERIAL is not here and never was: it is the
-    # `LLM_KEY_ENCRYPTION_SECRET` container in Secrets Manager, granted to no
-    # service and kept, because
-    # destroying a secret is irreversible once its recovery window passes and
-    # is the owner's decision (CONTRACT v2), not a side effect of a cleanup.
 
     #: AI-04: semantic reads compare only vectors stamped with the current
     #: model and contract, and log how many they excluded. Off is the earlier
@@ -500,10 +465,6 @@ class Settings(BaseSettings):
         "rediff.com,zoho.com,zohomail.com,yandex.com,yandex.ru,fastmail.com,"
         "tutanota.com,tuta.com,hey.com,mail.ru,inbox.com,hushmail.com"
     )
-    # The three sender-OTP knobs (ttl, max attempts, resend cooldown) were
-    # REMOVED with the mailbox OTP on 2026-09-08, not left as dead settings. A
-    # setting nothing reads is one an operator will eventually tune expecting
-    # an effect; SES identity verification is the ownership check now.
 
     def sender_blocked_domains(self) -> frozenset[str]:
         """The blocklist, parsed once per call: lowercased, trimmed, non-empty."""

@@ -705,8 +705,7 @@ async def download_compliance_document(
 # RBAC 31 asks for a SUPER ADMIN activity dashboard, and in that document
 # "Super Admin" means the CLIENT Super Admin, which is `Role.client` in this
 # codebase and works in the Company Workspace (`api/companies.py`). That is where
-# the client-facing version of this view belongs, and it does not exist yet;
-# `docs/reference/RBAC.md` records it under "Not yet wired".
+# the client-facing version of this view belongs, and it does not exist yet.
 #
 # What is here is the PLATFORM owner's view of the same rows, for one customer
 # at a time. It is not a substitute: it answers the same seven questions 31

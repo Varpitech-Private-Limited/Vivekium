@@ -12,37 +12,11 @@ the record.
 
 WHAT READS IT
 -------------
-NOTHING WRITES IT ANY MORE (Vivekium release): the matrix freeze that wrote
-it is deleted, and a job's assessment contract is the snapshot in
-`job_skill_snapshots`. `scorecard._latest_binding` still reads the rows that
-exist: the freeze in force is the highest
-`freeze_sequence`, and the next `scorecard_version` is derived from it. That
-is why the version lives here rather than being counted from row-creation
-batches, because compilation reuses rows and a human edit preserves row
-identity, so counting rows is not counting versions.
-
-A READER IS WRITTEN, TESTED AND CALLED BY NOTHING, and saying so here is the
-point of this paragraph.
-
-`ppi.published_matrix` would build the A2A matrix artifact from the live rows
-at this binding's version. `publish_tatva_matrix`, the pure half it delegates
-to, IS called from both compilation and the freeze; the async wrapper that
-reads this table has no caller in `app/` or `tests/`.
-
-A versioning resolver used to sit beside it, answering "what was this job
-built on when I applied" from this table. Nothing on the live scoring path ever
-invoked it, and it was deleted in the Vivekium release. "What was this
-candidate assessed against" is answered by `job_skill_snapshots` now: the
-first candidate start locks the skills into an immutable snapshot and binds
-the conversation to it (`services/assessment_contract.lock_contract`), so the
-answer is a ROW with its content and digest rather than a version number over
-rows that went on being mutated.
-
-WHAT HELD THE LINE for this table was the matrix reopen route (deleted in the
-Vivekium release), which refused once any candidate on the job had been invited
-to an assessment or had questions written against the matrix. The skills lock
-at the first start (`assessment_contract.lock_contract`) replaces it, and the
-snapshot it writes is what a candidate's assessment reads.
+Nothing reads or writes it any more: the matrix freeze that wrote it was
+deleted in the Vivekium release. "What was this candidate assessed against" is
+answered by `job_skill_snapshots`, the immutable snapshot
+`services/assessment_contract.lock_contract` binds a conversation to. The
+table is kept as history (docs/operations/LEGACY_TABLES.md).
 """
 from __future__ import annotations
 

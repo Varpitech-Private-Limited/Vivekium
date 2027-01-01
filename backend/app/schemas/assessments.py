@@ -10,26 +10,10 @@ from app.schemas.reports import NumberFreeDelivery
 from app.services.ppi import CATEGORIES
 
 
-# REMOVED 2026-08-06: `TechnicalQuestionIn`, `TechnicalQuestionOut` and
-# `QuestionBankOut`, the request and response shapes of the Company Portal's
-# preset technical question bank.
-#
-# A company can no longer create, edit, store or assign technical questions.
-# They are written per candidate, during the conversation, from the JD, that
-# candidate's resume and the live transcript (`services/technical_interview`),
-# so there is nothing on a job for a form to submit and nothing stored for a
-# screen to list. The routes went with them; the schemas are removed rather than
-# deprecated because a response model nothing returns is a contract that quietly
-# reads as still supported.
-
-
 # ── Job setup: the Skills step and the setup checklist (Vivekium release) ──
 #
-# The Tatva matrix editor's shapes (`CompetencyIn`, `BulkCompetencyIn`,
-# `CompetencyOut`, `CompetencyMoveIn`, `MatrixReorderIn`, `FrameworkOut` and the
-# old `JobSetupOut`) are DELETED with the routes that spoke them. What replaced
-# them carries NAMES AND STATES ONLY: no grade word per skill, no priority, no
-# evidence line, no number. Those are the hidden half of the assessment
+# These shapes carry NAMES AND STATES ONLY: no grade word per skill, no
+# priority, no evidence line, no number. Those are the hidden half of the assessment
 # contract (`services/assessment_contract`) and never cross this boundary.
 
 
@@ -502,12 +486,6 @@ class AnswerBehaviourIn(BaseModel):
 # transcript, and until 2026-08-06 the only way to read one was a psql session.
 
 
-# The turn's request and response shapes (`ConversationMessageIn`,
-# `ConversationOut`) live in `schemas/assessment_conversation.py` with the
-# routes that speak them (2026-09-24). `ConversationAnswerEditIn` is DELETED:
-# past answers are viewable and never editable (Appendix B section 3).
-
-
 class TranscriptAnswerDetailOut(BaseModel):
     """The recruiter's view of one structured answer (formats spec 7).
 
@@ -600,9 +578,3 @@ class TranscriptOut(BaseModel):
     total: int
     limit: int
     offset: int
-
-
-# The invitation and consent shapes moved to
-# `schemas/assessment_conversation.py` on 2026-09-24. The mode-choice shapes
-# are DELETED with the mode choice: there is one assessment mode (Appendix B
-# section 1).
