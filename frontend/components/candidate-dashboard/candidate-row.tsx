@@ -256,8 +256,9 @@ export function DecisionCell({
   );
 }
 
-/** The assessment email was not delivered: send it again, to the same
- *  address or a corrected one (prefilled with the current address). */
+/** Send the assessment email again: to the same address when it was not
+ *  delivered, or to a corrected one until the candidate has an account
+ *  (prefilled with the current address). */
 function SendAgainDialog({
   row,
   onClose,
@@ -292,21 +293,35 @@ function SendAgainDialog({
     <Dialog open={row !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Send the assessment email again</DialogTitle>
+          <DialogTitle>{row?.can_send_again ? "Send the assessment email again" : "Correct the email address"}</DialogTitle>
           <DialogDescription>
-            The assessment email to {row?.email ?? "this candidate"} was not delivered. Send it again
-            to this address, or correct the address first.
+            {row?.progress_state === "not_delivered"
+              ? `The assessment email to ${row.email ?? "this candidate"} was not delivered. `
+              : null}
+            {row?.can_correct_email
+              ? "If the address is wrong, correct it here. The assessment email goes to the corrected address, and the link sent to the earlier one stops working."
+              : "This candidate has a Vivekium account, so the email goes to the same address."}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
           <Label htmlFor={id}>Email address</Label>
-          <Input id={id} type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <Input
+            id={id}
+            type="email"
+            value={email}
+            readOnly={!row?.can_correct_email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={busy || !email.includes("@")} onClick={() => void send()}>
+          <Button
+            // An email that arrived goes again only to another address.
+            disabled={busy || !email.includes("@") || (!row?.can_send_again && email.trim().toLowerCase() === row?.email?.toLowerCase())}
+            onClick={() => void send()}
+          >
             Send
           </Button>
         </DialogFooter>
@@ -316,8 +331,9 @@ function SendAgainDialog({
 }
 
 /** The V-HINT cell of an unfinished candidate: the exact words, Try again for
- *  a failed report, the billing link while it waits for credits, and Send
- *  again for an assessment email that was not delivered. */
+ *  a failed report, the billing link while it waits for credits, Send again
+ *  for an assessment email that was not delivered, and Correct email while
+ *  nobody has created an account with the address it went to. */
 export function ProgressCell({
   row,
   canSend,
@@ -364,13 +380,13 @@ export function ProgressCell({
           Plans
         </Link>
       ) : null}
-      {row.can_send_again && canSend ? (
+      {(row.can_send_again || row.can_correct_email) && canSend ? (
         <button
           type="button"
           onClick={() => setResending(row)}
           className="shrink-0 font-semibold underline underline-offset-4"
         >
-          Send again
+          {row.can_send_again ? "Send again" : "Correct email"}
         </button>
       ) : null}
       <SendAgainDialog row={resending} onClose={() => setResending(null)} onDone={onChanged} />

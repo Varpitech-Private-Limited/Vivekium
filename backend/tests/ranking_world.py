@@ -385,13 +385,14 @@ def add_link(
                                     "INSERT INTO email_log (id, tenant_id, email_type, "
                                     " recipient_email, job_id, job_candidate_link_id, subject, "
                                     " body, status, sent_at, created_at) VALUES (:id, :tid, "
-                                    " 'assessment_invitation', 'invitee@example.com', :job, "
+                                    " 'assessment_invitation', :to, :job, "
                                     " :link, 'Invite', 'Body', :status, :sent, :at)"
                                 ),
                                 {
                                     "id": str(uuid.uuid4()), "tid": str(tenant.id),
                                     "job": str(tenant.job), "link": str(link),
                                     "status": invitation_email, "at": queued,
+                                    "to": email or f"{candidate.hex[:12]}@rk.invalid",
                                     "sent": queued if invitation_email in ("sent", "delivered") else None,
                                 },
                             )

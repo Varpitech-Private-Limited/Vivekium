@@ -49,6 +49,7 @@ from app.schemas.assessment_conversation import (
 )
 from app.services import (
     assessment_consent,
+    assessment_invitations,
     assessment_invite,
     browser_policy,
     candidate_identity,
@@ -123,6 +124,10 @@ _INVITE_STATE_MESSAGES = {
         "That application is no longer available. If you believe this is a "
         "mistake, reply to the invitation email and the hiring team can check."
     ),
+    "replaced": (
+        "This link is no longer in use. If you are expecting an assessment, "
+        "please open the latest email from the hiring team."
+    ),
 }
 
 
@@ -172,6 +177,10 @@ async def resolve_invitation(
     link = await session.get(JobCandidateLink, link_id)
     if link is None:
         return _invite_out("gone")
+    # The team corrected the address after this link was sent: it opens nothing
+    # and names nobody, whoever is signed in.
+    if await assessment_invitations.address_replaced(session, link, invited_email):
+        return _invite_out("replaced")
     job = await session.get(Job, link.job_id)
     if job is None:
         return _invite_out("gone")

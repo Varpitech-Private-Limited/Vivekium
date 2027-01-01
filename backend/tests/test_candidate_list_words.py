@@ -103,6 +103,7 @@ def test_send_again_is_offered_only_for_an_email_not_delivered() -> None:
         "profile_form": None, "resume_url": None, "resume_filename": None,
         "resume_mime_type": None, "profile_age": "new", "review_charged": False,
         "yukti_status": "scored", "pre_score": 50.0, "invited_at": INVITED,
+        "invitation_email_to": "a@x",
     }
     view = JobSkillsView(names={}, digest="d")
     failed = job_candidates._row_payload({**base, "invitation_email_status": "failed"}, view)
@@ -121,6 +122,13 @@ def test_send_again_is_offered_only_for_an_email_not_delivered() -> None:
     assert (failed["progress"], failed["can_send_again"]) == ("Email not delivered", True)
     assert (sent["progress"], sent["can_send_again"]) == ("Invitation sent 28 Dec 2026", False)
     assert started["can_send_again"] is False
+    # The address can be corrected, delivered or not, until there is an account.
+    assert (failed["can_correct_email"], sent["can_correct_email"]) == (True, True)
+    assert not any(row["can_correct_email"] for row in (started, moved_on, closed))
+    signed_up = job_candidates._row_payload(
+        {**base, "invitation_email_status": "sent", "has_account": True}, view
+    )
+    assert signed_up["can_correct_email"] is False
 
 
 @pytest.mark.parametrize(
