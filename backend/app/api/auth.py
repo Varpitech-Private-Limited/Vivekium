@@ -11,7 +11,6 @@ only they used. `tests/test_login_otp_removed.py` keeps them gone.
 """
 import re
 import uuid
-from datetime import datetime, timezone
 
 import jwt as pyjwt
 from starlette.concurrency import run_in_threadpool
@@ -65,7 +64,7 @@ from app.schemas.auth import (
     SessionOut,
     UserOut,
 )
-from app.services import auth_sessions, candidate_identity, login_context
+from app.services import auth_sessions, candidate_identity, candidate_signup, login_context
 from app.services import company_onboarding
 from app.services import demo_access
 from app.services import password_policy, security_codes, security_email
@@ -208,7 +207,8 @@ async def _finalize_single(
     # continue an account it is already bound to, never claim an unlinked one by
     # typing its email. Invitees and BD users arrive with a server-created,
     # verified identity, so the legitimate first login is unaffected.
-    if user.firebase_uid != identity.uid and not identity.email_verified:
+    proof = login_context.proof_of(identity)
+    if user.firebase_uid != identity.uid and not candidate_identity.proves_address(user, proof):
         await record_auth_event(
             session, action=AUTH_LOGIN_REFUSED, actor_user_id=user.id,
             tenant_id=user.tenant_id,
@@ -235,10 +235,12 @@ async def _finalize_single(
             detail="This sign-in cannot be linked to a demo workspace.",
         )
 
+    # The account's email never follows the identity's. An identity that now
+    # carries another address still opens the account it is bound to, and
+    # proves nothing about the account's own address.
+    await login_context.record_proof(user, proof, rebinds=True)
     user.firebase_uid = identity.uid
     user.auth_providers = sorted(set((user.auth_providers or []) + [identity.provider]))
-    if identity.email_verified:
-        user.email_verified_at = user.email_verified_at or datetime.now(timezone.utc)
     # Invited staff/candidates activate on first proven login, mirroring
     # `login_context.select_context` (proving identifier ownership is what
     # flips invited -> active).
@@ -270,9 +272,7 @@ async def _finalize_single(
             status_code=409, detail="This sign-in could not be linked to an account"
         ) from exc
     audience = audience_for_role(user.role)
-    await _issue_session(
-        response, user, audience, proof=login_context.proof_of(identity)
-    )
+    await _issue_session(response, user, audience, proof=proof)
     return SessionOut(
         user=await _user_out(session, user),
         capabilities=await _capabilities(session, user),
@@ -304,7 +304,10 @@ async def firebase_session(
       duplicate candidate row);
     - **multiple matches** -> workspace chooser: contexts + context_token, NO
       cookies, finalized by /auth/select-context;
-    - **no match** -> create a candidate user, then resolve its candidate
+    - **no match** -> `candidate_signup.check` first (one candidate, one email,
+      one mobile, one account): a `step` with NO user and no cookies until the
+      mobile number is given, or a refusal;
+    - then create a candidate user and resolve its candidate
       record through `candidate_identity.link_on_sign_in` (a verified address
       may claim the oldest unlinked sourced record; an unverified one never
       does), candidate cookies.
@@ -356,6 +359,13 @@ async def firebase_session(
         return await _finalize_single(session, response, owner, identity)
 
     # ── Resolve the identity to existing users (unified login, rev 2) ───────
+    # Candidates have no tenant, so no unique key covers their email: two first
+    # sign-ins with one address take turns here instead.
+    if portal == "candidate" and identity.email:
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+            {"key": f"candidate-signup:{identity.email.strip().lower()}"},
+        )
     matched = await login_context.find_users(
         session, uid=identity.uid, email=identity.email
     )
@@ -378,6 +388,12 @@ async def firebase_session(
             matched, uid=identity.uid, email_verified=False
         )
         if matched and not proven:
+            if body.captcha_purpose == "candidate_register" and any(
+                user.role == Role.candidate for user in matched
+            ):
+                raise HTTPException(
+                    status_code=409, detail=candidate_signup.ALREADY_HAVE_ACCOUNT_DETAIL
+                )
             raise HTTPException(
                 status_code=403,
                 detail="Verify your email address before signing in to this account.",
@@ -423,8 +439,16 @@ async def firebase_session(
                 status_code=422,
                 detail="An email address is required to create a candidate profile",
             )
+        sign_up = await candidate_signup.check(
+            session, request, body, email=identity.email,
+            email_verified=identity.email_verified, public_demo=False,
+            who=f"identity:{identity.uid}",
+        )
+        if sign_up.step is not None:
+            return SessionOut(step=sign_up.step)
         user = User(
             role=Role.candidate, email=identity.email,
+            phone=sign_up.mobile, candidate_mobile=sign_up.mobile,
             full_name=identity.name, tenant_id=None, status=UserStatus.active,
             firebase_uid=identity.uid, auth_providers=[identity.provider],
         )
@@ -588,9 +612,20 @@ async def demo_session(
     if in_portal:
         raise HTTPException(status_code=403, detail="Account unavailable")
     full_name = " ".join((body.full_name or "").split()) or None
+    sign_up = candidate_signup.SignUp()
+    if portal == "candidate":
+        # No password is checked here, so the address is never a verified one.
+        sign_up = await candidate_signup.check(
+            session, request, body, email=email, email_verified=False,
+            public_demo=True, who=f"demo:{uuid.uuid5(uuid.NAMESPACE_URL, email)}",
+        )
+        if sign_up.step is not None:
+            return SessionOut(step=sign_up.step)
     user = User(
         role=Role.bd if portal == "bd" else Role.candidate,
         email=email,
+        phone=sign_up.mobile,
+        candidate_mobile=sign_up.mobile,
         full_name=full_name,
         tenant_id=None,
         status=UserStatus.active,

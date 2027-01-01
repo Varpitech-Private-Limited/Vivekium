@@ -701,8 +701,10 @@ export interface RankedCandidate {
    *  Employee record or Not asked. The server's words. */
   consent_label: string;
   can_send_assessment: boolean;
-  /** Email not delivered and not started: send it again (same or corrected address). */
+  /** Email not delivered, or sent to an address since corrected, and not started: send it again. */
   can_send_again: boolean;
+  /** Not started and nobody has an account with the address: correct it and send again. */
+  can_correct_email: boolean;
   can_compare: boolean;
   status: PipelineStage;
   /** Shortlisted, On hold, Not shortlisted, Interview, Offer, Joined. */

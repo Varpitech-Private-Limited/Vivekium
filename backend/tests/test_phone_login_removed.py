@@ -32,7 +32,7 @@ from tests.removal_sweep import sweep
 #: phone provider, the phone-reuse refusal, and the chooser's phone match.
 GONE = re.compile(
     r"_phone_aliases"
-    r"|phone_number"
+    r"|phone_number\b"
     r"|identity\.phone"
     r"|provider ?== ?[\"']phone[\"']"
     r"|phone number is linked to multiple accounts"

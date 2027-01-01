@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { creditsNeeded, findPlan, type FinderPlan } from "./plan-finder";
+import { creditsNeeded, findPlan, type FinderPlan, type HiringNeed } from "./plan-finder";
+import type { JobLevel } from "./types";
 
-// The C-11 list (final build document, section 11).
+// The C-11 list.
 const PLANS: FinderPlan[] = [
   { id: "trial", name: "Trial", credits: 20, price_inr: 9_999, one_time: true },
   { id: "starter", name: "Starter", credits: 48, price_inr: 24_000, one_time: false },
@@ -11,51 +12,29 @@ const PLANS: FinderPlan[] = [
   { id: "pro", name: "Pro", credits: 550, price_inr: 242_000, one_time: false },
 ];
 
-describe("plan finder", () => {
-  it("10 Junior, 4 Managerial and 1 CXO hire, 5 candidates each, need 110 credits: Growth", () => {
-    const needs = [
-      { level: "Junior" as const, hires: 10, candidatesPerHire: 5 },
-      { level: "Managerial" as const, hires: 4, candidatesPerHire: 5 },
-      { level: "CXO" as const, hires: 1, candidatesPerHire: 5 },
-    ];
-    expect(creditsNeeded(needs)).toBe(110);
-    const advice = findPlan(PLANS, needs, false);
-    expect(advice.kind).toBe("single");
-    expect(advice.options).toHaveLength(1);
-    expect(advice.options[0].plans).toEqual([{ id: "growth", name: "Growth", count: 1 }]);
-    expect(advice.options[0].extra).toBe(0);
-  });
+const need = (level: JobLevel, hires: number, candidatesPerHire: number): HiringNeed => ({ level, hires, candidatesPerHire });
 
-  it("above 550 credits, suggests the cheapest set: 700 is Pro, Growth and Starter, 708 credits, 3,18,800", () => {
-    const advice = findPlan(PLANS, [{ level: "Entry Level", hires: 140, candidatesPerHire: 5 }], true);
-    expect(advice.creditsNeeded).toBe(700);
-    expect(advice.kind).toBe("combination");
-    const [best] = advice.options;
-    expect(best.plans.map((p) => p.id).sort()).toEqual(["growth", "pro", "starter"]);
-    expect(best.credits).toBe(708);
-    expect(best.price_inr).toBe(318_800);
-    expect(best.extra).toBe(8);
-  });
-
-  it("between two plans, shows both with credits short and extra", () => {
-    const advice = findPlan(PLANS, [{ level: "Managerial", hires: 10, candidatesPerHire: 5 }], false);
-    expect(advice.creditsNeeded).toBe(100);
-    expect(advice.kind).toBe("between");
-    expect(advice.options.map((o) => [o.plans[0].id, o.short, o.extra])).toEqual([
-      ["starter", 52, 0],
-      ["growth", 0, 10],
-    ]);
+describe("plan finder: one plan, the smallest that covers the need", () => {
+  it.each([
+    // The four cases of the change document of 2026-12-31, section 6.
+    ["10 Entry Level hires, 2 candidates each", need("Entry Level", 10, 2), 20, "trial", false],
+    ["7 Entry Level hires, 3 candidates each", need("Entry Level", 7, 3), 21, "starter", false],
+    ["10 Managerial hires, 5 candidates each", need("Managerial", 10, 5), 100, "growth", false],
+    ["10 CXO hires, 15 candidates each", need("CXO", 10, 15), 600, "pro", true],
+    ["550 exactly", need("Junior", 110, 5), 550, "pro", false],
+    ["551", need("Junior", 551, 1), 551, "pro", true],
+  ])("%s", (_name, entered, credits, plan, more) => {
+    const advice = findPlan(PLANS, [entered], true);
+    expect([advice.creditsNeeded, advice.plan?.id, advice.more]).toEqual([credits, plan, more]);
   });
 
   it("suggests the Trial only to a company that has not used it", () => {
-    const small = [{ level: "Junior" as const, hires: 2, candidatesPerHire: 5 }];
-    expect(findPlan(PLANS, small, true).options[0].plans[0].id).toBe("trial");
-    expect(findPlan(PLANS, small, false).options[0].plans[0].id).toBe("starter");
+    expect(findPlan(PLANS, [need("Junior", 2, 5)], false).plan?.id).toBe("starter");
   });
 
   it("nothing entered suggests nothing; bad input counts as zero", () => {
-    expect(findPlan(PLANS, [], true).kind).toBe("none");
-    expect(creditsNeeded([{ level: "CXO", hires: -3, candidatesPerHire: 5 }])).toBe(0);
-    expect(creditsNeeded([{ level: "CXO", hires: Number.NaN, candidatesPerHire: 5 }])).toBe(0);
+    expect(findPlan(PLANS, [], true).plan).toBeNull();
+    expect(creditsNeeded([need("CXO", -3, 5)])).toBe(0);
+    expect(creditsNeeded([need("CXO", Number.NaN, 5)])).toBe(0);
   });
 });

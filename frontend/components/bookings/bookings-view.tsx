@@ -65,6 +65,7 @@ function Contact({ booking }: { booking: Booking }) {
       <p className="font-medium">{booking.name ?? NOT_GIVEN}</p>
       <p className="break-all">{booking.email ?? NOT_GIVEN}</p>
       <p>{consentText(booking.consent)}</p>
+      {booking.message ? <p className="whitespace-pre-wrap">Message: {booking.message}</p> : null}
     </div>
   );
 }

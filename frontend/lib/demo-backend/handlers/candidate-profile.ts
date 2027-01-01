@@ -13,6 +13,7 @@ import { projectOut, projectsOf, readProject, record, resumeReadings, waiting, t
 import { UNREADABLE, profileFrom, readUpload, suggest, type TakenResume } from "../resume-reading";
 import { file, refuse, reply, route } from "../router";
 import { signedIn, signOut } from "../session";
+import { claimMobile } from "./auth";
 import { addDays, change, field, me, mine, myId, now } from "./candidate-common";
 
 /** What the demo keeps on a candidate beyond the shared sample profile. */
@@ -340,15 +341,15 @@ route("GET", `${FORM}/autofill`, () => {
 /** The signed-in person's own record, a candidate's or a company member's: both have this page. */
 function ownDetails(state: DemoState) {
   const member = findStaff(state, signedIn()?.personaId ?? null);
-  if (member) return { id: member.id, role: member.role as string, details: member as { name: string; email: string; phone: string } };
+  if (member) return { id: member.id, role: member.role as string, details: member as { name: string; email: string; phone: string }, account: undefined };
   const candidate = me(state);
-  return { id: candidate.id, role: "candidate", details: candidate.profile as { name: string; email: string; phone: string } };
+  return { id: candidate.id, role: "candidate", details: candidate.profile as { name: string; email: string; phone: string }, account: state.personas.find((item) => item.id === candidate.id) };
 }
-const meOut = ({ id, role, details }: ReturnType<typeof ownDetails>) => ({
+const meOut = ({ id, role, details, account }: ReturnType<typeof ownDetails>) => ({
   id,
   full_name: details.name,
   email: details.email,
-  phone: details.phone || null,
+  phone: account?.mobile || details.phone || null,
   role,
 });
 
@@ -364,7 +365,12 @@ route("PATCH", "/portal/me", ({ body }) =>
       const persona = draft.personas.find((item) => item.id === own.id);
       if (persona) persona.name = name;
     }
-    if (body && typeof body === "object" && "phone" in body) own.details.phone = phone;
+    if (body && typeof body === "object" && "phone" in body && phone !== (meOut(own).phone ?? "")) {
+      if (own.account) {
+        if (!phone) throw refuse(422, "Enter your mobile number.");
+        own.account.mobile = own.details.phone = claimMobile(draft, phone, own.id);
+      } else own.details.phone = phone;
+    }
     return meOut(own);
   }),
 );

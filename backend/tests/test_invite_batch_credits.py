@@ -615,7 +615,8 @@ async def test_an_owned_record_is_corrected_in_place_and_mailed(seeded) -> None:
 
 async def test_a_shared_record_is_never_changed_for_another_company(seeded) -> None:
     """A databank record (tenant_id NULL) linked to two companies: company A's
-    correction lives on A's application only. B sees and sends to what it did."""
+    application moves to a record of its own with the corrected address, and
+    the shared record stays as it was. B sees and sends to what it did."""
     world = await seeded(applicants=1, grant_subunits=0)
     other = await seeded(applicants=1, grant_subunits=0)
     link = world.links[0]
@@ -637,12 +638,17 @@ async def test_a_shared_record_is_never_changed_for_another_company(seeded) -> N
     assert await invite_world.scalar(
         "SELECT email FROM candidates WHERE id = :c", {"c": str(shared)}
     ) == original
+    (moved,) = await comms_world.rows(
+        comms_world.factory(),
+        "SELECT c.id, c.tenant_id, c.email FROM candidates c "
+        "JOIN job_candidate_links l ON l.candidate_id = c.id WHERE l.id = :l",
+        {"l": str(link)},
+    )
+    assert moved["id"] != shared
+    assert (moved["tenant_id"], moved["email"]) == (world.tenant, "right.address@mailbox.in")
     assert await invite_world.scalar(
-        "SELECT assessment_email FROM job_candidate_links WHERE id = :l", {"l": str(link)}
-    ) == "right.address@mailbox.in"
-    assert await invite_world.scalar(
-        "SELECT assessment_email FROM job_candidate_links WHERE id = :l", {"l": str(b_link)}
-    ) is None
+        "SELECT candidate_id FROM job_candidate_links WHERE id = :l", {"l": str(b_link)}
+    ) == shared
     assert await invite_world.scalar(
         "SELECT recipient_email FROM email_log WHERE job_candidate_link_id = :l "
         "AND dedupe_key LIKE '%:again:%'",
@@ -659,16 +665,23 @@ async def test_a_shared_record_is_never_changed_for_another_company(seeded) -> N
         assert queued is not None and queued.recipient_email == original
 
 
-async def test_an_email_that_reached_the_candidate_is_never_sent_again(seeded) -> None:
+async def test_an_email_is_never_sent_again_to_the_address_it_reached(seeded) -> None:
+    """A corrected address is another matter: `test_corrected_email.py`."""
     world = await seeded(applicants=1, grant_subunits=0)
     link = world.links[0]
+    address = "same.address@mailbox.in"
+    await invite_world.scalar(
+        "UPDATE candidates SET email = :e WHERE id = :c RETURNING 1",
+        {"e": address, "c": str(world.candidate_for[link])},
+    )
     with _client(world) as http:
         assert _invite(http, world, [link]).status_code == 202
-        await _bounce(world, link, "delivered")
-        refused = http.post(
-            f"/api/v1/pipeline/applications/{link}/assessment-email",
-            json={"email": "right.address@mailbox.in"},
+        row = await _bounce(world, link, "delivered")
+        await invite_world.scalar(
+            "UPDATE email_log SET recipient_email = :e WHERE id = :id RETURNING 1",
+            {"e": address, "id": str(row)},
         )
+        refused = await _correct(http, link, address)
     assert refused.status_code == 409
     assert refused.json()["detail"] == assessment_invitations.REACHED_DETAIL
 

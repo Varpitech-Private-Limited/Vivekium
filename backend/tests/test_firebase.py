@@ -136,6 +136,8 @@ async def _call(
     body = FirebaseSessionIn(
         id_token="t" * 40,
         captcha_purpose=purpose,
+        # Read only when a new candidate account is made (2026-12-31).
+        mobile=f"9{uuid.uuid4().int % 10**9:09d}",
     )
     out = await firebase_session(Request({"type": "http", "headers": []}), body, response, session)
     return response, out

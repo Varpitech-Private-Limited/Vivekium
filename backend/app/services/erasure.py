@@ -460,6 +460,28 @@ async def purge_candidate_cache(candidate_id: uuid.UUID | str) -> int:
         ) from exc
 
 
+async def left_behind(session: AsyncSession, candidate_id: uuid.UUID) -> list[uuid.UUID]:
+    """Records this person's applications were moved from
+    (`candidate_identity.ACTION_LINK_REHOMED`), one move or several ago, that
+    hold no application any more. One with an application of a company is that
+    company's, and stays."""
+    # shortcut: reads every rehomed audit row, add an index when erasures slow down.
+    rows = await session.execute(
+        text(
+            "WITH RECURSIVE emptied(id) AS ("
+            " SELECT CAST(:id AS uuid) UNION "
+            " SELECT c.id FROM emptied e JOIN audit_log a ON a.action = 'candidate_link_rehomed' "
+            "  AND a.metadata_json->>'to' = e.id::text "
+            " JOIN candidates c ON c.id = (a.metadata_json->>'from')::uuid "
+            " WHERE c.user_id IS NULL "
+            "  AND NOT EXISTS (SELECT 1 FROM job_candidate_links l WHERE l.candidate_id = c.id)) "
+            "SELECT id FROM emptied WHERE id <> CAST(:id AS uuid) ORDER BY id"
+        ),
+        {"id": str(candidate_id)},
+    )
+    return list(rows.scalars())
+
+
 async def cascade_erasure(
     session: AsyncSession,
     candidate_id: uuid.UUID | str,
@@ -467,8 +489,10 @@ async def cascade_erasure(
     actor_user_id: uuid.UUID | str | None = None,
     actor_role: str | None = None,
     reason: str | None = None,
+    alone: bool = False,
 ) -> ErasureReceipt:
     """Erase one candidate: rows, vectors and caches, in that dependency order.
+    With them go the records they left behind, unless `alone`.
 
     THE SESSION MUST ALREADY BE IN A BYPASS SCOPE (`core.db.superadmin_scope`).
     A candidate spans tenants by design and their chunks may sit under a tenant
@@ -486,6 +510,11 @@ async def cascade_erasure(
     """
     identifier = uuid.UUID(str(candidate_id))
     now = datetime.now(timezone.utc)
+    for record in [] if alone else await left_behind(session, identifier):
+        await cascade_erasure(
+            session, record, actor_user_id=actor_user_id, actor_role=actor_role,
+            reason=reason, alone=True,
+        )
 
     # 1. Chunks. Matched on the ACL column, which migration 0092's trigger
     # maintains for every writer, so this statement does not need to know which
@@ -750,7 +779,7 @@ async def _still_named(session: AsyncSession, entry: dict[str, str]) -> bool:
 
 
 async def candidate_object_keys(
-    session: AsyncSession, candidate_id: uuid.UUID | str
+    session: AsyncSession, candidate_id: uuid.UUID | str, *, alone: bool = False
 ) -> tuple[dict[str, str], ...]:
     """Every object key this candidate owns, across every store in the product.
 
@@ -848,6 +877,10 @@ async def candidate_object_keys(
 
     # 6. Verification documents uploaded before that upload was retired (V-47).
     found.extend(await bgv_documents.candidate_document_keys(session, identifier))
+
+    # 7. The files of records the same erasure takes with this one.
+    for record in [] if alone else await left_behind(session, identifier):
+        found.extend(await candidate_object_keys(session, record, alone=True))
 
     # Deduplicated on (key, kind) while KEEPING ORDER. Two profiles holding the
     # same resume object is the normal case for a candidate who reuses a

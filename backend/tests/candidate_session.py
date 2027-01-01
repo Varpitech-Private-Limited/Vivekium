@@ -49,7 +49,7 @@ from app.core.security import AUDIENCE_CANDIDATE, decode_token
 from app.models.candidate import Candidate
 from app.models.enums import Role, UserStatus
 from app.models.user import User
-from app.services import auth_sessions, candidate_identity
+from app.services import auth_sessions, candidate_identity, login_context
 from app.services.firebase_auth import FirebaseIdentity
 
 
@@ -85,10 +85,10 @@ def _cookie(response: Response, name: str) -> str:
     raise AssertionError(f"_issue_session set no {name} cookie")
 
 
-async def open_session(user: User) -> tuple[str, str, str]:
+async def open_session(user: User, *, proof: dict | None = None) -> tuple[str, str, str]:
     """(sid, access, refresh) for `user`, through the production minting path."""
     response = Response()
-    await auth._issue_session(response, user, AUDIENCE_CANDIDATE)  # noqa: SLF001
+    await auth._issue_session(response, user, AUDIENCE_CANDIDATE, proof=proof)  # noqa: SLF001
     access = _cookie(response, ACCESS_COOKIE)
     refresh = _cookie(response, REFRESH_COOKIE)
     sid = decode_token(access, audience=AUDIENCE_CANDIDATE)["sid"]
@@ -128,7 +128,8 @@ async def create_candidate_session(
                     firebase_uid=identity.uid,
                     auth_providers=[identity.provider],
                     # What `auth._finalize_single` stamps for a verified
-                    # identity; the apply path's rehome reads it.
+                    # identity. The apply path's rehome reads the session's
+                    # own proof.
                     email_verified_at=(
                         datetime.now(timezone.utc) if email_verified else None
                     ),
@@ -139,7 +140,7 @@ async def create_candidate_session(
                     session, user, identity
                 )
                 user_id, candidate_id = user.id, candidate.id
-    sid, access, refresh = await open_session(user)
+    sid, access, refresh = await open_session(user, proof=login_context.proof_of(identity))
     return CandidateSession(
         user_id=user_id,
         candidate_id=candidate_id,

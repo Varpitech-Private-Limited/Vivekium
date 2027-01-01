@@ -117,7 +117,9 @@ def world(monkeypatch, state_table):
     def sign_in(http: TestClient, token: str, purpose: str) -> dict:
         answer = http.post(
             f"{AUTH}/firebase/session",
-            json={"id_token": token, "captcha_purpose": purpose},
+            # The number is read only when a new candidate account is made.
+            json={"id_token": token, "captcha_purpose": purpose,
+                  "mobile": f"9{uuid.uuid4().int % 10**9:09d}"},
         )
         assert answer.status_code == 200, answer.text
         return answer.json()

@@ -61,6 +61,7 @@ from app.models.conversation import (
 )
 from app.services import capabilities as caps
 from app.services import (
+    assessment_invite,
     bgv_delivery,
     bgv_workflow,
     candidate_identity,
@@ -220,7 +221,8 @@ def _to_message_out(
         ),
         # An employer's single-use BGV form link (in the request, or quoted in
         # a reply) is the employer's credential: never shown back to anyone.
-        body=bgv_delivery.hide_form_link(row["body"]) or "",
+        # Nor is a candidate's invitation link, which a reply may quote.
+        body=assessment_invite.hide_link(bgv_delivery.hide_form_link(row["body"]) or ""),
         channel=row["channel"],
         delivery_status=row["delivery_status"],
         delivery_detail=row.get("delivery_detail"),

@@ -45,11 +45,17 @@ class InvitationResolveOut(BaseModel):
     #:   expired           the signed link is past its lifetime
     #:   window_closed     the 30 + 5 day posting window has ended
     #:   invalid           not one of our links
+    #:   gone              the application no longer exists
+    #:   replaced          the hiring team corrected the email address after
+    #:                     this link was sent; no job or company is named
     state: str
     #: Where to send the browser once the state allows it. Always a path on
     #: this site, never an absolute URL: an open redirect in an emailed link is
     #: exactly the thing a phisher would want from this endpoint.
     redirect_to: str | None = None
+    #: The invited address in full. Only populated for `needs_auth`: the login
+    #: page fills it in, and Create your account locks it.
+    invited_email: str | None = None
     #: Masked, e.g. `as***@example.com`. Only populated for `wrong_account`, so
     #: the candidate can tell which of their addresses was invited.
     invited_email_masked: str | None = None

@@ -234,6 +234,19 @@ def test_an_email_is_found_in_time_that_grows_with_the_text() -> None:
 
 
 @pytest.mark.parametrize(("text", "found"), [
+    ("9876543210\n12 MG Road", "9876543210"),
+    ("+91 98765 43210\n500081", "+919876543210"),
+    ("2018 - 2022\nMobile: 98765-43210", "9876543210"),
+    ("2018 - 2022, 98765 43210", "9876543210"),
+    # No mobile on any line: the first run of digits, as before.
+    ("Tel 040 2345 6789", "04023456789"),
+    ("no number", None),
+])
+def test_the_phone_number_is_read_from_one_line(text, found) -> None:
+    assert resume_parsing.extract_phone(text) == found
+
+
+@pytest.mark.parametrize(("text", "found"), [
     ("Mail: Asha.Rao+jobs@mail.example.co.in, Pune", "asha.rao+jobs@mail.example.co.in"),
     (f"{'a' * 64}@x.org", f"{'a' * 64}@x.org"),
     (f"{'a' * 65}@x.org then b@x.org", "b@x.org"),

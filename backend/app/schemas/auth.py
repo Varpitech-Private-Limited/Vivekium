@@ -53,6 +53,10 @@ class SessionOut(BaseModel):
     # /auth/select-context.
     contexts: list[ContextOut] | None = None
     context_token: str | None = None
+    # A new candidate who is not created yet: no account, no cookies. The page
+    # asks for the mobile number, or whether it is correct, and sends the same
+    # exchange again (services/candidate_signup).
+    step: Literal["mobile", "confirm_mobile"] | None = None
 
 
 class SelectContextIn(BaseModel):
@@ -92,7 +96,18 @@ ExchangePurpose = Literal[
 ]
 
 
-class DemoSessionIn(BaseModel):
+class CandidateSignUpIn(BaseModel):
+    """What a NEW candidate account needs, read only when one would be made."""
+
+    mobile: str | None = Field(default=None, max_length=40)
+    #: The candidate was asked "Is this number correct?" and continued.
+    mobile_confirmed: bool = False
+    #: The token of the assessment invitation the person came from. The account
+    #: must then use the invited address.
+    invite: str | None = Field(default=None, max_length=2048)
+
+
+class DemoSessionIn(CandidateSignUpIn):
     """Public demo sign-in. The password is accepted and not stored.
 
     Firebase remains the real sign-in. This body is refused with 404 when
@@ -118,7 +133,7 @@ class DemoStatusOut(BaseModel):
     demo_mode: bool
 
 
-class FirebaseSessionIn(BaseModel):
+class FirebaseSessionIn(CandidateSignUpIn):
     """A verified Firebase identity for one sign-in surface.
 
     The surface (`captcha_purpose`) is the portal filter: a filter over the

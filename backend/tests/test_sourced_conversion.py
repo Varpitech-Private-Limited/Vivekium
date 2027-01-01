@@ -141,10 +141,30 @@ async def test_a_verified_applicant_takes_over_the_sourced_link(setting) -> None
     assert audit is not None
     assert audit["metadata"]["from"] == str(old_record)
     assert audit["metadata"]["to"] == str(applicant.candidate_id)
-    # The old record is history, not deleted.
+    # Nothing is left on the old record, so it is gone.
     assert await scalar(
         factory, "SELECT count(*) FROM candidates WHERE id = :c", c=str(old_record)
-    ) == 1
+    ) == 0
+
+
+async def test_only_the_open_sign_in_proves_the_address(setting) -> None:
+    """The mark on the account says an address was proven once; what moves an
+    application is the identity that opened this session."""
+    factory, employer, sessions = setting
+    applicant = await create_candidate_session(factory, email_verified=False)
+    sessions.append(applicant)
+    await complete_profile(factory, applicant.candidate_id)
+    await scalar(
+        factory, "UPDATE users SET email_verified_at = now() WHERE id = :u RETURNING 1",
+        u=str(applicant.user_id),
+    )
+    old_record, link_id = await _sourced_record(factory, employer, email=applicant.email)
+    response = _apply(applicant, employer.job_ids[0])
+    assert response.status_code == 201, response.text
+    assert response.json()["link_id"] != str(link_id)
+    assert await scalar(
+        factory, "SELECT candidate_id FROM job_candidate_links WHERE id = :l", l=str(link_id)
+    ) == old_record
 
 
 async def test_an_unverified_applicant_leaves_the_sourced_link_alone(setting) -> None:

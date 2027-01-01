@@ -30,6 +30,7 @@ from app.models.bgv import BGVInquiry
 from app.models.candidate import Candidate, JobCandidateLink
 from app.models.job import Job
 from app.models.tenant import Tenant
+from app.models.user import User
 from app.services import consent_catalog
 from app.services.candidate_profile_form import profile_form_answers
 
@@ -75,6 +76,7 @@ def _day(value: datetime | None) -> str:
 
 async def render(session: AsyncSession, candidate: Candidate) -> bytes:
     """The PDF bytes for this candidate's own data."""
+    account = await session.get(User, candidate.user_id) if candidate.user_id else None
     story: list[tuple[str, str]] = [
         _p("Your data", "title"),
         _p(f"Prepared on {datetime.now():%d %B %Y}", "meta"),
@@ -82,6 +84,7 @@ async def render(session: AsyncSession, candidate: Candidate) -> bytes:
         _line("Name", candidate.full_name),
         _line("Email", candidate.email),
         _line("Phone", candidate.phone),
+        _line("Account mobile number", account.phone if account else None),
         _line("City", candidate.city),
         _line("Photo on file", "Yes" if candidate.photo_key else "No"),
         _p("Profile", "section"),

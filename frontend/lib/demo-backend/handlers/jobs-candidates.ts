@@ -1,7 +1,7 @@
 // Demo backend routes: a company's candidates. The Candidates page table, the
 // pipeline, AI Matching, the databank, invitations, emails, sharing, Team review,
 // resumes, background verification and the workspace search. See ../README.md.
-import { findCandidate, findJob, moveStage, notify, sendEmail } from "@/lib/demo-sim/actions";
+import { announce, findCandidate, findJob, moveStage, notify, sendEmail } from "@/lib/demo-sim/actions";
 import { isMatched, readinessOf, refusalOf, runMatching } from "@/lib/demo-sim/evaluation";
 import { referenceCode } from "@/lib/demo-sim/format";
 import { aiMatch, employersToAsk, inputsFor, reaches, setupOf } from "@/lib/demo-sim/hiring";
@@ -207,6 +207,10 @@ function matchOf(s: DemoState, app: Application, candidate: Candidate | undefine
   return { ...match, lifted: lifted.filter((skill) => !match.shown.includes(skill)), inProjects: [...new Set(evidence.map((item) => item.skill))] };
 }
 
+/** Somebody who applied, or who registered, signs in with their address. A resume the team added has no account. */
+const hasAccount = (s: DemoState, candidateId: string) =>
+  s.personas.some((item) => item.id === candidateId) || s.applications.some((app) => app.candidateId === candidateId && sourceOf(s, app) === "applied");
+
 function rowOf(s: DemoState, job: Job, app: Application) {
   const candidate = findCandidate(s, app.candidateId);
   const profile = candidate?.profile;
@@ -265,7 +269,9 @@ function rowOf(s: DemoState, job: Job, app: Application) {
     progress: progress[1],
     consent_label: demoConsentLabel(s, app),
     can_send_assessment: !invited && ["applied", "sourced"].includes(status) && Boolean(match),
+    // Every demo email is delivered.
     can_send_again: false,
+    can_correct_email: app.assessment.status === "invited" && !hasAccount(s, app.candidateId) && invitationRefusal(setup) === null,
     can_compare: finished,
     status,
     decision_label: DECISION_LABELS[status] ?? null,
@@ -459,10 +465,35 @@ route("GET", "/jobs/:id/candidates/compare", async ({ params, query }) => {
   return { results: rows.sort((a, b) => GRADES.indexOf(a.vhint_grade as never) - GRADES.indexOf(b.vhint_grade as never) || a.full_name.localeCompare(b.full_name)) };
 });
 
-// Send again an assessment email that was not delivered. Every demo email is delivered.
-route("POST", "/pipeline/applications/:link/assessment-email", async ({ params }) => {
-  await onLink(params.link, "send_outreach");
-  throw refuse(409, "The email service accepted the assessment email for this candidate, so it cannot be sent again.");
+// Correct the address and send the assessment email again (`assessment_invitations.resend_invitation`).
+// Every demo email is delivered, so it never goes again to the same address.
+route("POST", "/pipeline/applications/:link/assessment-email", async ({ params, body }) => {
+  const { s, job, app } = await onLink(params.link, "send_outreach");
+  const email = (fields<{ email: string }>(body).email ?? "").trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw refuse(422, "Enter a valid email address.");
+  const { status } = app.assessment;
+  if (status === "not invited") throw refuse(409, "No assessment email has been sent to this candidate yet.");
+  if (status !== "invited") throw refuse(409, "This candidate has already started the assessment.");
+  const refused = invitationRefusal(setupOf(s, job.id));
+  if (refused) throw refuse(409, refused);
+  const same = (candidate: Candidate) => candidate.profile.email.toLowerCase() === email.toLowerCase();
+  if (s.candidates.some((item) => item.id === app.candidateId && same(item))) {
+    throw refuse(409, "The email service accepted the assessment email for this candidate, so it cannot be sent again.");
+  }
+  if (hasAccount(s, app.candidateId)) {
+    throw refuse(409, "This candidate has already created a Vivekium account with this email, so it can no longer be changed.");
+  }
+  const holder = s.candidates.find(same);
+  if (holder && s.applications.some((item) => item.jobId === job.id && item.candidateId === holder.id)) {
+    throw refuse(409, "Another candidate on this job already uses this email address.");
+  }
+  await change((draft) => {
+    const target = draft.applications.find((item) => item.id === app.id)!;
+    if (holder) target.candidateId = holder.id;
+    else draft.candidates.find((item) => item.id === app.candidateId)!.profile.email = email;
+    announce(draft, target);
+  });
+  return { queued: true };
 });
 
 // Try again for a failed report.
@@ -521,7 +552,8 @@ const BATCH_MS = 75_000;
 
 /** Each file on its own: one that does not open costs that file only. The person is who the resume says it is. */
 route("POST", "/jobs/:id/candidates/databank", async ({ params, form }) => {
-  const { job } = await onJob(params.id, "upload_resumes", "Your role on this job does not add candidate profiles.");
+  const { s, job } = await onJob(params.id, "upload_resumes", "Your role on this job does not add candidate profiles.");
+  if (!setupOf(s, job.id).publishedAt) throw refuse(409, "Publish this job first. Resumes can be uploaded only after the job is published.");
   const uploads = (form?.getAll("upload_ids") ?? []).map(String);
   if (uploads.length === 0) throw refuse(400, "Select at least one resume file.");
   if (uploads.length > 25) throw refuse(400, `Upload up to 25 resumes at a time. You selected ${uploads.length}.`);

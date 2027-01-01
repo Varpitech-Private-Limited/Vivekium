@@ -12,6 +12,7 @@ import { update, useDemo, useLoaded } from "@/lib/demo-sim/store";
 import type { Persona, Portal } from "@/lib/demo-sim/types";
 import { companyHome } from "@/lib/demo-sim/workspace";
 import { HOME, signIn } from "@/lib/demo-backend/session";
+import { currentNextPath, withNext } from "@/lib/next-destination";
 
 const PORTALS: { portal: Portal; title: string; about: string; icon: LucideIcon }[] = [
   { portal: "candidate", title: "Candidate", about: "Find a job, apply, take the assessment and follow the result.", icon: UserRound },
@@ -29,7 +30,8 @@ export default function DemoHub() {
     });
     signIn({ portal: persona.portal, personaId: persona.id });
     const leader = persona.portal === "company" && companyHome(state, persona.id).endsWith("/leadership");
-    window.location.assign(leader ? "/org/leadership" : HOME[persona.portal]);
+    const invitation = persona.portal === "candidate" ? currentNextPath() : null;
+    window.location.assign(invitation ?? (leader ? "/org/leadership" : HOME[persona.portal]));
   };
 
   return (
@@ -98,7 +100,7 @@ export default function DemoHub() {
                 </Link>
               </Button>
               <Button asChild variant="outline">
-                <Link href="/register">Start as a new candidate</Link>
+                <Link href={loaded ? withNext("/register", currentNextPath()) : "/register"}>Start as a new candidate</Link>
               </Button>
             </div>
           </div>

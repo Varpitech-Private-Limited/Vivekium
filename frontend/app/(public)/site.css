@@ -181,6 +181,42 @@
 @media(max-width:860px){.vs .ins-next h2{font-size:26px}}
 /* Owner 2026-12-29 (A2): Growth carries a violet RECOMMENDED tag, and the
    four-column plan table fits a 375px phone without sideways scrolling. */
-.vs .rec{background:var(--violet);color:#fff;font-size:12px;padding:6px 10px;margin-left:8px;vertical-align:middle;letter-spacing:.03em}
-@media(max-width:860px){.vs .tb table.plans{min-width:0}.vs .plans th,.vs .plans td{padding:10px 6px;font-size:15px;vertical-align:middle}.vs .plans th{font-size:15px}.vs .plans .btn{padding:8px 10px;font-size:14px}.vs .plans .rec{display:block;width:fit-content;margin:6px 0 0;font-size:11px;padding:5px 7px}}
 @media(max-width:860px){.vs .tb table.finder{min-width:0}.vs .finder th,.vs .finder td{padding:10px 6px;font-size:14px;vertical-align:middle}.vs .finder input{width:60px}}
+/* Change document of 2026-12-31: level cards, box icons, footer address, Lab button. */
+.vs .lv5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:20px}
+.vs .lv5 .card{align-items:center;text-align:center;padding:32px 14px 26px;gap:16px}
+.vs .lv5 svg{color:var(--violet)}
+.vs .lv5 b{color:var(--ink);font-size:20px}
+@media(max-width:800px){.vs .lv5{grid-template-columns:1fr 1fr}}
+.vs .icb{width:52px;height:52px;border-radius:14px;background:#F3EEFE;color:var(--violet);display:flex;align-items:center;justify-content:center}
+.vs .foot .adr{margin-top:12px;line-height:1.6}
+.vs .foot .adr b{color:#fff;font-family:inherit;white-space:nowrap}
+.vs .foot p[style]{white-space:nowrap}
+.vs .ink .btn[href^="mailto"]{background:#fff!important;color:var(--ink)!important;border-color:#fff!important}
+
+/* Pricing cards, plan finder result and the demo message (change document 2026-12-31). */
+.vs .in4{display:grid;grid-template-columns:1fr 1fr;gap:10px 48px}
+.vs .msgb{width:100%;border:1px solid #C9C6DA;border-radius:12px;padding:12px 14px;font:inherit;font-size:16px;color:var(--ink);background:#fff;resize:vertical;display:block}
+.vs textarea:focus-visible{outline:3px solid var(--mid);outline-offset:3px}
+.vs .plancards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:18px;align-items:center;padding:22px 0 10px}
+.vs .plan{position:relative;background:#fff;border:1px solid #E1DDEE;border-radius:20px;padding:30px 22px 24px;display:flex;flex-direction:column;gap:6px}
+.vs .plan h3{font-size:22px;margin:0}
+.vs .plan .price{font-family:var(--font-display),Arial,sans-serif;font-size:29px;line-height:1.2;font-weight:700;letter-spacing:-.02em;color:#060E36;margin:0;white-space:nowrap}
+.vs .plan .cr{margin:0 0 18px;font-size:17px}
+.vs .plan .cr b{color:#060E36}
+.vs .plan .btn{width:100%;white-space:nowrap}
+.vs .plan.top{background:#7F43EC;border-color:#7F43EC;padding:46px 22px 40px;box-shadow:0 18px 40px rgba(90,37,196,.28)}
+.vs .plan.top h3,.vs .plan.top .price,.vs .plan.top .cr,.vs .plan.top .cr b{color:#fff}
+.vs .plancards .plan.top a.btn,.vs .plancards .plan.top a.btn:hover{background:#fff!important;color:#5A25C4!important;border-color:#fff!important}
+.vs .plan .tag{position:absolute;top:-14px;left:50%;transform:translateX(-50%);background:#060E36;color:#fff;font-size:12px;font-weight:700;letter-spacing:.06em;padding:6px 14px;border-radius:20px;white-space:nowrap}
+.vs .btn.ent{height:auto;align-self:flex-start;font-size:18px;padding:15px 44px;letter-spacing:.05em;margin:18px 0 6px;cursor:pointer}
+.vs .sug{display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap;background:#7F43EC;border:0;border-radius:18px;padding:24px 30px;margin:8px 0 10px}
+.vs .sug p{color:#fff;margin:0}
+.vs .sug .sgl{font-size:16px}
+.vs .sug .sn{font-size:34px;font-weight:700;line-height:1.2;letter-spacing:-.02em}
+.vs .sug .sp{font-size:19px;font-weight:600}
+.vs .sug .sm{font-size:16px;margin-top:6px}
+.vs .sug a.btn,.vs .sug a.btn:hover{background:#fff!important;color:#5A25C4!important;border-color:#fff!important}
+@media(max-width:1100px){.vs .plancards{grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:24px 18px}}
+@media(max-width:800px){.vs .in4{grid-template-columns:1fr}}
+@media(max-width:560px){.vs .plancards{grid-template-columns:1fr}}

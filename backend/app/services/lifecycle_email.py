@@ -48,6 +48,10 @@ from app.models.email_log import (
 
 _PORTAL = "You can see updates in your candidate portal:\n{portal_link}"
 
+#: The one button of the assessment email (owner 2026-12-31): this line with a
+#: link under it is drawn as a button (`email_render.text_to_html`).
+START_BUTTON = "Start your conversation"
+
 #: email type -> (subject, body). `str.format` fields only; every field is
 #: always supplied by `_context`, so nothing renders as a literal brace.
 TEMPLATES: dict[str, tuple[str, str]] = {
@@ -66,7 +70,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "invitation we will send for this role.\n\n"
         "If you speak, your browser changes your voice into text, and we "
         "receive only the text. No video is recorded.\n\n"
-        "Start the assessment here:\n{assessment_link}\n\n"
+        + START_BUTTON + ":\n{assessment_link}\n\n"
         "Last date: {last_date}\n"
         "Maximum time: up to {max_minutes} minutes\n\n"
         "Please keep ready:\n"
@@ -74,7 +78,6 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "- a working microphone and a steady internet connection\n"
         "- a quiet place where you will not be disturbed for the whole time\n"
         "- the details of your recent work, notice period and expected pay\n\n"
-        "You can also open it from your candidate portal:\n{portal_link}\n\n"
         "{signoff}",
     ),
     EMAIL_TYPE_ASSESSMENT_COMPLETE: (
@@ -195,6 +198,7 @@ DECISION_TYPES: frozenset[str] = frozenset(
 #: the email is for a colleague, or the link would only repeat the one above.
 NO_PORTAL_LINK: frozenset[str] = frozenset(
     {
+        EMAIL_TYPE_ASSESSMENT_INVITATION,
         EMAIL_TYPE_REJECTED,
         EMAIL_TYPE_JOINED,
         EMAIL_TYPE_DATABANK_INVITATION,

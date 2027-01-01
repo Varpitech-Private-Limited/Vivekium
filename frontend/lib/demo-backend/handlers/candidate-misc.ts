@@ -6,6 +6,7 @@ import { findJob } from "@/lib/demo-sim/actions";
 import { CHECK_DONE, answerCheck, setupOf, visibleJobs } from "@/lib/demo-sim/hiring";
 import { CHECK_ITEMS } from "@/lib/demo-sim/seed-hiring";
 import { EMAIL, findStaff } from "@/lib/demo-sim/workspace";
+import { ALREADY_HAVE_ACCOUNT, type SignUpDetails } from "@/lib/candidate-account-rules";
 import type { Application } from "@/lib/demo-sim/types";
 import { blobUrl, createUpload, fileUrl, findUpload, storedBlob } from "../blobs";
 import { refuse, reply, route } from "../router";
@@ -73,9 +74,9 @@ route("POST", "/auth/demo/session", ({ body }) => {
   if (field(null, body, "portal") !== "candidate") throw refuse(404, "Not found");
   if (!EMAIL.test(email)) throw refuse(422, "Enter a valid email address.");
   const known = getState().personas.some((persona) => persona.portal === "candidate" && persona.email.toLowerCase() === email);
-  if (known && name) throw refuse(409, "An account with this email already exists. Sign in instead.");
+  if (known && name) throw refuse(409, ALREADY_HAVE_ACCOUNT);
   if (!known && !name) throw refuse(404, "No account uses this email address.");
-  return enterCandidate(email, name);
+  return enterCandidate(email, name, body as SignUpDetails);
 });
 
 // ── Changing and resetting a password (api/auth.py). No password is kept: the

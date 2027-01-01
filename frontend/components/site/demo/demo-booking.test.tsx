@@ -7,9 +7,9 @@ import { CAL_URL, type DemoDetails } from "./demo-embed";
 
 const SLOT = "2026-12-22T09:00:00.000+05:30";
 const DETAILS: DemoDetails = {
-  name: "Asha Rao", company: "Acme Pharma", designation: "CHRO", email: "asha@acme.example", phone: "+91 98765 43210", roles: "40",
+  name: "Asha Rao", company: "Acme Pharma", designation: "CHRO", email: "asha@acme.example", phone: "+91 98765 43210", roles: "40", message: "We hire in Pune.\nCall after 4 & bring <slides>.",
 };
-const NOTES = "Designation: CHRO\nOffice mobile: +91 98765 43210\nNumber of roles in a year: 40";
+const NOTES = "Designation: CHRO\nOfficial mobile: +91 98765 43210\nNumber of roles in a year: 40\nMessage: We hire in Pune.\nCall after 4 & bring <slides>.";
 const fetchSlots = vi.fn();
 const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
 const frame = () => screen.queryByTitle("Book a product demo on Cal.com") as HTMLIFrameElement | null;

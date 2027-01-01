@@ -20,3 +20,8 @@ export function planValidity(plan: { one_time: boolean; validity_months: number 
   }
   return `Unused credits carry forward for ${plan.validity_months} months, then expire.`;
 }
+
+/** Where Buy Now goes: the company login, carrying the plan id. */
+export function buyNowHref(plan: { id: string }): string {
+  return `/company/login?plan=${encodeURIComponent(plan.id)}`;
+}

@@ -15,7 +15,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import type { Metadata } from "next";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -195,21 +195,73 @@ describe("the change document of 2026-12-29 (Part C)", () => {
     });
   });
 
-  it("shows the plan table with only Plan, Price, Total credits and the button", () => {
+  it("shows five plan cards with name, price, credits and button, and only the GST line", () => {
     withPage(PAGES.find(({ name }) => name === "/pricing")!, () => {
-      expect(document.body.textContent).not.toContain("1, 2 or 4");
-      expect(document.body.textContent).not.toContain("Credits for one report");
-      const table = document.querySelector("table.plans")!;
-      expect([...table.querySelectorAll("th")].map((th) => th.textContent)).toEqual(["Plan", "Price", "Total credits", "Buy"]);
-      const rows = [...table.querySelectorAll("tbody tr")].map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent));
-      expect(rows).toEqual([
-        ["Trial", "\u20b99,999", "20", "Start Trial"],
-        ["Starter", "\u20b924,000", "48", "Buy Now"],
-        ["Growth RECOMMENDED", "\u20b952,800", "110", "Buy Now"],
-        ["Scale", "\u20b91,19,600", "260", "Buy Now"],
-        ["Pro", "\u20b92,42,000", "550", "Buy Now"],
+      const text = document.body.textContent;
+      for (const gone of ["1, 2 or 4", "Credits for one report", "percentage of salary", "Included in every V-HINT report"])
+        expect(text).not.toContain(gone);
+      const cards = [...document.querySelectorAll(".plancards .plan")].map((card) =>
+        [...card.children].map((child) => child.textContent),
+      );
+      expect(cards).toEqual([
+        ["Trial", "\u20b99,999", "20 credits", "Start Trial"],
+        ["Starter", "\u20b924,000", "48 credits", "Buy Now"],
+        ["RECOMMENDED", "Growth", "\u20b952,800", "110 credits", "Buy Now"],
+        ["Scale", "\u20b91,19,600", "260 credits", "Buy Now"],
+        ["Pro", "\u20b92,42,000", "550 credits", "Buy Now"],
       ]);
-      expect(table.querySelector(".rec")?.textContent).toBe("RECOMMENDED");
+      expect([...document.querySelectorAll(".in4 li")]).toHaveLength(4);
+    });
+  });
+});
+
+describe("the change document of 2026-12-31 (Part A, sections 1 to 5)", () => {
+  const on = (name: string, check: () => void) => withPage(PAGES.find((page) => page.name === name)!, check);
+  const GONE = [
+    "A Varpitech Private Limited product",
+    "Does the AI make the decision",
+    "Illustrative presentation only",
+    "matched with other companies",
+  ];
+
+  it("leaves none of the removed lines on a public page", () => {
+    for (const page of PAGES) {
+      withPage(page, () => expect(GONE.filter((line) => pageText().includes(line)), page.name).toEqual([]));
+    }
+  });
+
+  it("shows the company name and address in the footer", () => {
+    on("/why", () => {
+      expect(document.querySelector(".foot .adr")?.innerHTML).toBe(
+        "<b>Varpitech Private Limited</b><br>13th Floor, Building No. 9,<br>Raheja Mindspace, Madhapur,<br>Hyderabad, Telangana 500081",
+      );
+    });
+  });
+
+  it("shows each level as a card with its icon above the name", () => {
+    on("/why", () => {
+      const cards = [...document.querySelectorAll(".lv5 .card")];
+      expect(cards.map((card) => card.textContent)).toEqual(["Entry Level", "Junior", "Managerial", "Leadership", "CXO"]);
+      for (const card of cards) expect(card.firstElementChild?.tagName).toBe("svg");
+    });
+  });
+
+  it("reads BGV in the sample, with no Pay line, and an icon on each of the seven boxes", () => {
+    on("/report", () => {
+      const rows = [...document.querySelectorAll("button.rw span:first-child")].map((s) => s.textContent);
+      expect(rows).toContain("BGV");
+      expect(rows).not.toContain("Pay");
+      expect(rows).not.toContain("Experience");
+      fireEvent.click(document.querySelectorAll("button.rw")[rows.indexOf("BGV")]);
+      expect(document.getElementById("exp")?.textContent).toBe("BGV: Background verification, done with the candidate\u2019s consent.");
+      expect(document.querySelectorAll(".ctl .card .icb svg")).toHaveLength(7);
+    });
+  });
+
+  it("opens an email from the Lab button and shows the address", () => {
+    on("/humalligence", () => {
+      const links = [...document.querySelectorAll('#p-lab a[href^="mailto:contact@vivekium.com"]')];
+      expect(links.map((a) => a.textContent)).toEqual(["Share a challenge", "contact@vivekium.com"]);
     });
   });
 });

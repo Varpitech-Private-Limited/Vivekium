@@ -18,13 +18,15 @@ export interface DemoDetails {
   email: string;
   phone: string;
   roles: string;
+  /** Optional, "" when left empty. */
+  message: string;
 }
 
 /**
  * Cal.com prefills a booking field from the query parameter named by its
  * identifier. The event (checked 2026-12-24) asks for name, email and
- * Company-Name, and keeps a hidden notes field, so designation, office mobile
- * and roles travel in the notes until the event asks for them itself.
+ * Company-Name, and keeps a hidden notes field, so designation, official mobile,
+ * roles and the message travel in the notes until the event asks for them itself.
  */
 export function prefill(details: DemoDetails): Record<string, string> {
   return {
@@ -33,8 +35,10 @@ export function prefill(details: DemoDetails): Record<string, string> {
     "Company-Name": details.company,
     notes: [
       `Designation: ${details.designation}`,
-      `Office mobile: ${details.phone}`,
+      `Official mobile: ${details.phone}`,
       `Number of roles in a year: ${details.roles}`,
+      // Last, and under this exact label: the booking webhook stores what follows it.
+      ...(details.message ? [`Message: ${details.message}`] : []),
     ].join("\n"),
   };
 }

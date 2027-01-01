@@ -13,6 +13,8 @@ export interface Booking {
   company: string | null;
   /** true, false, or null when the visitor never answered. */
   consent: boolean | null;
+  /** The visitor's optional message from the demo form; untrusted text. */
+  message?: string | null;
   start_time: string;
   end_time: string;
   status: BookingStatus;
