@@ -184,3 +184,14 @@
 .vs .rec{background:var(--violet);color:#fff;font-size:12px;padding:6px 10px;margin-left:8px;vertical-align:middle;letter-spacing:.03em}
 @media(max-width:860px){.vs .tb table.plans{min-width:0}.vs .plans th,.vs .plans td{padding:10px 6px;font-size:15px;vertical-align:middle}.vs .plans th{font-size:15px}.vs .plans .btn{padding:8px 10px;font-size:14px}.vs .plans .rec{display:block;width:fit-content;margin:6px 0 0;font-size:11px;padding:5px 7px}}
 @media(max-width:860px){.vs .tb table.finder{min-width:0}.vs .finder th,.vs .finder td{padding:10px 6px;font-size:14px;vertical-align:middle}.vs .finder input{width:60px}}
+/* Change document of 2026-12-31: level cards, box icons, footer address, Lab button. */
+.vs .lv5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:20px}
+.vs .lv5 .card{align-items:center;text-align:center;padding:32px 14px 26px;gap:16px}
+.vs .lv5 svg{color:var(--violet)}
+.vs .lv5 b{color:var(--ink);font-size:20px}
+@media(max-width:800px){.vs .lv5{grid-template-columns:1fr 1fr}}
+.vs .icb{width:52px;height:52px;border-radius:14px;background:#F3EEFE;color:var(--violet);display:flex;align-items:center;justify-content:center}
+.vs .foot .adr{margin-top:12px;line-height:1.6}
+.vs .foot .adr b{color:#fff;font-family:inherit;white-space:nowrap}
+.vs .foot p[style]{white-space:nowrap}
+.vs .ink .btn[href^="mailto"]{background:#fff!important;color:var(--ink)!important;border-color:#fff!important}

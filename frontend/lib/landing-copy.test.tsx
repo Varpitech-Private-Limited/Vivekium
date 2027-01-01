@@ -15,7 +15,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import type { Metadata } from "next";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -210,6 +210,57 @@ describe("the change document of 2026-12-29 (Part C)", () => {
         ["Pro", "\u20b92,42,000", "550", "Buy Now"],
       ]);
       expect(table.querySelector(".rec")?.textContent).toBe("RECOMMENDED");
+    });
+  });
+});
+
+describe("the change document of 2026-12-31 (Part A, sections 1 to 5)", () => {
+  const on = (name: string, check: () => void) => withPage(PAGES.find((page) => page.name === name)!, check);
+  const GONE = [
+    "A Varpitech Private Limited product",
+    "Does the AI make the decision",
+    "Illustrative presentation only",
+    "matched with other companies",
+  ];
+
+  it("leaves none of the removed lines on a public page", () => {
+    for (const page of PAGES) {
+      withPage(page, () => expect(GONE.filter((line) => pageText().includes(line)), page.name).toEqual([]));
+    }
+  });
+
+  it("shows the company name and address in the footer", () => {
+    on("/why", () => {
+      expect(document.querySelector(".foot .adr")?.innerHTML).toBe(
+        "<b>Varpitech Private Limited</b><br>13th Floor, Building No. 9,<br>Raheja Mindspace, Madhapur,<br>Hyderabad, Telangana 500081",
+      );
+    });
+  });
+
+  it("shows each level as a card with its icon above the name", () => {
+    on("/why", () => {
+      const cards = [...document.querySelectorAll(".lv5 .card")];
+      expect(cards.map((card) => card.textContent)).toEqual(["Entry Level", "Junior", "Managerial", "Leadership", "CXO"]);
+      for (const card of cards) expect(card.firstElementChild?.tagName).toBe("svg");
+    });
+  });
+
+  it("reads BGV in the sample, with no Pay line, and an icon on each of the seven boxes", () => {
+    on("/report", () => {
+      const rows = [...document.querySelectorAll("button.rw span:first-child")].map((s) => s.textContent);
+      expect(rows).toContain("BGV");
+      expect(rows).not.toContain("Pay");
+      expect(rows).not.toContain("Experience");
+      fireEvent.click(document.querySelectorAll("button.rw")[rows.indexOf("BGV")]);
+      expect(document.getElementById("exp")?.textContent).toBe("BGV: Background verification, done with the candidate\u2019s consent.");
+      expect(document.querySelectorAll(".ctl .card .icb svg")).toHaveLength(7);
+    });
+  });
+
+  it("opens an email from the Lab button and shows the address", () => {
+    on("/humalligence", () => {
+      const links = [...document.querySelectorAll('#p-lab a[href^="mailto:contact@vivekium.com"]')];
+      expect(links.map((a) => a.textContent)).toEqual(["Share a challenge", "contact@vivekium.com"]);
     });
   });
 });
