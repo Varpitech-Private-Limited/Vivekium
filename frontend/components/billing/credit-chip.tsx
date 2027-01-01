@@ -70,7 +70,8 @@ export function CreditChip() {
     >
       <span className="font-semibold tabular-nums">{balance}</span>
       {data.days_left !== null ? (
-        <>
+        // Below 360 px there is room for the credits and the link only, beside the search.
+        <span className="contents max-[359px]:hidden">
           <span aria-hidden="true" className="text-muted-foreground">|</span>
           <DropdownMenu>
             <DropdownMenuTrigger className="rounded underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -86,7 +87,7 @@ export function CreditChip() {
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-        </>
+        </span>
       ) : null}
       <span aria-hidden="true" className="text-muted-foreground">|</span>
       <Link href="/org/billing#billing-plans" className="font-medium text-violet-700 underline-offset-4 hover:underline">

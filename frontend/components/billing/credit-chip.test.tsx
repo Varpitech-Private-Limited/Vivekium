@@ -32,6 +32,8 @@ describe("credit chip", () => {
     render(<CreditChip />);
     const chip = await screen.findByTestId("credit-chip");
     expect(chip.textContent).toBe("84 credits|62 days left|Buy plans");
+    // On a phone narrower than 360 px the days give way, so the search never covers the credits.
+    expect(screen.getByRole("button", { name: "62 days left" }).parentElement!.className).toContain("max-[359px]:hidden");
     expect(api.apiGet).toHaveBeenCalledWith("/billing/credit-chip");
     expect(screen.getByRole("link", { name: "Buy plans" }).getAttribute("href")).toBe("/org/billing#billing-plans");
   });
