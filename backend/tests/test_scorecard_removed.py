@@ -26,7 +26,6 @@ EXEMPT = (
     BACKEND / "app" / "services" / "miti" / "live.py",
     BACKEND / "app" / "services" / "siddhi" / "synthesis.py",
     BACKEND / "app" / "services" / "ppi.py",
-    BACKEND / "app" / "scripts" / "legacy_reset.py",
     # Names and seconds of test files, never a reference.
     BACKEND / "tests" / "shard_durations.json",
 )

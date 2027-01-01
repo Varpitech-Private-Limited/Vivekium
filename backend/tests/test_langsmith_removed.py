@@ -24,11 +24,6 @@ PATTERN = re.compile(r"langsmith|trace_llm|trace_agent_loop", re.I)
 EXEMPT = (
     # This file has to name what it forbids.
     BACKEND / "tests" / "test_langsmith_removed.py",
-    # FICTIONAL CANDIDATE RESUMES that list LangSmith as a skill a person has.
-    # That is resume content about a technology, not a dependency of ours, and
-    # rewriting a candidate's skills list to satisfy a sweep would be editing
-    # evidence.
-    REPO / "scripts" / "demo-resumes",
 )
 
 

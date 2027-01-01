@@ -242,7 +242,6 @@
  "tests/test_leadership_migration.py": 0.2,
  "tests/test_leadership_pipeline.py": 5.2,
  "tests/test_leadership_three_fields_migration.py": 0.1,
- "tests/test_legacy_reset.py": 3.4,
  "tests/test_legacy_scrap_removed.py": 7.9,
  "tests/test_llm_key_telemetry.py": 4.0,
  "tests/test_llm_router.py": 3.8,

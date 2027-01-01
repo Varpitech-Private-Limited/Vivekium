@@ -94,13 +94,6 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "the resume text, through compensation_guard.redact_text",
         CANARY,
     ),
-    "app/services/jd_generation.py::_write_jd_json": Builder(
-        "Phase 1 (Luna writing harness 2026-12-26)",
-        "a staff brief through an allowlist (no compensation key); a corrective "
-        "instruction names slots and numbers the model itself wrote",
-        CANARY,
-        "the free-text `requirements` key is typed by staff; the only caller is a backfill script",
-    ),
     "app/services/jd_generation.py::_write_prose": Builder(
         "Phase 1 (Luna writing harness 2026-12-26)",
         "a staff brief through an allowlist (no compensation key); a corrective "
@@ -539,17 +532,6 @@ async def test_the_jd_document_prompt_carries_no_compensation(monkeypatch) -> No
             "ctc_min": 7319000,
             "salary_note": AMOUNT,
         }
-    )
-    _assert_no_pay(router)
-
-
-async def test_the_jd_description_prompt_carries_no_compensation_keys(monkeypatch) -> None:
-    from app.services import jd_generation
-
-    router = CapturingRouter(lambda task, messages: "{}")
-    _install(monkeypatch, router)
-    await jd_generation.generate_job_description(
-        {"title": "Senior Data Engineer", "skills": ["Kafka"], "ctc": SENTINEL, "compensation": AMOUNT}
     )
     _assert_no_pay(router)
 

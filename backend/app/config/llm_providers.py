@@ -1105,8 +1105,8 @@ def cost_ceiling_for(task_type: str) -> float:
 def configured_key_count() -> dict[str, int]:
     """{provider: how many of the model credentials are present}.
 
-    Retained for the admin health endpoint and `scripts/validate_stack.py`,
-    which report the roster without ever leaking key material. It counts rather
+    Read by the admin health endpoint, which reports the roster without ever
+    leaking key material. It counts rather
     than reporting a boolean because the two keys can be present independently,
     and one of two is a state an operator needs to see: every task on the
     unconfigured tier raises and degrades to its caller's deterministic

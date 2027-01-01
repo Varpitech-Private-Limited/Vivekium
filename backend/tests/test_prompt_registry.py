@@ -102,7 +102,8 @@ def test_the_snapshot_covers_every_agent_prompt() -> None:
     #   (2026-12-21, generated candidate email removed).
     # TWO since the AI interview (W-106): the follow-up decision and the
     # re-ask prompts went with the model-decided follow-ups.
-    assert len(SNAPSHOTS) == 2, f"the snapshot holds {len(SNAPSHOTS)} prompts"
+    # ONE since the older per-key job description path was deleted (2027-01-01).
+    assert len(SNAPSHOTS) == 1, f"the snapshot holds {len(SNAPSHOTS)} prompts"
     for name in SNAPSHOTS:
         assert name in registry.names(), f"{name} has no prompt file"
 

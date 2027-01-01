@@ -55,7 +55,6 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [removal-github-file-reads-2026-12-23.md](removal-github-file-reads-2026-12-23.md) | Reading a repository through the REST API, and the technical-job limit of the project gate (W-93) |
 | [removal-candidate-table-2026-12-28.md](removal-candidate-table-2026-12-28.md) | The twelve-column candidate table, the blended AI Match on it, the New Candidates section, the credit check at invitation and the assessment reminder (build document 2026-12-27, section 10) |
 | [RELEASES.md](RELEASES.md) | The deployment log, the Vivekium release working notes and the 2026-08 build log |
-| [LEGACY_RESET_SURVEY.md](LEGACY_RESET_SURVEY.md) | Brief record kept at the path the reset script writes to |
 | [DEVOPS_UPGRADE_2026-12-15.md](DEVOPS_UPGRADE_2026-12-15.md) | The owner's DevOps upgrade brief (findings, target, four phases) and what replaced it |
 | `diagnostics/`, `baseline/` | Raw evidence only: screenshots, one PDF, a raw SQL audit, the two original specdoc4 `.docx` baselines, and two pilot measurements kept whole (the 2026-09-09 AI upgrade baseline, the 2026-11-01 production defects matrix) |
 
