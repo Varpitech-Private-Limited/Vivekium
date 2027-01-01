@@ -39,9 +39,11 @@ INVITE_UNUSABLE_DETAIL = (
 MOBILE_REQUIRED_DETAIL = "Enter your mobile number."
 
 #: Numbers one identity, and one address, may try in an hour. An address is a
-#: whole campus on a hiring day, so its limit is far higher.
+#: whole campus on a hiring day, where people come invited, so its limit is far
+#: higher, and lower for those with no invitation and no proven email.
 TRIES_PER_IDENTITY = 10
 TRIES_PER_ADDRESS = 300
+TRIES_PER_ADDRESS_UNPROVEN = 60
 TRIES_WINDOW = 3600
 
 
@@ -155,7 +157,11 @@ async def check(
         record = await candidate_identity.oldest_unlinked(session, email)
     if not (form.mobile or "").strip():
         return SignUp(step="mobile")
-    await _count_try(f"ip:{rate_limit.client_address(request)}", TRIES_PER_ADDRESS)
+    address = rate_limit.client_address(request)
+    if form.invite or email_verified:
+        await _count_try(f"ip:{address}", TRIES_PER_ADDRESS)
+    else:
+        await _count_try(f"ip-unproven:{address}", TRIES_PER_ADDRESS_UNPROVEN)
     number = await claim_mobile(session, form.mobile or "", public_demo=public_demo, who=who)
     on_resume = _resume_mobile(record)
     if on_resume is not None and on_resume != number and not form.mobile_confirmed:

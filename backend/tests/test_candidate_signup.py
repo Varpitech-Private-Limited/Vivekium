@@ -21,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from app.api.assessment_conversation import resolve_invitation
 from app.api.auth import firebase_session
 from app.api.deps import CurrentUser
-from app.core.db import superadmin_scope
+from app.core.db import get_engine, superadmin_scope
 from app.main import app
 from app.models.assessment import AssessmentConversation
 from app.models.candidate import Candidate, JobCandidateLink
@@ -51,6 +51,8 @@ async def factory():
                         text(f"DELETE FROM {table} WHERE email LIKE :mine"), {"mine": f"%@{DOMAIN}"}
                     )
         await engine.dispose()
+        # Requests through the app use its own pool, on this test's loop.
+        await get_engine().dispose()
 
 
 def _email() -> str:
@@ -223,6 +225,30 @@ async def test_tries_at_numbers_are_limited(factory, monkeypatch) -> None:
         await _exchange(factory, monkeypatch, identity, mobile=_mobile())
     assert refused.value.status_code == 429
     assert await _accounts(factory, identity.email) == 0
+
+
+async def test_one_connection_tries_fewer_numbers_without_proof_or_invitation(
+    factory, monkeypatch
+) -> None:
+    """A campus shares one connection, and its candidates come invited."""
+    limits = []
+
+    async def counted(identifier, limit):
+        if identifier.startswith("ip"):
+            limits.append(limit)
+
+    monkeypatch.setattr(candidate_signup, "_count_try", counted)
+    email = _email()
+    employer, _, token = await _invited(factory, email)
+    try:
+        for identity, more in (
+            (_identity(_email()), {}), (_identity(_email(), verified=False), {}),
+            (_identity(email, verified=False), {"invite": token}),
+        ):
+            await _exchange(factory, monkeypatch, identity, mobile=_mobile(), **more)
+    finally:
+        await drop_employer(factory, employer)
+    assert limits == [300, 60, 300]
 
 
 # ── The email ───────────────────────────────────────────────────────────────
@@ -515,7 +541,9 @@ async def test_the_migration_never_fails_on_numbers_already_there(factory) -> No
                 ))
     async with factory() as session, session.begin():
         async with superadmin_scope(session):
-            await (await session.connection()).run_sync(migration.backfill)
+            await (await session.connection()).run_sync(
+                lambda bind: migration.fill(bind, migration.read(bind))
+            )
     for email, expected in zip(emails, [f"+91{number}", None, None, None], strict=True):
         assert await scalar(
             factory, "SELECT candidate_mobile FROM users WHERE email = :e", e=email

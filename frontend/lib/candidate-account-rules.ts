@@ -18,7 +18,7 @@ export const ALREADY_HAVE_ACCOUNT = "You already have a Vivekium account. Please
 
 export const MOBILE_REFUSED = "Enter a mobile number with its country code, for example +91 98765 43210.";
 
-const SEPARATORS = /[\s\-().\u200b-\u200f\u2010-\u2015\u202a-\u202e\u2060-\u2069\ufeff]/g;
+const SEPARATORS = /[\s\-.\u200b-\u200f\u2010-\u2015\u202a-\u202e\u2060-\u2069\ufeff]/g;
 
 /**
  * `+` and digits, or null when it cannot be a mobile number. The server's own
@@ -26,7 +26,15 @@ const SEPARATORS = /[\s\-().\u200b-\u200f\u2010-\u2015\u202a-\u202e\u2060-\u2069
  * say so at once, and the demo compare numbers the way the product does.
  */
 export function canonicalMobile(value: string): string | null {
-  let raw = value.replace(SEPARATORS, "").replace(/^00/, "+");
+  let raw = value
+    .replace(SEPARATORS, "")
+    .replace(/\uff0b/g, "+")
+    .replace(/^tel:/i, "")
+    .replace(/[,;:]+$/, "")
+    // "+44 (0) 7911 123456": the zero is for calls inside the country only.
+    .replace(/^((?:\+|00)[0-9]{1,3})\(0\)/, "$1")
+    .replace(/[()]/g, "")
+    .replace(/^00/, "+");
   if (!raw.startsWith("+")) {
     const digits = raw.replace(/^0+/, "");
     raw = `+91${/^91\d{10}$/.test(digits) ? digits.slice(2) : digits}`;
