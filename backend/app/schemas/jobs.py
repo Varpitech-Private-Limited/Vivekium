@@ -13,15 +13,8 @@ from app.models.job import REPORTING_TO_OPTIONS
 from app.schemas.matching import ActivityOut
 from app.services.intelligence_requisitions import RequisitionIn
 
-# Job grade (spec §5/§6) — REQUIRED on the Create Job form, stored on the
-# existing jobs.assessment_grade column (additive: no duplicate column).
-# Drives the technical question count (20/17/15/12) and the PPI question count
-# (25/20/15/10). The PPI framework itself comes from the JD, not the grade.
-JobGrade = Literal["non_managerial", "managerial", "leadership", "cxo"]
-
 #: The job level a recruiter picks (owner 2026-12-21), the V-HINT `job_grade`.
 #: `assessment_grade` above is derived from it (spec.ASSESSMENT_GRADE_FOR_LEVEL).
-#: Pinned to `spec.JOB_GRADES` by tests/test_job_levels.py.
 JobLevel = Literal["Entry Level", "Junior", "Managerial", "Leadership", "CXO"]
 WorkMode = Literal["Work from office", "Work from home", "Hybrid"]
 
@@ -60,12 +53,6 @@ class JobFactsMixin(BaseModel):
     pay_max_inr: int | None = Field(default=None, ge=0)
     work_mode: WorkMode | None = None
     work_location: str | None = Field(default=None, max_length=200)
-
-
-# `JDIn`, the per-section JD input, is DELETED (Vivekium release). The
-# document (`jd_markdown`) is the one canonical JD and its three writers are
-# now one (`PATCH /jobs/{id}/jd`); the sections on `jd_json` are derived from
-# it by `jd_generation.parse_jd_markdown`, never typed.
 
 
 #: Sanity bound on the experience band. 60 years is well past any real career

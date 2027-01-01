@@ -382,14 +382,6 @@ Hiring Manager is allowed them.
 `Principal.__post_init__` raises if `agent` is set and `user_id` is None. There
 is no way to represent an agent acting on nobody's authority.
 
-### What is NOT claimed
-
-`services/agents/identity.py` maps all six named agents onto the OLD runtime
-surfaces (`AGENT_JOB_SETUP`, `AGENT_RANKING`, `AGENT_INTERVIEWER`,
-`AGENT_SCORING`, `AGENT_PPI_REPORT`), and no live path calls
-`services/hiring`, `services/miti` or `services/siddhi`. The gate is proven;
-Part A running is not, and nothing here should be read as claiming otherwise.
-
 ---
 
 ## 9. Audit (RBAC 30, 31, 34)

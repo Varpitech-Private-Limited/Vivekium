@@ -34,10 +34,6 @@ REPORTING_TO_OPTIONS: tuple[str, ...] = (
     "Others",
 )
 
-#: The sentinel the UI sends when the recruiter chooses to type their own
-#: value. It is never itself stored as the reporting line.
-REPORTING_TO_OTHER = "Others"
-
 #: `jobs.skills_draft_status` (0118). Mirrored by `ck_jobs_skills_draft_status`.
 SKILLS_DRAFT_NOT_STARTED = "not_started"
 SKILLS_DRAFT_DRAFTING = "drafting"
@@ -102,7 +98,7 @@ class Job(Base, UUIDPKMixin, CreatedAtMixin):
     compensation_json: Mapped[dict | None] = mapped_column(JSONB)
     #: The job's hiring team (migration 0155): Recruiter, Hiring Manager, HR
     #: Head and Functional Head, each {"role", "name", "email"}. INTERNAL: no
-    #: public or candidate schema carries it (tests/test_job_hiring_team.py).
+    #: public or candidate schema carries it.
     hiring_team_json: Mapped[list] = mapped_column(
         JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
     )

@@ -100,10 +100,6 @@ SKILLS = "job_skills.contract"
 #: start past the redispatch window or a retry must not pay for the same set
 #: twice. The subject is the `job_candidate_links.id`.
 QUESTIONS = "assessment_questions.generate"
-#: One claim on the question bank per CANDIDATE at a time: two of their
-#: applications prepared together must not take the same question. WAITS, held
-#: until the claim commits. The subject is the `candidates.id`.
-QUESTION_BANK = "question_bank.claim"
 #: One V-HINT Analysis per APPLICATION and settings version at a time (a lease).
 #: Not SCORING: scoring dispatches V-HINT while it still holds that one. The
 #: subject is `<job_candidate_links.id>:<settings version>`.
@@ -209,28 +205,6 @@ async def advisory_xact_lock(
     await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
 
 
-@asynccontextmanager
-async def single_run(
-    session: AsyncSession, namespace: str, subject: str | uuid.UUID
-) -> AsyncIterator[bool]:
-    """`async with single_run(...) as acquired:` -- and CHECK `acquired`.
-
-    Yields the boolean rather than raising or skipping the body, deliberately.
-    A context manager that silently skipped its body would make "the work ran"
-    and "the work was already running" indistinguishable at the call site, and
-    this platform's rule is that a degradation is RECORDED, never silent. The
-    caller decides what to log and what to return.
-    """
-    acquired = await try_advisory_lock(session, namespace, subject)
-    if not acquired:
-        logger.info(
-            "locks.not_acquired namespace=%s subject=%s another run holds it",
-            namespace,
-            subject,
-        )
-    yield acquired
-
-
 # -- Run leases (REL-D12) ------------------------------------------------------
 #
 # WHY A LEASE AND NOT THE XACT LOCK for a run that calls a model. The xact lock
@@ -290,8 +264,8 @@ async def release_lease(namespace: str, subject: str | uuid.UUID, token: str) ->
 async def lease(
     namespace: str, subject: str | uuid.UUID, *, seconds: int = LEASE_TTL_SECONDS
 ) -> AsyncIterator[bool]:
-    """`async with lease(...) as acquired:` and CHECK `acquired`, for the reason
-    `single_run` gives. Released on exit, whatever the body did."""
+    """`async with lease(...) as acquired:` and CHECK `acquired`: the
+    body runs either way. Released on exit, whatever the body did."""
     token = await try_lease(namespace, subject, seconds=seconds)
     try:
         yield token is not None

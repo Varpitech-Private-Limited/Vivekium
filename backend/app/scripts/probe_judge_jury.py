@@ -182,8 +182,8 @@ def main() -> int:
         "of model being evaluated measures agreement with that model. The "
         "reasoning and decision sets stay empty until a human labels them."
     )
-    # A MEASUREMENT, not a gate. It returns 0 whatever the panel decided, for
-    # the reason `ai_baseline.py` records.
+    # A MEASUREMENT, not a gate. It returns 0 whatever the panel decided,
+    # as `probe_judge_determinism.py` explains.
     return 0
 
 

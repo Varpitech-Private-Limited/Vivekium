@@ -458,9 +458,3 @@ async def require_link(
     session: AsyncSession, user: Any, link_id: Any, *, detail: str = NOT_FOUND
 ) -> None:
     await _require(session, user, {"link_id": link_id}, detail)
-
-
-async def require_candidate(
-    session: AsyncSession, user: Any, candidate_id: Any, *, detail: str = "Candidate not found"
-) -> None:
-    await _require(session, user, {"candidate_id": candidate_id}, detail)

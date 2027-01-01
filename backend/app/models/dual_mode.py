@@ -12,8 +12,8 @@ Three tables, all per assessment SESSION:
                               prerequisite for starting an assessment; the
                               gate in `services/assessment_consent` reads this
                               table, never a stamp elsewhere.
-  `video_recordings`          the session recording and its lifecycle
-                              (`services/video/lifecycle.py`), including the
+  `video_recordings`          the session recording and its lifecycle,
+                              including the
                               STORED purge date of owner decision D4.
   `video_recording_segments`  the multipart uploads the recording arrives in
                               (migration 0126). The only rows that name a
@@ -29,8 +29,8 @@ other for the names.
 
 WHAT HAS NOT CHANGED since the 2026-09-22 owner ruling that assessment media
 is stored: nothing under `services/proctoring/` reads or writes these rows,
-and no scorer imports `services/video` (`tests/test_session_recording.py` and
-`tests/test_proctoring_scoring_isolation.py` pin both directions). Proctoring
+and no scorer imports `services/video` (`tests/test_proctoring_scoring_isolation.py`
+pins it). Proctoring
 decides nothing about the media, and the media pipeline reads no proctoring
 state; they meet only at the assessment session both are attached to.
 """
@@ -183,7 +183,7 @@ class VideoRecording(Base, UUIDPKMixin, CreatedAtMixin):
 
     No session is recorded since W-106, so no row is written any more; the
     rows that exist are played back, downloaded and deleted at job closure.
-    STATUS is one of `services/video/lifecycle.STATUSES`; a failure state
+    In STATUS, a failure state
     names the step that failed. The bytes were stored in segments
     (`VideoRecordingSegment`, migration 0126); `s3_raw_key` is set only on
     rows written before 0126. Object keys carry ids only, never a candidate

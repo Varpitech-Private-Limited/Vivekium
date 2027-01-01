@@ -5,10 +5,6 @@
      integrity flag -> human disposition -> report delivery -> dashboard
      render. At least one full journey per situation type."
 
-All six situation types are runnable: Runbook v1.2 11.3 now bounds every one of
-them, including Scale-up and Succession, which raised
-`RunbookDataUnavailable` for the whole of the previous phase.
-
 WHAT THIS TEST ASSERTS, AND WHAT IT DELIBERATELY DOES NOT CLAIM
 -----------------------------------------------------------------
 It drives the CROSS-CUTTING path: the correlation id, the human principal, the
@@ -73,7 +69,8 @@ from app.services.agents import artifacts as a2a
 from app.services.agents import envelope as run_envelope
 from app.services.agents import identity, provenance
 from app.services.hiring import gates as pipeline_gates
-from app.services.hiring import situations
+from app.services.hiring import runbook_data
+from app.services.miti.dimensions import DIMENSIONS
 from harness.tenant_cleanup import purge_tenants_sql
 
 FROZEN_AT = datetime(2026, 5, 1, 9, 0, tzinfo=timezone.utc)
@@ -145,24 +142,6 @@ async def _db_or_skip():
         await engine.dispose()
         pytest.skip("no database reachable, skipping the end-to-end journey")
     return engine
-
-
-def test_all_six_situation_types_are_bounded_and_therefore_runnable() -> None:
-    """The precondition for "one journey per situation type".
-
-    Scale-up and Succession had no numeric weight consequence anywhere in
-    Runbook v1.1, and `situations.dimension_modifiers` raised rather than
-    inventing a multiplier. v1.2 11.3 bounds all six. If any of them starts
-    raising again, this fails here with the situation named rather than six
-    journeys failing with a stack trace apiece.
-    """
-    assert len(situations.SITUATION_TYPES) == 6
-    for key in situations.SITUATION_TYPES:
-        modifiers = situations.dimension_modifiers(key)
-        assert modifiers, key
-        # A bound, not a free multiplier. A lower layer may TUNE a higher one
-        # within declared bounds and may never suspend it.
-        assert all(0.5 <= value <= 2.0 for value in modifiers.values()), key
 
 
 # ── The journey ──────────────────────────────────────────────────────────────
@@ -470,9 +449,7 @@ class _Journey:
                             "evidence_refs": [f"answer:{dimension}"],
                             "insufficient_evidence": False,
                         }
-                        for dimension in situations.dimension_modifiers(
-                            self.situation_key
-                        )
+                        for dimension in DIMENSIONS
                     }
                 ),
                 "gates": _json(gate_results),
@@ -556,7 +533,7 @@ def _json(value) -> str:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("situation_key", sorted(situations.SITUATION_TYPES))
+@pytest.mark.parametrize("situation_key", sorted(runbook_data.situation_types()["situation_types"]))
 async def test_one_full_journey_per_situation_type(situation_key: str) -> None:
     """Client onboarding through dashboard render, for one situation type.
 

@@ -26,10 +26,10 @@ isolation is never delegated to a model or to a convenience default.
 
 SERIALISING IT DROPS NOTHING, BECAUSE THERE IS NOTHING TO DROP
 ---------------------------------------------------------------
-`as_dict` is safe to hand to `observability.trace` in full. Every field here is
+`as_dict` is safe to log in full. Every field here is
 an identifier, a version string or an integer ceiling. No JD text, no answer, no
 remark, no prompt. That is a property of the SHAPE rather than of the caller's
-discipline, which is the same reason `_SAFE_STAGE_KEYS` is an allowlist: the
+discipline: the
 next person adding "the prompt we sent" for debugging has to add a field to a
 frozen dataclass whose docstring says it carries no content.
 

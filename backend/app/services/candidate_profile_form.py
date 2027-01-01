@@ -11,8 +11,7 @@ They now live on the candidate profile as an advanced form, filled in once and
 editable at any time, and every application snapshots the answers.
 
 This module is the single source of truth for that form. It is a FIXED Python
-constant — never LLM-generated, never client-editable — exactly as
-`services/pfi_bank.py` is for the behavioural bank. The wording, numbering,
+constant — never LLM-generated, never client-editable. The wording, numbering,
 option lists and section order mirror the supplied candidate questionnaire.
 
 Numbering note: the source questionnaire numbers its items 1 and 20-39, with

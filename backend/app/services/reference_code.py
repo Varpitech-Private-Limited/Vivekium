@@ -120,11 +120,6 @@ def reference_code(
     )
 
 
-def company_segment(tenant_id: Any) -> str:
-    """Just the company segment, for a surface that has no job or candidate."""
-    return _segment(_PREFIX_COMPANY, tenant_id)
-
-
 def job_reference(tenant_id: Any, job_id: Any) -> str:
     """`COMPANY-JOB`, for the job page header."""
     return SEPARATOR.join(

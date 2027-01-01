@@ -136,20 +136,3 @@ class Verdict:
 
 def verdict(name: str, findings: Iterable[Finding]) -> Verdict:
     return Verdict(name, tuple(findings))
-
-
-def combine(name: str, verdicts: Iterable[Verdict]) -> Verdict:
-    """Merge several verdicts into one.
-
-    Findings concatenate, so cost accumulates across verifiers rather than
-    resetting per verifier. An output that is individually borderline on three
-    separate checks is not a passing output.
-    """
-    merged: list[Finding] = []
-    for item in verdicts:
-        merged.extend(item.findings)
-    return Verdict(name, tuple(merged))
-
-
-def words_in(text: str) -> int:
-    return len(str(text or "").split())

@@ -46,7 +46,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Mapping
 
-from app.services.verification import base as verification
 
 if TYPE_CHECKING:
     from app.services.assessment_contract import AssessmentContract
@@ -99,24 +98,6 @@ class GateResult:
             "blocking": self.blocking,
             "reasons": list(self.reasons),
         }
-
-    def as_verdict(self) -> verification.Verdict:
-        """For a caller inside `agent_loop`, which already knows what to do with
-        a `Verdict`. Reuses the existing severity arithmetic rather than adding
-        a second accept/reject rule to keep in step."""
-        if self.passed:
-            return verification.verdict(self.gate, [])
-        severity = (
-            verification.SEVERITY_HIGH if self.blocking else verification.SEVERITY_MEDIUM
-        )
-        return verification.verdict(
-            self.gate,
-            [
-                verification.Finding(severity, self.gate, self.gate, reason, reason)
-                for reason in self.reasons
-            ],
-        )
-
 
 # ── G1: the assessment contract must be locked ───────────────────────────────
 

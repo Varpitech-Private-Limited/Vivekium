@@ -232,6 +232,8 @@ async def auto_open_verifications(
                 recipient,
                 "bgv_verification",
                 {"subject": subject, "body": body},
+                None,
+                None,
                 str(email_log_id),
             ],
         )

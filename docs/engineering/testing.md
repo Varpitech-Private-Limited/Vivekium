@@ -39,7 +39,6 @@ Moving or rewording these breaks a test. Treat the path and the cited content as
 | `docs/verification/VERIFICATION_RESULTS.md` | `test_no_live_vendor_claims.py` | Mentions reasoning, extraction, embedding, PASS and every model id the code calls |
 | `docs/verification/VERIFICATION_PENDING.md` | same | The phrases "not executed against a live provider" and "recorded fixtures and a stub provider" |
 | `docs/spec/ARCHITECTURE.md` | `test_architecture_database_authoritative.py` | The heading text "AD-1. The database is authoritative." and the test's file name |
-| `docs/history/LEGACY_RESET_SURVEY.md` | written by `app/scripts/legacy_reset.py --survey` | Path |
 | every `*.md` in the repository | `test_no_live_vendor_claims.py` | None of the three forbidden claim phrases (see that test), except in the files it allowlists |
 | `CLAUDE.md` | `test_no_live_vendor_claims.py` | Must exist (matched in lower case) |
 

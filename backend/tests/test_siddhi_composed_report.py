@@ -17,9 +17,8 @@ No database, no network, no model.
 """
 from __future__ import annotations
 
-import pytest
 
-from app.services.siddhi import citations, numbers, synthesis
+from app.services.siddhi import citations
 from app.services.siddhi import report as siddhi_report
 from app.services.siddhi.evidence import EvidenceIndex
 
@@ -112,33 +111,3 @@ def test_a_statement_that_needs_no_citation_stays_out_of_the_trail() -> None:
         )
     ]
     assert _report_with(sections, EvidenceIndex()).trail()["statements"] == []
-
-
-# ── The ban, at the generator's own boundary ─────────────────────────────────
-
-
-def test_a_clean_payload_passes_the_boundary_check() -> None:
-    synthesis.assert_deliverable(
-        {"remark": "Matching, with clear examples of owned delivery."},
-        where="test",
-    )
-
-
-def test_a_score_shaped_payload_is_refused_at_the_boundary() -> None:
-    """The same refusal `numbers.assert_clean` raises, reachable without the
-    caller knowing which module the ban lives in."""
-    with pytest.raises(numbers.NumberInDeliveredReport):
-        synthesis.assert_deliverable(
-            {"remark": "You scored 82/100 overall."}, where="test"
-        )
-
-
-def test_the_refusal_names_where_it_happened() -> None:
-    """A ban that fires without saying which surface tripped it leaves somebody
-    grepping every renderer."""
-    with pytest.raises(numbers.NumberInDeliveredReport) as excinfo:
-        synthesis.assert_deliverable(
-            {"remark": "You are in the top 12% of applicants."},
-            where="the_pdf_renderer",
-        )
-    assert "the_pdf_renderer" in str(excinfo.value)

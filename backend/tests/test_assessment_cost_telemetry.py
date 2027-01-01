@@ -3,8 +3,8 @@
 WHAT IS AND IS NOT PROVEN HERE, STATED FIRST
 ----------------------------------------------
 Every assertion below is about THIS CODEBASE's behaviour: what
-`parse_response` does with a body, what `estimate_cost_usd` computes from a
-table, and what order `prompt_cache` writes fields in.
+`parse_response` does with a body and what `estimate_cost_usd` computes from a
+table.
 
 NOTHING HERE IS EVIDENCE ABOUT THE VENDOR. Whether the configured endpoint
 reports `usage.prompt_tokens_details.cached_tokens` for `gpt-6.1-terra` or
@@ -17,12 +17,11 @@ call that happened.
 from __future__ import annotations
 
 import asyncio
-import json
 
 import pytest
 
 from app.config import llm_providers
-from app.services import cost_telemetry, llm_router, prompt_cache
+from app.services import cost_telemetry, llm_router
 
 
 # ── 28A: reading the vendor's cache report ───────────────────────────────────
@@ -174,94 +173,6 @@ def test_cached_tokens_are_a_subset_and_can_never_exceed_the_prompt() -> None:
     clamped = llm_providers.estimate_cost_usd(model, 100, 0, cached_prompt_tokens=10_000)
     assert clamped == llm_providers.estimate_cost_usd(model, 100, 0, cached_prompt_tokens=100)
     assert clamped > 0
-
-
-# ── 28A: the prefix is what makes caching possible at all ────────────────────
-
-
-def _segments(*, competency: str) -> dict:
-    return {
-        "job_description": {"job_description": "Build streaming pipelines." * 40},
-        "candidate": {"candidate_resume": "Eight years on Kafka." * 20},
-        "turn": {
-            "competency_to_probe": competency,
-            "conversation_so_far": f"...{competency}...",
-        },
-    }
-
-
-def test_the_static_context_is_a_literal_prefix_of_the_assembled_body() -> None:
-    """Not merely "the static keys are present": a PREFIX, byte for byte.
-
-    A cache matches on a leading run of identical bytes. A payload that carried
-    the same static fields in a different place would satisfy a weaker
-    assertion and share nothing with anything.
-    """
-    segments = _segments(competency="Kafka")
-    body = json.dumps(prompt_cache.ordered_fields(segments), ensure_ascii=False)
-    static = prompt_cache.static_prefix_text(segments)
-    # `static` is a complete JSON object, so its final `}` is where the full
-    # body continues instead of closing.
-    assert body.startswith(static[:-1])
-
-
-def test_two_turns_of_one_conversation_share_the_static_prefix() -> None:
-    first = _segments(competency="Kafka")
-    second = _segments(competency="Postgres")
-    assert prompt_cache.ordered_fields(first) != prompt_cache.ordered_fields(second)
-    assert prompt_cache.static_prefix_text(first) == prompt_cache.static_prefix_text(
-        second
-    )
-    assert prompt_cache.identity(
-        tenant_id="t", job_id="j", task_type="conversation_turn", segments=first
-    ) == prompt_cache.identity(
-        tenant_id="t", job_id="j", task_type="conversation_turn", segments=second
-    )
-
-
-def test_the_volatile_material_is_written_last() -> None:
-    keys = list(prompt_cache.ordered_fields(_segments(competency="Kafka")))
-    assert keys.index("job_description") < keys.index("competency_to_probe")
-    assert keys[-1] == "conversation_so_far"
-
-
-def test_an_edited_job_description_is_a_different_prefix() -> None:
-    """A version number alone would claim a shared prefix with replaced text."""
-    original = _segments(competency="Kafka")
-    edited = _segments(competency="Kafka")
-    edited["job_description"] = {"job_description": "Rewritten brief."}
-    assert prompt_cache.identity(
-        tenant_id="t", job_id="j", task_type="conversation_turn", segments=original
-    ) != prompt_cache.identity(
-        tenant_id="t", job_id="j", task_type="conversation_turn", segments=edited
-    )
-
-
-def test_an_identity_never_crosses_a_tenant_or_a_job() -> None:
-    segments = _segments(competency="Kafka")
-    base = prompt_cache.identity(
-        tenant_id="tenant-a", job_id="job-1", task_type="conversation_turn",
-        segments=segments,
-    )
-    assert "tenant-a" in base
-    assert base != prompt_cache.identity(
-        tenant_id="tenant-b", job_id="job-1", task_type="conversation_turn",
-        segments=segments,
-    )
-    assert base != prompt_cache.identity(
-        tenant_id="tenant-a", job_id="job-2", task_type="conversation_turn",
-        segments=segments,
-    )
-    assert base != prompt_cache.identity(
-        tenant_id="tenant-a", job_id="job-1", task_type="jd_generation",
-        segments=segments,
-    )
-
-
-def test_an_unknown_segment_is_refused_rather_than_dropped() -> None:
-    """A dropped segment is content silently missing from a graded prompt."""
-    with pytest.raises(prompt_cache.SegmentOrderError):
-        prompt_cache.ordered_fields({"scratchpad": {"x": 1}})
 
 
 # ── Pricing is keyed by model ────────────────────────────────────────────────

@@ -43,7 +43,7 @@ Nothing falls back to anything. The backend is chosen once from configuration, a
 
 ### Timeouts are explicit
 
-An unreachable endpoint with no timeout does not fail, it hangs, which silently defeats every `try`/`except` around the call. botocore's defaults are a 60-second connect timeout with retries on top. Every client in `app/workers/dispatch.py` and `app/workers/agent_client.py` sets both timeouts short and caps the attempts.
+An unreachable endpoint with no timeout does not fail, it hangs, which silently defeats every `try`/`except` around the call. botocore's defaults are a 60-second connect timeout with retries on top. Every client in `app/workers/dispatch.py` sets both timeouts short and caps the attempts.
 
 ## 3. The queue is an isolation decision, and it is data
 
@@ -190,7 +190,7 @@ The sweep checks the row again just before it re-sends, and every write it makes
 
 - `GET /api/v1/job-status/resource/{resource_type}/{resource_id}`, `GET /api/v1/job-status/{job_id}`, `POST /api/v1/job-status/{job_id}/retry` (`api/job_status.py`). Rows are tenant rows under RLS; each names a `required_capability` checked through RBAC per request (none named means only the user who started it); every refusal is a 404. A candidate-owned or platform job carries the all-zero tenant (the bypass scope's), so it is no company's row and is not readable here: the domain endpoint that has authorised its own resource calls `jobs.latest` and `jobs.public_view`.
 - `percent` exists only when a task reported a measurable `done` and `total` through `ctx.stage(...)`. `estimate` exists only while running and only when at least 5 of the last 20 finished runs of the same kind support a middle-half range. Otherwise the screen says "Time estimate unavailable".
-- `frontend/components/job-status.tsx` (`JobStatus`, `useJobStatus`) renders it: stage, "Last updated", backoff polling from 3 s to 30 s, paused while the tab is hidden, stopped at a terminal state, and a Try again button only when the server says the job can be retried.
+- No screen shows these rows: the component that did (`job-status.tsx`) was removed on 2026-12-23 because no page rendered it.
 - A `bind=True` task reports its stage with `ctx.stage("Reading the repository", done=2, total=5)`. It does nothing for an untracked run.
 
 ### 10.7 Debugging a job that did not finish

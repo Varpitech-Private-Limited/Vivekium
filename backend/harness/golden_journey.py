@@ -251,11 +251,6 @@ PROCTORING_SESSION = {
 #: Conversation notes, in words.
 PROCTORING_EVENT = "BLOCKED_ACTION_ATTEMPTED"
 
-#: A ceiling on turns, never the loop condition: the SERVER's status ends the
-#: loop, and a follow-up or re-ask legitimately adds turns.
-MAX_TURNS = 40
-
-
 def resume_docx(lines: tuple[str, ...] = RESUME_LINES) -> bytes:
     """A real DOCX, so the upload validator and the text extractor both run
     on the bytes a candidate's browser would send."""

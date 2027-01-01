@@ -1,8 +1,8 @@
 """The JD text cleaners finish in linear time on a long run of whitespace.
 
-CodeQL py/polynomial-redos (115, 116, 117): `\\s+,`, the heading pattern's
-`.+?\\s*#*\\s*$` and the code-fence pattern's `(.*?)\\s*```$` each retried the
-whole run from every starting point, so a recruiter-edited or model-written
+CodeQL py/polynomial-redos (115, 116): `\\s+,` and the heading pattern's
+`.+?\\s*#*\\s*$` each retried the whole run from every starting point, so a
+recruiter-edited or model-written
 document with a long whitespace run took quadratic time. Each check below takes
 seconds on the old patterns and milliseconds on the new ones.
 """
@@ -93,22 +93,6 @@ def test_the_alert_inputs_finish_fast(unit):
     assert _elapsed(lambda: jd_generation.strip_em_dashes(text + ",")) < BUDGET_SECONDS
     assert _elapsed(lambda: jd_generation.strip_em_dashes("," + text + "x")) < BUDGET_SECONDS
     assert _elapsed(lambda: jd_generation.parse_jd_markdown("## " + text + "x")) < BUDGET_SECONDS
-
-
-def test_the_json_fence_strip_is_linear_and_still_unwraps():
-    assert jd_generation._loads_lenient('```json\n{"a": 1}\n```') == {"a": 1}
-    assert jd_generation._loads_lenient('```\n{"a": 2}```') == {"a": 2}
-    assert (
-        _elapsed(lambda: _swallow(jd_generation._loads_lenient, "```json" + RUN + "x"))
-        < BUDGET_SECONDS
-    )
-
-
-def _swallow(fn, *args):
-    try:
-        fn(*args)
-    except ValueError:
-        pass
 
 
 def test_a_one_megabyte_line_is_capped_and_parses_in_bounded_time(caplog):

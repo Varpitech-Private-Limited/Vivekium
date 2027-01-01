@@ -54,6 +54,7 @@ def test_the_scoring_half_of_the_retired_matcher_is_gone():
         "_profile_summary",
         "_RERANK_BATCH_SIZE",
         "SCORING_MODE_PRESCREEN",
+        "WEIGHTS",
     ):
         assert not hasattr(matching, name), name
 

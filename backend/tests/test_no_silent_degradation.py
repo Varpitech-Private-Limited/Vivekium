@@ -523,12 +523,8 @@ _LOG_METHODS = frozenset(
 #:   services/projects/invisible_text.py
 #:                                  JUSTIFIED: one unreadable page increments
 #:                                  `stream_failures`, which the scan reports.
-#:   scripts/validate_stack.py      an operator CLI check whose handler IS the
-#:                                  verdict (`refused = True`, WARN in the
-#:                                  caller); it never runs on a request.
 LEGACY_SILENT_HANDLER_FILES: frozenset[str] = frozenset(
     {
-        "scripts/validate_stack.py",
         # functional_assessment.py, interviewer.py and video/processing.py
         # left with the grading split (PLAN-p5 WP5-D): the orchestrator holds
         # no handler, the follow-up parser catches only a JSON decode error
@@ -638,7 +634,7 @@ def test_the_part_a_packages_have_no_silent_broad_handler() -> None:
 def test_no_new_module_acquires_a_silent_broad_handler() -> None:
     """The ratchet. A file fixed on 2026-09-24 (`api/email_senders.py`,
     `services/answer_classification.py`, `services/interview_telemetry.py`,
-    `services/verification/email.py`, `services/agent_loop.py`) is NOT in the
+    `services/agent_loop.py`) is NOT in the
     inventory, so any of them regrowing a silent handler fails here."""
     found = _files_with_silent_broad_handlers()
     new = sorted(set(found) - LEGACY_SILENT_HANDLER_FILES)

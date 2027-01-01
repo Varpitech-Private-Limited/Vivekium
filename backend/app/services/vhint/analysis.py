@@ -48,7 +48,6 @@ PARTS: tuple[tuple[str, str, str], ...] = (
      "The five results agreed by the leaders before the first candidate."),
 )
 PART_KEYS: tuple[str, ...] = tuple(key for key, *_ in PARTS)
-PART_LABELS: dict[str, str] = {key: label for key, label, _ in PARTS}
 
 #: Job requirements: (contract bucket, group key, group label, item kind).
 REQUIREMENT_GROUPS: tuple[tuple[str, str, str, str], ...] = (

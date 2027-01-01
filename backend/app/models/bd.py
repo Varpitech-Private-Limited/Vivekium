@@ -92,12 +92,6 @@ PROGRESS_LABELS: dict[str, str] = {
 }
 
 
-def progress_timestamp_column(flag: str) -> str:
-    """`interaction_1` -> `interaction_1_at`. One helper so the naming rule is
-    stated once rather than spelled out at every call site."""
-    return f"{flag}_at"
-
-
 #: A THIRD `tenants.status`, added by migration 0023's widened CHECK.
 #:
 #: ASSUMPTION (2026-07-28): a lead that signs an agreement becomes a real

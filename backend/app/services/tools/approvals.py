@@ -17,9 +17,8 @@ because a boolean has a False, and a False row would be a tenant switching OFF
 a requirement the platform declared -- which would make the Python constant
 decorative through the back door. `agent_tool_approval_rules` has no column
 that can express "less", so no migration, no admin screen and no support
-override can ever write it. Same argument `hiring/layers.py` makes about
-INVARIANTS: a lower layer may tune within declared bounds and may never
-suspend.
+override can ever write it. The Runbook section 3.5 rule: a lower layer
+may tune within declared bounds and may never suspend.
 
 A TENANT WITH NO ROWS IS THE DEFAULT, NOT A GAP
 ------------------------------------------------
@@ -33,13 +32,6 @@ import uuid
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.services.tools.policy import RiskClass
-
-#: The vocabulary the table's CHECK constraint pins, restated here so a row
-#: carrying something else is visible as a defect rather than silently matching
-#: nothing.
-KNOWN_RISK_CLASSES: frozenset[str] = frozenset(risk.value for risk in RiskClass)
 
 
 async def required_risk_classes(

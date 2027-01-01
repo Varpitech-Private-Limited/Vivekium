@@ -79,6 +79,13 @@ DELETED_ROUTES: tuple[tuple[str, str], ...] = (
     ("post", "/outreach/preview"),
     ("post", "/outreach/send"),
     ("post", "/outreach/status"),
+    # No client called them (2027-01-01): the stage and its options come with
+    # every candidate row, and the customer detail carries the rest.
+    ("get", "/pipeline/applications/{link_id}/status"),
+    ("get", "/pipeline/applications/{link_id}/transitions"),
+    ("get", "/provider/customers/{customer_id}/analytics"),
+    ("get", "/provider/customers/{customer_id}/compliance-documents"),
+    ("get", "/provider/compliance-documents/{document_id}"),
 )
 
 #: What must survive beside them: the three declared operator routes and the
@@ -90,6 +97,8 @@ SURVIVORS: tuple[tuple[str, str], ...] = (
     ("get", "/admin/audit-log"),
     ("get", "/billing/ledger"),
     ("post", "/telemetry/landing-view"),
+    ("post", "/pipeline/applications/{link_id}/change-status"),
+    ("get", "/provider/compliance-documents/{document_id}/download"),
 )
 
 PATTERN = re.compile(

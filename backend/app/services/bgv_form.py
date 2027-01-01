@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any
 
 from app.core.config import get_settings
@@ -94,10 +94,6 @@ def mint_token() -> str:
 def expires_at(issued_at: datetime) -> datetime:
     """When a form link stops working: issue time plus the configured TTL."""
     return issued_at + timedelta(days=get_settings().verification_link_ttl_days)
-
-
-def is_expired(issued_at: datetime, now: datetime | None = None) -> bool:
-    return (now or datetime.now(timezone.utc)) >= expires_at(issued_at)
 
 
 def clean_answers(raw: Any) -> dict[str, bool]:

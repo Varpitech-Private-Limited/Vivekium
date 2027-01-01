@@ -30,7 +30,7 @@ def test_the_pattern_matches_a_sample() -> None:
         "from app.services.vaada_context import VaadaContext",
     ):
         assert GONE.search(sample), sample
-    assert not GONE.search("from app.services.hiring import department_models, layers")
+    assert not GONE.search("from app.services.hiring import ontology")
 
 
 def test_nothing_names_the_evidence_graph_or_the_ppi_context() -> None:

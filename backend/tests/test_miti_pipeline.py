@@ -293,14 +293,6 @@ def test_the_aggregator_is_reproducible() -> None:
     assert first == second
 
 
-def test_claim_extraction_cannot_carry_an_opinion() -> None:
-    """Runbook §57.1: extraction must not evaluate. A field an opinion could be
-    written into is a field an opinion eventually appears in."""
-    fields = {f.name for f in dataclasses.fields(claims.Claim)}
-    for forbidden in ("score", "confidence", "assessment", "plausibility", "rating"):
-        assert forbidden not in fields, forbidden
-
-
 # ── THE MUST-HAVE HARD CAP ───────────────────────────────────────────────────
 
 
@@ -750,76 +742,6 @@ def test_independence_counts_groups_not_documents() -> None:
     assert triangulation.count_independence(sources) == 2
 
 
-# ── TIERING MODIFIERS ────────────────────────────────────────────────────────
-
-
-def test_a_team_attribution_is_discounted_not_discarded() -> None:
-    """Being on the team that did it is real evidence of proximity and exposure.
-    It is weaker evidence of personal capability, which is what the discount
-    says."""
-    self_weight = tiering.attribution_modifier(claims.SUBJECT_SELF)
-    team_weight = tiering.attribution_modifier(claims.SUBJECT_TEAM)
-    assert 0 < team_weight < self_weight
-
-
-def test_old_evidence_decays_to_a_floor_and_not_to_zero() -> None:
-    """A candidate who led a migration eight years ago DID lead it. What decays
-    is how much it tells you about them now."""
-    from datetime import datetime, timedelta, timezone
-
-    now = datetime(2026, 8, 28, tzinfo=timezone.utc)
-    assert tiering.decay_modifier(now - timedelta(days=30), now=now) == 1.0
-    ancient = tiering.decay_modifier(now - timedelta(days=4000), now=now)
-    assert ancient == tiering._DECAY_FLOOR
-    assert ancient > 0
-
-
-def test_an_unknown_date_does_not_decay() -> None:
-    """"We do not know when this was" is not "this was long ago", and
-    penalising the candidate for the platform's gap in provenance would be
-    exactly that conflation."""
-    assert tiering.decay_modifier(None) == 1.0
-
-
-def test_the_client_stated_horizon_overrides_the_platform_curve() -> None:
-    from datetime import datetime, timedelta, timezone
-
-    now = datetime(2026, 8, 28, tzinfo=timezone.utc)
-    three_years = now - timedelta(days=1100)
-    assert tiering.decay_modifier(three_years, now=now) < 1.0
-    # A client who said recency does not matter much (5 years).
-    assert tiering.decay_modifier(three_years, now=now, max_age_days=5 * 365) == 1.0
-
-
-def test_a_model_may_sharpen_specificity_and_not_invent_it() -> None:
-    base = tiering.tier_evidence(
-        ref="e1",
-        trust="observed",
-        source_type="answer",
-        subject=claims.SUBJECT_SELF,
-        text="I cut p99 latency from 800ms to 180ms by batching writes",
-        has_specifics=True,
-    )
-    runaway = tiering.refine_specificity(base, 99.0)
-    assert runaway.specificity <= tiering._SPECIFICITY_MAX
-    assert tiering.refine_specificity(base, None).specificity == base.specificity
-    assert tiering.refine_specificity(base, "nonsense").specificity == base.specificity
-
-
-def test_every_modifier_has_a_floor_above_zero() -> None:
-    """Weak evidence is not the same as no evidence. A zero would silently
-    delete it, and the deletion would be invisible."""
-    weak = tiering.tier_evidence(
-        ref="e1",
-        trust="inferred",
-        source_type="resume",
-        subject=claims.SUBJECT_TEAM,
-        text="worked on stuff",
-        has_specifics=False,
-    )
-    assert weak.weight > 0
-
-
 # ── CLAIMS ───────────────────────────────────────────────────────────────────
 
 
@@ -829,54 +751,6 @@ def test_materiality_comes_from_the_matrix_not_from_the_wording() -> None:
     assert claims.materiality_for(["Core craft depth"], matrix) == claims.MATERIALITY_CRITICAL
     assert claims.materiality_for(["Learning velocity"], matrix) == claims.MATERIALITY_MODERATE
     assert claims.materiality_for(["Nothing"], matrix) == claims.MATERIALITY_LOW
-
-
-def test_a_claim_mapped_to_nothing_is_kept_not_dropped() -> None:
-    """Dropping it would lose a piece of the candidate's account for the crime
-    of not matching a matrix item, and triangulation legitimately reads claims
-    the matrix does not grade."""
-    parsed = claims.parse_claims(
-        {"claims": [{"text": "I taught myself Rust over a weekend", "subject": "self"}]},
-        source_kind="answer",
-        source_ref="a1",
-        matrix={"Core craft depth": "must_have"},
-    )
-    assert len(parsed) == 1
-    assert parsed[0].competencies == ()
-
-
-def test_attribution_is_derived_and_beats_the_models_answer() -> None:
-    """A grammatical property should not vary between runs, and attribution has
-    direct scoring consequences."""
-    parsed = claims.parse_claims(
-        {"claims": [{"text": "I personally rewrote the scheduler", "subject": "team"}]},
-        source_kind="answer",
-        source_ref="a1",
-        matrix={},
-    )
-    assert parsed[0].subject == claims.SUBJECT_SELF
-
-
-def test_a_malformed_row_does_not_discard_the_good_ones() -> None:
-    parsed = claims.parse_claims(
-        {"claims": [{"text": "I shipped it"}, "not an object", {"text": ""}]},
-        source_kind="answer",
-        source_ref="a1",
-        matrix={},
-    )
-    assert len(parsed) == 1
-
-
-def test_the_claim_projection_carries_no_text() -> None:
-    """This shape travels into traces, and a trace never carries content -- the
-    same rule `agent_execution_traces` follows by dropping a defect's detail."""
-    parsed = claims.parse_claims(
-        {"claims": [{"text": "SECRET ANSWER CONTENT", "subject": "self"}]},
-        source_kind="answer",
-        source_ref="a1",
-        matrix={},
-    )
-    assert "SECRET" not in json.dumps(parsed[0].as_dict())
 
 
 # ── THE GATES ────────────────────────────────────────────────────────────────

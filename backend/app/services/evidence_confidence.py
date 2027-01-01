@@ -261,9 +261,6 @@ SOURCE_REGISTRY: tuple[EvidenceSource, ...] = (
     ),
 )
 
-_BY_KEY: dict[str, EvidenceSource] = {source.key: source for source in SOURCE_REGISTRY}
-
-
 @dataclass(frozen=True)
 class DimensionConfidence:
     """One rated line's confidence, and the sources it was derived from.

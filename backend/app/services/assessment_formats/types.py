@@ -37,10 +37,8 @@ __all__ = [
     "CASE_LEVELS",
     "CaseOption",
     "CaseSinglePayload",
-    "QUESTION_TYPES",
     "OBJECTIVE_TYPES",
     "TEXT_TYPES",
-    "EVIDENCE_SUB_TYPES",
     "MCQ_OPTIONS_MIN",
     "MCQ_OPTIONS_MAX",
     "CODING_LANGUAGES",
@@ -50,16 +48,6 @@ __all__ = [
     "FillBlank",
     "FillBlankPayload",
     "CodingPayload",
-    "EvidencePayload",
-    "TextAnswer",
-    "McqSingleAnswer",
-    "McqMultiAnswer",
-    "FillBlankAnswer",
-    "CodingAnswer",
-    "PAYLOAD_MODELS",
-    "ANSWER_MODELS",
-    "parse_payload",
-    "parse_answer",
     "candidate_view",
     "option_order",
     "is_structured",
@@ -77,31 +65,12 @@ CASE_SINGLE = "case_single"
 #: candidate while the paper is open.
 CASE_LEVELS: tuple[str, ...] = ("strongest", "acceptable", "weak", "harmful")
 
-QUESTION_TYPES: tuple[str, ...] = (
-    EVIDENCE_BASED,
-    MCQ_SINGLE,
-    MCQ_MULTI,
-    FILL_BLANK,
-    CODING,
-    SHORT_ANSWER,
-    CASE_SINGLE,
-)
-
 #: Scored deterministically on submission, server-side (section 6.1).
 OBJECTIVE_TYPES: frozenset[str] = frozenset({MCQ_SINGLE, MCQ_MULTI, FILL_BLANK, CASE_SINGLE})
 #: Answered in prose. These go through the conversational machinery
 #: (classification, re-asks, follow-ups, per-turn rewriting); the others are
 #: delivered verbatim, because their answer key was written with them.
 TEXT_TYPES: frozenset[str] = frozenset({EVIDENCE_BASED, SHORT_ANSWER})
-
-#: Evidence question sub-types (section 2.1).
-EVIDENCE_SUB_TYPES: tuple[str, ...] = (
-    "project_deep_dive",
-    "decision_justification",
-    "claim_substantiation",
-    "failure_trade_off",
-    "scope_clarification",
-)
 
 MCQ_OPTIONS_MIN = 3
 MCQ_OPTIONS_MAX = 6
@@ -124,7 +93,6 @@ CODING_LANGUAGES: tuple[str, ...] = (
 
 MAX_TEXT_ANSWER_CHARS = 10_000
 MAX_CODE_CHARS = 20_000
-MAX_BLANK_CHARS = 200
 
 
 # ── Payloads ─────────────────────────────────────────────────────────────────
@@ -279,135 +247,12 @@ class CodingPayload(_Strict):
         return self
 
 
-class EvidencePayload(_Strict):
-    sub_type: str
-    #: Where in the resume the anchor came from, as a locator string the
-    #: generator wrote ("employment_history[1]", "projects[0]"). Provenance
-    #: for the recruiter view, never shown to the candidate.
-    anchor_source: str = Field(default="", max_length=200)
-    follow_up_permitted: bool = True
-
-    @field_validator("sub_type")
-    @classmethod
-    def _sub_type_is_known(cls, value: str) -> str:
-        if value not in EVIDENCE_SUB_TYPES:
-            raise ValueError(f"unknown evidence sub-type {value!r}")
-        return value
-
-
-class ShortAnswerPayload(_Strict):
-    """A short-answer question carries no payload. Modelled so every type has
-    exactly one payload model and a stray key is refused rather than stored."""
-
-
-PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
-    EVIDENCE_BASED: EvidencePayload,
-    MCQ_SINGLE: McqSinglePayload,
-    MCQ_MULTI: McqMultiPayload,
-    FILL_BLANK: FillBlankPayload,
-    CODING: CodingPayload,
-    SHORT_ANSWER: ShortAnswerPayload,
-    CASE_SINGLE: CaseSinglePayload,
-}
-
-
 # ── Answers ──────────────────────────────────────────────────────────────────
-
-
-class TextAnswer(_Strict):
-    text: str = Field(min_length=1, max_length=MAX_TEXT_ANSWER_CHARS)
-
-
-class McqSingleAnswer(_Strict):
-    selected_option_id: str = Field(min_length=1, max_length=8)
-
-
-class McqMultiAnswer(_Strict):
-    selected_option_ids: list[str] = Field(min_length=0, max_length=MCQ_OPTIONS_MAX)
-
-    @field_validator("selected_option_ids")
-    @classmethod
-    def _unique(cls, value: list[str]) -> list[str]:
-        if len(set(value)) != len(value):
-            raise ValueError("selected_option_ids must be unique")
-        return value
-
-
-class FillBlankAnswer(_Strict):
-    #: One entry per blank, in blank order. An unanswered blank is "".
-    values: list[str] = Field(min_length=1, max_length=10)
-
-    @field_validator("values")
-    @classmethod
-    def _bounded(cls, value: list[str]) -> list[str]:
-        return [item[:MAX_BLANK_CHARS] for item in value]
-
-
-class CodingAnswer(_Strict):
-    language: str
-    code: str = Field(min_length=1, max_length=MAX_CODE_CHARS)
-
-    @field_validator("language")
-    @classmethod
-    def _language_known(cls, value: str) -> str:
-        if value not in CODING_LANGUAGES:
-            raise ValueError(f"unknown coding language {value!r}")
-        return value
-
-
-ANSWER_MODELS: dict[str, type[BaseModel]] = {
-    EVIDENCE_BASED: TextAnswer,
-    SHORT_ANSWER: TextAnswer,
-    MCQ_SINGLE: McqSingleAnswer,
-    CASE_SINGLE: McqSingleAnswer,
-    MCQ_MULTI: McqMultiAnswer,
-    FILL_BLANK: FillBlankAnswer,
-    CODING: CodingAnswer,
-}
 
 
 def is_structured(question_type: str) -> bool:
     """Whether the answer is a structure rather than prose."""
     return question_type not in TEXT_TYPES
-
-
-def parse_payload(question_type: str, payload: dict[str, Any] | None) -> BaseModel:
-    """The typed payload, or a ValueError naming what is wrong with it."""
-    model = PAYLOAD_MODELS[question_type]
-    return model.model_validate(payload or {})
-
-
-def parse_answer(question_type: str, payload: dict[str, Any] | None, answer: dict[str, Any]) -> BaseModel:
-    """The typed answer, validated against the question it answers.
-
-    Shape first (pydantic), then membership: a selected option id must be one
-    the question offered, a fill-blank answer must have one value per blank,
-    a coding answer's language must be one the question permits.
-    """
-    parsed = ANSWER_MODELS[question_type].model_validate(answer)
-    if question_type == MCQ_SINGLE:
-        question = McqSinglePayload.model_validate(payload or {})
-        if parsed.selected_option_id not in {option.id for option in question.options}:  # type: ignore[attr-defined]
-            raise ValueError("selected option is not one of this question's options")
-    elif question_type == CASE_SINGLE:
-        case = CaseSinglePayload.model_validate(payload or {})
-        if parsed.selected_option_id not in {option.id for option in case.options}:  # type: ignore[attr-defined]
-            raise ValueError("selected option is not one of this question's options")
-    elif question_type == MCQ_MULTI:
-        question_multi = McqMultiPayload.model_validate(payload or {})
-        offered = {option.id for option in question_multi.options}
-        if not set(parsed.selected_option_ids) <= offered:  # type: ignore[attr-defined]
-            raise ValueError("a selected option is not one of this question's options")
-    elif question_type == FILL_BLANK:
-        question_blank = FillBlankPayload.model_validate(payload or {})
-        if len(parsed.values) != len(question_blank.blanks):  # type: ignore[attr-defined]
-            raise ValueError("one value per blank is required")
-    elif question_type == CODING:
-        question_code = CodingPayload.model_validate(payload or {})
-        permitted = {question_code.language, *question_code.language_options}
-        if parsed.language not in permitted:  # type: ignore[attr-defined]
-            raise ValueError("that language is not permitted for this question")
-    return parsed
 
 
 def option_order(question_id: Any, option_ids: list[str]) -> list[str]:

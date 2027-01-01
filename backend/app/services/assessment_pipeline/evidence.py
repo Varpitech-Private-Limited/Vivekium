@@ -293,8 +293,7 @@ def answers_by_key(transcript: Iterable[Any] | None) -> dict[str, list[str]]:
 
     Accepts message rows or dicts (`speaker`, `question_key`, `content`). The
     key is the QUESTION's own id, which is what the conversation stamps and
-    what Miti's item stage looks answers up by
-    (`tests/test_conversation_key_contract.py`).
+    what Miti's item stage looks answers up by.
     """
     grouped: dict[str, list[str]] = {}
     for message in transcript or []:

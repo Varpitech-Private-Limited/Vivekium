@@ -125,9 +125,8 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
     }
   }
 
-  # Raw recording segments are an intermediate: the pipeline joins them into the
-  # compressed MP4 and deletes them (services/video/processing.py). One that is
-  # still here after 30 days belongs to a failed or abandoned recording. No
+  # No session is recorded since W-106. A raw recording segment stored before
+  # that is deleted here after 30 days. No
   # fixed retention exists for kept candidate data (it is removed with its job,
   # V-30), so nothing else expires by age (INF-10).
   dynamic "rule" {

@@ -5,13 +5,8 @@
 #
 # Usage: docker-entrypoint.sh [api|lambda|migrate] [extra args...]
 #
-# The Celery `worker`, `mail-worker` and `beat` roles were removed on
-# 2026-09-04. Work now waits in five SQS queues consumed by the worker
-# functions, and the sweeps are EventBridge Scheduler rules
-# sending the same payload a dispatch sends. What the mail-worker split existed to
-# guarantee -- that a staff invitation can never wait behind an LLM chain --
-# now holds structurally: the two kinds of work do not share a pool, because
-# neither of them has a pool.
+# Background work waits in five SQS queues consumed by the worker functions;
+# the sweeps are EventBridge Scheduler rules sending the same payload.
 set -eu
 
 ROLE="${1:-api}"

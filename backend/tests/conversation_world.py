@@ -51,28 +51,6 @@ ROLE_SUMMARY = (
     "The payments platform team owns checkout and settlement; this engineer "
     "keeps both correct under load."
 )
-TEXT_ANSWER = (
-    "I owned the checkout migration end to end, moved reads to the token first "
-    "and backfilled behind it, and rolled back once when the window slipped."
-)
-
-MCQ_SINGLE_PAYLOAD = {
-    "options": [
-        {"id": "a", "text": "A write-ahead log"},
-        {"id": "b", "text": "A read replica"},
-        {"id": "c", "text": "A connection pool"},
-        {"id": "d", "text": "A materialised view"},
-    ],
-    "correct_option_id": "a",
-}
-
-FILL_BLANK_PAYLOAD = {
-    "template": "A ___ index speeds up a lookup on ___.",
-    "blanks": [
-        {"index": 0, "accepted": ["covering"], "case_sensitive": False},
-        {"index": 1, "accepted": ["the orders table"], "case_sensitive": False},
-    ],
-}
 
 #: bucket -> (name, hidden evidence line)
 SKILLS: dict[str, tuple[str, str]] = {
@@ -315,41 +293,6 @@ async def set_conversation(
                 await s.execute(
                     text(f"UPDATE assessment_conversations SET {assignments} WHERE id = :cid"),
                     {**values, "cid": str(world.conversation)},
-                )
-
-
-async def add_pause(
-    factory: async_sessionmaker[AsyncSession],
-    world: World,
-    *,
-    reason: str,
-    started_ago: float,
-    ended_ago: float | None = None,
-    expires_in: float | None = None,
-    ref_id: uuid.UUID | None = None,
-) -> None:
-    """A pause row as its owner would have written it, `started_ago` seconds
-    back; open unless `ended_ago` is given."""
-    now = datetime.now(timezone.utc)
-    async with factory() as s:
-        async with s.begin():
-            async with superadmin_scope(s):
-                await s.execute(
-                    text(
-                        "INSERT INTO assessment_pauses (id, tenant_id, conversation_id, "
-                        "reason, started_at, ended_at, expires_at, ref_id) VALUES "
-                        "(:id, :t, :c, :r, :s, :e, :x, :ref)"
-                    ),
-                    {
-                        "id": str(uuid.uuid4()),
-                        "t": str(world.tenant),
-                        "c": str(world.conversation),
-                        "r": reason,
-                        "s": now - timedelta(seconds=started_ago),
-                        "e": None if ended_ago is None else now - timedelta(seconds=ended_ago),
-                        "x": None if expires_in is None else now + timedelta(seconds=expires_in),
-                        "ref": None if ref_id is None else str(ref_id),
-                    },
                 )
 
 

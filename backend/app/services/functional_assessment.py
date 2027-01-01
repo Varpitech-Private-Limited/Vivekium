@@ -87,7 +87,6 @@ __all__ = [
     "GRADES",
     "MODE_MITI",
     "PPI_REMARK_WORDS",
-    "PROBE_REMARK_WORDS",
     "RunResult",
     "UNANSWERED_SCORE",
     "rating_label",
@@ -98,7 +97,6 @@ __all__ = [
 #: Word contracts, owned by Siddhi's writer and re-exported for the readers
 #: that still import them from here.
 PPI_REMARK_WORDS = siddhi_remarks.SKILL_REMARK_WORDS
-PROBE_REMARK_WORDS = siddhi_remarks.PROBE_REMARK_WORDS
 
 
 def rating_label(score: int | float | None) -> str | None:
@@ -112,8 +110,6 @@ def rating_label(score: int | float | None) -> str | None:
 
 def word_count(value: str) -> int:
     return siddhi_remarks.word_count(value)
-
-
 
 
 # ── The orchestrator ─────────────────────────────────────────────────────────

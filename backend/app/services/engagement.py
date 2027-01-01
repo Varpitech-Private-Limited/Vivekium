@@ -25,12 +25,9 @@ leaves no evidence that it happened.
 """
 from __future__ import annotations
 
-import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Protocol
 
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 
 #: How stale the stamp has to be before it is rewritten. A day, because the
 #: clock it feeds is measured in MONTHS: writing on every request would add an
@@ -74,39 +71,3 @@ def record_engagement(
         return False
     candidate.last_engagement_at = moment
     return True
-
-
-async def record_engagement_by_id(
-    session: AsyncSession,
-    candidate_id: uuid.UUID | str,
-    *,
-    now: datetime | None = None,
-) -> bool:
-    """The same rule, for a caller that holds an id rather than a loaded row.
-
-    This is the worker's door. A task sending a job-matching email has a
-    candidate id and no ORM object, and loading one to move a single timestamp
-    would pull a whole profile through the session for nothing.
-
-    THE DEBOUNCE IS IN THE STATEMENT, not around it, so two workers writing at
-    the same moment cannot both decide the stamp is due and then both write:
-    the second UPDATE matches no row and reports False. Returns whether THIS
-    call moved it.
-
-    Does not commit, for the same reason the in-memory form does not.
-    """
-    moment = now or datetime.now(timezone.utc)
-    result = await session.execute(
-        text(
-            "UPDATE candidates SET last_engagement_at = :now "
-            "WHERE id = :candidate_id "
-            "AND (last_engagement_at IS NULL OR last_engagement_at <= :cutoff) "
-            "RETURNING id"
-        ),
-        {
-            "now": moment,
-            "candidate_id": str(uuid.UUID(str(candidate_id))),
-            "cutoff": moment - ENGAGEMENT_DEBOUNCE,
-        },
-    )
-    return result.first() is not None

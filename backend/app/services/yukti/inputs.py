@@ -102,7 +102,7 @@ class NamedNeed:
     """One frozen leadership line the model may cite evidence against."""
 
     ref: str      # "n1".. opaque to the model, stable within one run
-    source: str   # one of `config.NEED_SOURCES`
+    source: str
     text: str
 
 

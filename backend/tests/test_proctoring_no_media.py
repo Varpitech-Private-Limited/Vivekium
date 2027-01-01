@@ -52,12 +52,10 @@ BACKEND = pathlib.Path(__file__).resolve().parents[1]
 APP = BACKEND / "app"
 PACKAGE = APP / "services" / "proctoring"
 API = APP / "api" / "proctoring.py"
-MODELS = APP / "models" / "proctoring.py"
 
 #: The ONE package that may persist assessment media, and the ONE transport it
 #: may persist it through.
 MEDIA_PACKAGE = "app.services.video"
-MEDIA_TRANSPORT = "app.services.object_storage"
 
 
 def _sources() -> list[pathlib.Path]:

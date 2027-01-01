@@ -39,8 +39,8 @@ Closing it in Python means dialling the checked IP with the hostname carried in
 SNI and the Host header, which replaces the transport for every caller. It is
 not closed here. **The network layer is the real boundary**, and the Terraform
 change that makes it one is recorded with this workstream: the data subnets
-already have no route to the internet in either direction, and the Fargate and
-Lambda task egress gets the same treatment through a VPC endpoint plus an
+already have no route to the internet in either direction, and the
+Lambda egress gets the same treatment through a VPC endpoint plus an
 egress security group that permits 443 to the allowlisted prefixes only. This
 module is defence in depth on top of that, in the sense W9.1 uses the phrase:
 never the boundary.

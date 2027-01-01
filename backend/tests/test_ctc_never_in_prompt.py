@@ -37,7 +37,6 @@ import re
 import uuid
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import Any
 
 import pytest
 from sqlalchemy import text
@@ -93,13 +92,6 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "Phase 2 WP-B",
         "the resume text, through compensation_guard.redact_text",
         CANARY,
-    ),
-    "app/services/jd_generation.py::_write_jd_json": Builder(
-        "Phase 1 (Luna writing harness 2026-12-26)",
-        "a staff brief through an allowlist (no compensation key); a corrective "
-        "instruction names slots and numbers the model itself wrote",
-        CANARY,
-        "the free-text `requirements` key is typed by staff; the only caller is a backfill script",
     ),
     "app/services/jd_generation.py::_write_prose": Builder(
         "Phase 1 (Luna writing harness 2026-12-26)",
@@ -543,17 +535,6 @@ async def test_the_jd_document_prompt_carries_no_compensation(monkeypatch) -> No
     _assert_no_pay(router)
 
 
-async def test_the_jd_description_prompt_carries_no_compensation_keys(monkeypatch) -> None:
-    from app.services import jd_generation
-
-    router = CapturingRouter(lambda task, messages: "{}")
-    _install(monkeypatch, router)
-    await jd_generation.generate_job_description(
-        {"title": "Senior Data Engineer", "skills": ["Kafka"], "ctc": SENTINEL, "compensation": AMOUNT}
-    )
-    _assert_no_pay(router)
-
-
 @every_disguise
 async def test_resume_extraction_carries_no_compensation(monkeypatch) -> None:
     from app.services import resume_parsing
@@ -616,7 +597,6 @@ def _leadership_context_with_pay():
 async def test_the_vhint_prompts_carry_no_compensation(monkeypatch) -> None:
     """Every builder of the V-HINT Analysis, with pay planted in every text it
     is given: names, evidence, the resume, projects, history and answers."""
-    from datetime import date
 
     from app.services.vhint import analysis, evidence, generation, job_settings, likely, prose
 

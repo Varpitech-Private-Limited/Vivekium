@@ -149,9 +149,7 @@ class Candidate(Base, UUIDPKMixin, CreatedAtMixin):
     #: THE IMMUTABILITY GATE. Once stamped, `candidate_employments` is closed
     #: to writes: the service layer refuses, and a Postgres trigger refuses
     #: independently so a future route or a psql session cannot quietly rewrite
-    #: what an employer is being asked to confirm. Read through
-    #: `models/employment.finalized` so no caller invents a second definition
-    #: of "submitted".
+    #: what an employer is being asked to confirm.
     employment_history_finalized_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

@@ -25,9 +25,8 @@ not pass and not score zero.
 It does NOT run a jury. The human-labelled reasoning and decision sets are
 empty by design, because ground truth written by the same class of model being
 evaluated measures agreement with that model rather than quality, and a gate
-run against them would report `unavailable` forever. Making a deterministic
-assertion depend on a live model is also the thing `eval_interview.py` already
-refuses by being fully stubbed and offline: a rate that moves must mean the
+run against them would report `unavailable` forever. A deterministic
+assertion never depends on a live model: a rate that moves must mean the
 CODE changed.
 
 So the day a labelled set exists, this evaluator is unchanged and the gate it

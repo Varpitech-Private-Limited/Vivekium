@@ -101,7 +101,6 @@ PROGRESS_LABELS: tuple[tuple[str, tuple[str, ...]], ...] = (
 # ── Marks and what an answer needs ───────────────────────────────────────────
 
 ENOUGH, PARTLY, NOT_ASKED = "Enough", "Partly", "Not asked"
-MARKS = (ENOUGH, PARTLY, NOT_ASKED)
 #: What counts as an answer, in the order a follow-up asks for it.
 EXAMPLE, OWN_PART, WHY, RESULT, HOW_IT_HELPS = "example", "own_part", "why", "result", "how_it_helps"
 PIECES = (EXAMPLE, OWN_PART, RESULT, WHY, HOW_IT_HELPS)
@@ -125,7 +124,6 @@ FOLLOW_UP_TEXT: dict[str, str] = {
 
 # The resume study (section 3): every need, once per candidate.
 SHOWN, CLAIMED, MISSING = "Shown", "Claimed", "Missing"
-STUDY_MARKS = (SHOWN, CLAIMED, MISSING)
 #: The groups the resume study marks.
 STUDIED_GROUPS = (MUST_HAVE, NICE_TO_HAVE, CAPABILITY, AI_SKILLS)
 
@@ -138,7 +136,6 @@ NOT_ASKED_SYSTEM_REASON = (
     "It is not a weakness of the candidate."
 )
 NOT_ASKED_REASON = "This was not asked in the conversation."
-PARTLY_REASON = "This was asked with follow-ups, but the answers did not give enough to grade it."
 
 LEDGER_VERSION = 1
 

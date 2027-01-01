@@ -15,8 +15,7 @@ linked profile whose text is stored and whose vector is not, and the retrieval
 index sweep reads the committed text. Yukti needs no vector at all: it reads
 the resume text, and retrieval never decides who is read.
 
-The parse NO LONGER GRADES. It used to end in `hiring.prescreen.grade_profile`,
-a deterministic A / B / C / Hold letter that reached the dashboard. The live
+The parse does not grade. The live
 reading of a resume is Yukti's, and `pickready.parse_resume` dispatches
 `pickready.yukti_score_profile` AFTER this commit, so every application this
 profile is attached to is read against its job's saved skills with no recruiter
@@ -70,15 +69,6 @@ UNREAD = "This resume could not be read just now. You can still apply with it, o
 #: Times one stored file is given to the reader before it is refused: the three
 #: attempts of one task run, and those of a second run.
 MAX_READS = 6
-
-#: The fixed extraction schema (ESD §9): keep in sync with the prompt below.
-PARSED_FIELDS_SCHEMA: dict[str, Any] = {
-    "skills": [],
-    "total_experience_years": None,
-    "education": [],
-    "employment_history": [],  # [{company, title, start, end}]
-}
-
 
 class ResumeParsingError(RuntimeError):
     pass

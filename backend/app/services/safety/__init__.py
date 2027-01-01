@@ -5,11 +5,8 @@ Candidate text is meant to be data, and `content` applies that to retrieved
 chunks too. Agents are meant to hold no write tool, and `actions` says which
 decisions stay human even so.
 
-The PII masker (`pii`) was DELETED in the stage 3 final sweeps: nothing in the
-product called it, only an eval regression case and two tests, and a masker
-nothing runs is a protection that exists in prose only. Traces carry
-identifiers, counts and timings (`observability.trace._SAFE_STAGE_KEYS`),
-which is the rule it was the net under.
+Traces carry identifiers, counts and timings (`observability.trace`), never
+content.
 """
 from __future__ import annotations
 

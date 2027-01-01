@@ -52,8 +52,6 @@ from app.services.hiring import runbook_data  # noqa: E402
 #: U+2014, built from its code point so a repo-wide em dash sweep cannot rewrite
 #: the code that normalises it.
 EM_DASH = chr(8212)
-#: U+2013, the en dash. The Runbook uses it for numeric ranges and it is allowed.
-EN_DASH = chr(8211)
 #: U+00A7, the section sign that opens every citation's section reference.
 SECTION_SIGN = chr(167)
 

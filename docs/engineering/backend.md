@@ -4,7 +4,7 @@
 **Scope:** `backend/app/` (FastAPI, async SQLAlchemy, asyncpg, Pydantic v2). Loaded on demand by `.claude/rules/backend.md`.
 Product behaviour lives in [../spec/](../spec/); decisions in [../decisions/REGISTER.md](../decisions/REGISTER.md).
 
-**Built in code, not released (rebuild 3.5):** background work goes through five SQS queues consumed by two worker functions, with one database connection per function. [Placement](../architecture/CLOUD_WORKLOADS.md), [reliability](../architecture/RELIABILITY_PERFORMANCE.md).
+Background work goes through five SQS queues consumed by two worker functions, with one database connection per function. [Placement](../architecture/CLOUD_WORKLOADS.md), [reliability](../architecture/RELIABILITY_PERFORMANCE.md).
 
 ## Requests and routes
 

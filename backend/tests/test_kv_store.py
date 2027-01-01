@@ -178,25 +178,13 @@ async def test_delete_prefix_stays_inside_one_partition() -> None:
 # -- The cache on the store ---------------------------------------------------
 
 
-async def test_cache_round_trips_json_and_get_or_set_loads_once() -> None:
+async def test_cache_round_trips_json() -> None:
     key = cache.key("test", uuid.uuid4(), "payload")
     assert await cache.set(key, {"a": [1, 2]}, ttl=60) is True
     assert await cache.get(key) == {"a": [1, 2]}
 
-    calls = []
-
-    async def loader():
-        calls.append(1)
-        return {"loaded": True}
-
-    other = cache.key("test", uuid.uuid4())
-    assert await cache.get_or_set(other, loader, ttl=60) == {"loaded": True}
-    assert await cache.get_or_set(other, loader, ttl=60) == {"loaded": True}
-    assert calls == [1]
-
-    await cache.invalidate(key, other)
+    await cache.invalidate(key)
     assert await cache.get(key) is None
-    assert await cache.get(other) is None
 
 
 async def test_cache_prefix_purge_matches_whole_segments() -> None:

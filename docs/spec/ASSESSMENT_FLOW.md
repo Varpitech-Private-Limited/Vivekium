@@ -68,7 +68,7 @@ After each answer the conversation agent says, for every sub-parameter the quest
 
 ### Speaking an answer
 
-Owner, 2027-01-01. Built, not yet released; what it replaced: [../history/removal-server-speech-2027-01-01.md](../history/removal-server-speech-2027-01-01.md).
+Owner, 2027-01-01. Released 2027-01-02; what it replaced: [../history/removal-server-speech-2027-01-01.md](../history/removal-server-speech-2027-01-01.md).
 
 - **The browser changes the voice into text** (`frontend/lib/assessment/recogniser.ts`, the Web Speech API), in `en-IN`. It happens on the candidate's computer when the browser already has the language there, otherwise through the speech service of Google (Chrome) or Apple (Safari). Vivekium receives only the text: no sound, no speech vendor and no address for one in the page's security policy. Nothing large is downloaded: a missing language pack is not fetched. What each browser does: [../verification/VOICE_BROWSER_RESEARCH_2027-01-01.md](../verification/VOICE_BROWSER_RESEARCH_2027-01-01.md).
 - **The mic is offered** when `voice_input_available` is true: the setting `VOICE_INPUT_ENABLED` (default on, the one switch) and the voice tick of this assessment in today's words (section 8). Otherwise the button is not shown and the candidate types.
@@ -77,7 +77,7 @@ Owner, 2027-01-01. Built, not yet released; what it replaced: [../history/remova
 - **Every browser ends a session by itself** after silence or a time limit. The page starts the next one quietly, and drops words a browser says twice across the join. After four starts with no words it stops and says so.
 - **When voice fails** the candidate reads one plain sentence, keeps every word and types: the microphone is blocked; there is no working microphone; the browser's speech service is off (on a Mac: Siri or Dictation) or cannot be reached; the browser has no recognition; nothing was heard. The first two and the last leave the button for another try. The page sends the code and the browser's name, and nothing else, to `POST links/{link_id}/voice-failures`, at most 20 kept for one application; if that fails, nothing is shown. How to read them: [../operations/ASSESSMENT_RUNBOOK.md](../operations/ASSESSMENT_RUNBOOK.md), "Voice failures by browser".
 - **A spoken and a typed answer are one.** The server does not ask, store, grade or report how an answer was made. Values stored before (`answer_json.input`, `uncertain_spans`) stay and are not read by the product. A real paste is still refused and noted ([PROCTORING.md](PROCTORING.md)).
-- **Interviews from before.** One that was waiting in the old review of spoken text is closed by the sweep: any stored voice is deleted, the `voice_deletions` row and the audit row `voice_deleted` are stamped, and its grading is asked for once. No new row is written. Audio stored before W-106 is still deleted by an erasure and by the job and company purges. The old speech routes are gone (release 2, release pending): a page opened before the release can only type.
+- **Interviews from before.** One that was waiting in the old review of spoken text is closed by the sweep: any stored voice is deleted, the `voice_deletions` row and the audit row `voice_deleted` are stamped, and its grading is asked for once. No new row is written. Audio stored before W-106 is still deleted by an erasure and by the job and company purges. The old speech routes are gone (release 2, 2027-01-02): a page opened before the release can only type.
 
 ## 6. The clock and the end
 

@@ -208,10 +208,6 @@ NO_RESULTS_MESSAGE = (
 )
 
 
-class WebResearchError(RuntimeError):
-    """Raised only for programming errors. Node failures become state."""
-
-
 async def _clear_breaker() -> bool:
     """Close the breaker after a successful search. True when the store
     answered; a store outage fails open, never per-instance.

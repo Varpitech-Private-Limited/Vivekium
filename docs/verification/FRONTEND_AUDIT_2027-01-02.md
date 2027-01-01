@@ -60,6 +60,20 @@ Blocking time on `/login`, mobile, rose from 143 to 644 ms: the page paints earl
 | An accessibility check (axe) inside the demo walk | No gate catches a new fault; needs one development dependency | Low |
 | An alarm on `telemetry.client_error` | The line is written and nobody is told | Infrastructure change |
 
+## Release
+
+PR 247, merge `2d69df99`: 39 CI checks passed and 4 were skipped on `cd3c253d`. Release run 53194949817: 0 added, 6 changed, 0 destroyed, migration `0183_candidate_mobile`, served digest `sha256:873b4d9e...`.
+
+| Live check, same script before and after | Before | After |
+|---|---|---|
+| Sign-in form in the first HTML of login, company login and register | No | Yes |
+| Unknown job link, unknown employer link | 200 and a general title | 404 and "not available" or "not found" |
+| Demo job page at 390 px, layout shift | 0.259 | 0.004 |
+| Demo candidates at 820 and 1180 px | Table | Cards |
+| Public, sign-in, invitation and demo pages at 1440 and 390 px | 200, no sideways scroll | The same, and the invitation page no longer logs a blocked link |
+
+The check also found that a job's own page showed "Job" in the tab without the site name; the change after this one fixes it.
+
 ## Not checked
 
 Signed-in pages of the real product, staff screens, Safari, Firefox, a real phone, a real screen reader, and the Google popup against the real project.

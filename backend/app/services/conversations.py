@@ -14,7 +14,7 @@ IDEMPOTENCY IS A CONSTRAINT, NOT A LOOKUP
 it: two concurrent requests would both pass the check. It inserts and lets the
 UNIQUE constraint refuse the loser, then returns the row that won. That is the
 same shape the credit ledger's `idempotency_key` uses, and it is the only
-version that holds when two Fargate tasks handle a retry at the same moment.
+version that holds when two instances handle a retry at the same moment.
 
 AUTHORISATION IS ASKED OF THE ROW, NEVER OF THE REQUEST
 ---------------------------------------------------------

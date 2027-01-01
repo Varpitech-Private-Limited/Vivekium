@@ -88,14 +88,6 @@ def test_the_report_splits_by_stratum_and_carries_intervals() -> None:
     assert math.isclose(report["quadratic_weighted_kappa"][m.ALL_STRATUM].value or 0.0, 2 / 7)
 
 
-def test_the_run_to_run_report_needs_no_label() -> None:
-    runs = {"x": ["A", "A", "B"], "y": ["B"] * 4, "z": ["A", "C"]}
-    report = m.run_to_run_report(runs, {"x": {"modality": "spoken"}, "y": {"modality": "typed"}, "z": {"modality": "typed"}})
-    assert math.isclose(report[m.ALL_STRATUM].value or 0.0, 13 / 18)
-    assert math.isclose(report["modality=typed"].value or 0.0, 0.75)
-    assert report["modality=spoken"].note
-
-
 def test_the_bootstrap_is_seeded() -> None:
     def qwk(sample):
         return m.quadratic_weighted_kappa(sample, SCALE)

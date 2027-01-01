@@ -119,9 +119,7 @@ Tests run in CI against real PostgreSQL. Before launch, and before large changes
 | 6 | Load test, restore rehearsal, security review |
 | 7 | Web records added at Squarespace (I-53), launch, old pipeline and leftover code removed |
 
-Tests that read the old Terraform or workflow (for example `test_deploy_secret_hygiene.py`, `test_schedule_parity.py`, `test_terraform_remote_state.py`, `test_deploy_workflow_guard.py`) are rewritten in phase 2, not deleted.
-
-The build starts from [the rebuild prompt](../history/rebuild/rebuild-prompt.md).
+The prompt that started the build: [record](../history/rebuild/rebuild-prompt.md).
 
 ## 13. Choices ruled by the owner
 

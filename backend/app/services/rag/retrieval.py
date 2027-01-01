@@ -337,12 +337,6 @@ def lexical_affinity(query: str, chunk: RetrievedChunk) -> float:
     return round(covered * _SECTION_PRIOR.get(chunk.section_type, 0.85), 6)
 
 
-# `rerank` USED TO LIVE HERE and is now `reranker.lexical_order`, moved rather
-# than copied: `services/rag/reranker` needs the same deterministic pass as its
-# recorded degradation path, and two implementations of one behaviour is the
-# fault `services/tiers.py` had for a whole release (RPN-AI-UP-001 W6.1).
-
-
 async def retrieve(
     session: AsyncSession,
     query: str,

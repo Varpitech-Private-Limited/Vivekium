@@ -61,7 +61,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Sequence
 
 from app.services import evidence_confidence
-from app.services.siddhi import citations, claim_evidence, numbers
+from app.services.siddhi import citations, claim_evidence
 from app.services.siddhi import leadership_alignment, validation_points
 from app.services.siddhi.evidence import KIND_SEARCHED, EvidenceIndex, EvidenceNode
 
@@ -933,13 +933,3 @@ def _no_dash(value: str) -> str:
     """No em dash in any string the product writes, including this one."""
     dash = chr(8212)
     return value.replace(f" {dash} ", ", ").replace(dash, ", ")
-
-
-def assert_deliverable(payload: Any, *, where: str) -> None:
-    """The number ban, re-exported at the generator's own boundary.
-
-    A convenience with a purpose: a caller reaching for the generator should not
-    have to know which module the ban lives in, and one import site is one fewer
-    place a future export format can forget.
-    """
-    numbers.assert_clean(payload, where=where)

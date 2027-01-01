@@ -321,41 +321,6 @@ def test_confusion_matrix_from_pairs_keeps_a_label_nobody_exercised() -> None:
         ConfusionMatrix.from_pairs([("met", "wat")], ["met", "not_met"])
 
 
-def test_reweighting_to_production_prevalence_is_the_kappa_paradox_made_visible() -> None:
-    """The same judge, measured on a 50/50 set and reported at 90/10.
-
-    Rows are rescaled to the target prevalence, preserving each row's error
-    profile:
-
-        met     row total 25, scale = (0.9 * 50) / 25 = 1.8 -> (36, 9)
-        not_met row total 25, scale = (0.1 * 50) / 25 = 0.2 -> (2, 3)
-
-        total = 50, correct = 39, po = 0.78
-        truth = (45, 5), predicted = (38, 12)
-        pe = (45/50)(38/50) + (5/50)(12/50) = 0.684 + 0.024 = 0.708
-        kappa = (0.78 - 0.708) / (1 - 0.708) = 0.072 / 0.292 = 0.2465753...
-
-    Kappa falls from 0.400 to 0.247 with no change to the judge whatsoever.
-    That is why W7.1 says to rebalance internally and project back, and why a
-    dashboard that reported only the balanced-set kappa would be flattering.
-    """
-    projected = metrics.reweight_to_prevalence(
-        _balanced_matrix(), {"met": 0.9, "not_met": 0.1}
-    )
-    assert projected.counts == ((36, 9), (2, 3))
-    assert metrics.cohens_kappa(projected) == pytest.approx(0.072 / 0.292)
-    assert metrics.cohens_kappa(projected) == pytest.approx(0.2465753, abs=1e-6)
-    assert metrics.cohens_kappa(projected) < metrics.cohens_kappa(_balanced_matrix())
-
-
-def test_reweighting_refuses_a_prevalence_that_names_an_unobserved_label() -> None:
-    matrix = ConfusionMatrix(("met", "not_met"), ((20, 5), (0, 0)))
-    with pytest.raises(InsufficientData):
-        metrics.reweight_to_prevalence(matrix, {"met": 0.9, "not_met": 0.1})
-    with pytest.raises(ValueError):
-        metrics.reweight_to_prevalence(_balanced_matrix(), {"met": 0.9, "not_met": 0.5})
-
-
 # ── The golden set on disk ───────────────────────────────────────────────────
 
 

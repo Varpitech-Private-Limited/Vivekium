@@ -2,7 +2,7 @@
 
 Consent is a hard prerequisite for starting an assessment: the candidate must
 not be able to begin until a consent row for THIS session exists (spec 3.1).
-The gate asks the TABLE, never a stamp, and it runs in `start_conversation`
+The gate asks the TABLE, never a stamp, and it runs at the start
 beside the proctoring gate.
 
 ONE CONSENT SINCE 2026-09-24 (Appendix B section 1: one assessment mode). The

@@ -95,8 +95,7 @@ def _labels(value: Any, *, limit: int = 40, width: int = 160) -> tuple[str, ...]
 
     JD fields arrive as a list, a string, or a list of dicts depending on which
     generator wrote them, and an agent should not have to branch on that. A
-    responsibility line is prose, so its leading clause is taken -- the same
-    reduction `ppi._jd_terms` performs, for the same reason: the label wants to
+    responsibility line is prose, so its leading clause is taken: the label wants to
     read as a criterion, not as an instruction.
     """
     if isinstance(value, str):

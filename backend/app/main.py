@@ -345,33 +345,13 @@ async def health_live() -> dict:
     `app/api/health.py`. A task with no Redis answers every assessment turn
     with a 503, and promoting it on a deploy would ship a broken release.
 
-    The mistake was using that one endpoint to answer a SECOND question it is
-    wrong for. The ALB target group polls it every thirty seconds with
-    `unhealthy_threshold = 3`, and ECS replaces a task that fails its load
-    balancer check. Redis is a single shared ElastiCache, so an outage there
-    does not make ONE task unhealthy, it makes EVERY task unhealthy at once:
-
-      * the target group empties, so the ALB answers 503 for the whole
-        product, including jobs, candidates, billing and reports, all of
-        which would otherwise have kept working;
-      * ECS then kills the tasks, and the replacements fail the same check
-        because Redis is still down, so it becomes a restart loop that also
-        throws away every warm connection pool;
-      * and there is nothing to route around TO, because the dependency is
-        shared. Removing the tasks buys nothing and costs everything.
-
-    A degraded assessment surface is strictly better than that.
-
-    SO THE DEPLOY GATE IS NOT LOST, IT MOVED. The release smoke test
-    (`release.yml`) probes `/api/health` (the deep one) on the new version and
-    STOPS THE RELEASE when it is not 200. The property the authors of `/health` cared about,
-    that a release with a broken dependency does not ship, still holds. What
-    no longer holds is that a dependency blip can take the running product
-    down with it.
+    It is the wrong question for "should this instance be replaced": a shared
+    dependency being down fails every instance at once, and replacing them buys
+    nothing. The release smoke test (`release.yml`) probes `/api/health` (the
+    deep one) on the new version and stops the release when it is not 200.
 
     Nothing here may grow a dependency. The moment this touches the database,
-    Redis, or anything over a socket, it stops being a liveness probe and the
-    restart loop above comes back.
+    Redis, or anything over a socket, it stops being a liveness probe.
     """
     return {"status": "ok"}
 
@@ -380,10 +360,9 @@ async def health_live() -> dict:
 async def health() -> dict:
     """READINESS, and the deploy gate. Fails when a dependency is unreachable.
 
-    NOT the ALB target group's ongoing health check any more; `/health/live`
-    above is, and that docstring explains why. This one is what
-    the release smoke test probes on the new version, which is where a release
-    with a broken dependency is now stopped.
+    `/health/live` above is the liveness probe. The release smoke test probes
+    this one's checks on the new version, which is where a release with a
+    broken dependency is stopped.
 
     The probes live in `app/api/health.py`; read the module docstring there for
     why the broker is checked alongside the database. In short: an unreachable

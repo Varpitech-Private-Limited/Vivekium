@@ -7,7 +7,7 @@ are read on first use and cached.
 
 Placeholders use Python `str.format` syntax (`{candidate_name}`). Because JSON
 examples inside a prompt contain literal braces, those must be doubled (`{{`
-and `}}`) exactly as they are in `email_generation.txt`.
+and `}}`) in the file.
 
 THE LEADING COMMENT BLOCK IS DOCUMENTATION AND IS NOT SENT (2026-09-09)
 ----------------------------------------------------------------------
@@ -78,8 +78,3 @@ def render(name: str, /, **values: object) -> str:
             f"prompt {name!r} needs a value for {exc.args[0]!r}; "
             f"got {sorted(values)}"
         ) from exc
-
-
-def available() -> list[str]:
-    """Names of every registered prompt template."""
-    return sorted(p.stem for p in _PROMPT_DIR.glob("*.txt"))

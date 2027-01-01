@@ -24,7 +24,7 @@ WHAT IS DELIBERATELY ABSENT
 There is no route that sets a verification status from email text, and no
 parameter anywhere that infers one. `POST /verifications/{id}/decision` takes a
 BOOLEAN A PERSON SET. The brief is explicit that HR responses are reviewed
-manually, and the deeper reason is `hiring/layers.INVARIANTS`: an automated
+manually, and the deeper reason is Runbook commitment C5: an automated
 decision here would be the product deciding a hiring outcome.
 
 There is also no DELETE for an employment row and no PUT after finalisation.

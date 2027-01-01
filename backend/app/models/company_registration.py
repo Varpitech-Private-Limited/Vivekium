@@ -82,7 +82,7 @@ class CompanyRegistration(Base, UUIDPKMixin, CreatedAtMixin):
     #: E.164 (`+` and digits), canonicalised at the route.
     phone: Mapped[str] = mapped_column(String(20), nullable=False)
     company_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    #: One of `schemas.admin.INDUSTRY_CHOICES`, the one industry vocabulary.
+    #: One of `schemas.admin.Industry`, the one industry vocabulary.
     industry: Mapped[str] = mapped_column(String(100), nullable=False)
     #: What the person typed when they chose "Other"; NULL otherwise.
     industry_other: Mapped[str | None] = mapped_column(String(100))

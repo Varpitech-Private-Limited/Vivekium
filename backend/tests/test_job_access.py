@@ -47,8 +47,7 @@ def test_another_company_gets_the_answer_of_a_missing_id(world: World) -> None:
         f"{API}/jobs/{{job}}", f"{API}/jobs/{{job}}/team", f"{API}/jobs/{{job}}/access",
         f"{API}/jobs/{{job}}/candidates", f"{API}/candidates/{{candidate}}/profile",
         f"{API}/candidates/profiles/{{profile}}/resume-file", f"{V2}/vhint/links/{{link}}",
-        f"{V2}/vhint/links/{{link}}/pdf", f"{API}/pipeline/applications/{{link}}/status",
-        f"{API}/bgv/candidates/{{candidate}}",
+        f"{V2}/vhint/links/{{link}}/pdf", f"{API}/bgv/candidates/{{candidate}}",
     ):
         real = path.format(
             job=world.job, candidate=world.candidate, profile=world.profile, link=world.link

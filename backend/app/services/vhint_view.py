@@ -57,10 +57,8 @@ __all__ = [
     "CATEGORY_TECHNICAL",
     "OVERALL_AXES",
     "RADAR_BANDS",
-    "RADAR_CHART_KEYS",
     "RADAR_CHART_TITLES",
     "RADAR_SERIES",
-    "REPORT_CATEGORIES",
     "REPORT_NOT_READY",
     "STATUS_NOTE_NOT_ASSESSED",
     "build_radar_charts",
@@ -82,16 +80,6 @@ CATEGORY_MATCHING = "matching"
 #: standalone technical bank that no longer exists; read, never written.
 CATEGORY_TECHNICAL = "technical"
 
-#: Report section order. The two legacy categories trail it because only a
-#: historic report carries them.
-REPORT_CATEGORIES: tuple[str, ...] = (
-    CATEGORY_MATCHING,
-    ppi.CATEGORY_MUST_HAVE,
-    ppi.CATEGORY_NICE_TO_HAVE,
-    ppi.CATEGORY_BEHAVIOURAL,
-    CATEGORY_TECHNICAL,
-)
-
 #: What a reader asking for a report that is not written yet is told.
 REPORT_NOT_READY = "The V-HINT Analysis is not ready yet"
 
@@ -111,8 +99,6 @@ _STATUS_NOT_ASSESSED = "not_assessed"
 
 #: Ordered best-to-worst grade labels, for the radar legend and colour ramp.
 RADAR_BANDS: tuple[str, ...] = GRADES
-
-RADAR_CHART_KEYS: tuple[str, ...] = ("overall", *ppi.CATEGORIES)
 
 RADAR_CHART_TITLES: dict[str, str] = {
     "overall": "Overall",

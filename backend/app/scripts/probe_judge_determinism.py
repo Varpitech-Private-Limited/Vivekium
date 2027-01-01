@@ -73,7 +73,7 @@ def main() -> int:
         )
 
     # A MEASUREMENT, not a gate. It returns 0 even when a model disagrees with
-    # itself on every call, for the reason `ai_baseline.py` records: a
+    # itself on every call, because a
     # measurement that exits non-zero gets wired into a pipeline as a readiness
     # check and then stops being run when it is inconvenient.
     return 0

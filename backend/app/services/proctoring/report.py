@@ -122,15 +122,6 @@ class EventView:
         )
 
     @property
-    def camera_analysis_failing(self) -> bool:
-        """A row of a session before W-106, read by `vhint/sections.py`.
-        Nothing writes it now."""
-        return (
-            self.event_type == "SESSION_QUALITY_DEGRADED"
-            and self.metadata.get("note") == "camera_analysis_failing"
-        )
-
-    @property
     def family(self) -> str:
         return _FAMILY.get(self.event_type, self.event_type)
 

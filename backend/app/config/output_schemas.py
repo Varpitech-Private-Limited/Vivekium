@@ -178,17 +178,6 @@ SCHEMAS: dict[str, tuple[dict[str, Any], bool]] = {
             "bucket": {"type": "string", "enum": _SKILL_BUCKETS}, "name": _STR,
         })},
     }), True),
-    # services/jd_generation.generate_job_description.
-    "jd_generation": (_obj({
-        "description": _STR_OR_NULL,
-        "reporting_to": _STR_OR_NULL,
-        "role": _STR_OR_NULL,
-        "responsibilities": _STRINGS,
-        "accountabilities": _STRINGS,
-        "education": _STR_OR_NULL,
-        "skills": _STRINGS,
-        "experience_years": {"type": ["integer", "null"]},
-    }), True),
     # services/jd_generation.generate_jd_document: the four prose slots only;
     # every other part of the document is written by code.
     "jd_document_prose": (_obj({
@@ -305,7 +294,7 @@ DEFAULT_SCHEMA_FOR_TASK: dict[str, str] = {
     "gap_probe_writing": "gap_probes",
     "skills_drafting": "sutra_skills_draft",
     "assessment_context": "sutra_assessment_context",
-    "jd_generation": "jd_generation",
+    "jd_generation": "jd_document_prose",
     "leadership_draft": "leadership_draft",
     "project_evidence": "project_evidence",
     "extraction": "resume_extraction",

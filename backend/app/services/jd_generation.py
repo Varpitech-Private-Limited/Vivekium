@@ -33,7 +33,7 @@ checks of `services/writing_harness`; one failure is fed back once through
 `TEMPLATE_NOTICE` and `generated_by_ai = False` (claude.md rule 9: degrade,
 never crash, never present a template as generation).
 
-NO EM DASHES. The prompt forbids them and `_strip_em_dashes` enforces it on the
+NO EM DASHES. The prompt forbids them and `strip_em_dashes` enforces it on the
 way out, because this text is displayed verbatim to candidates.
 
 SUFFICIENCY IS DECIDED PER SECTION, BEFORE THE PROMPT RUNS (2026-09-09)
@@ -59,7 +59,6 @@ Pure service: takes a dict, returns a dict. No DB, no HTTP server.
 """
 from __future__ import annotations
 
-import json
 import logging
 import re
 from collections.abc import Iterable, Sequence
@@ -68,7 +67,7 @@ from typing import Any
 from app import prompts
 from app.schemas.jobs import jd_body_is_empty
 from app.services import agent_loop, generation_sufficiency, llm_router, writing_harness
-from app.prompts import fragments, registry
+from app.prompts import fragments
 
 logger = logging.getLogger(__name__)
 
@@ -81,20 +80,6 @@ _ROLE_HINT = "jd_generation"
 #: No em dash: this string is shown to a recruiter and can reach a published JD
 #: if nobody rewrites the draft, and `strip_em_dashes` would rewrite it anyway.
 TEMPLATE_NOTICE = "[Draft built from the brief, not written by the AI. Please review.]"
-
-#: The JD section keys carried on `jd_json`. `reportees` was removed on
-#: 2026-07-28 and is deliberately absent: nothing read it, and the Create Job
-#: form no longer collects it.
-_JD_KEYS = (
-    "description",
-    "reporting_to",
-    "role",
-    "responsibilities",
-    "accountabilities",
-    "education",
-    "skills",
-    "experience_years",
-)
 
 #: The seven `##` headings of the unified document, in their fixed order. This
 #: tuple is the single source of truth for both the generator's expectations
@@ -123,37 +108,7 @@ _HEADING_TO_KEY: dict[str, str] = {
 #: Sections rendered and parsed as bullet lists.
 _LIST_SECTIONS = frozenset({"responsibilities", "accountabilities", "skills"})
 
-#: Text in `app/prompts/jd_generation_system.txt`, loaded through the registry so a
-#: wording change is a versioned diff in a prompt file rather than a string
-#: literal in a module of code. What is sent is unchanged.
-_SYSTEM_PROMPT = registry.render("jd_generation_system")
-
-
 # ── Robust parsing / coercion ────────────────────────────────────────────────
-
-
-def _loads_lenient(raw: str) -> Any:
-    """Parse JSON that may be wrapped in prose or ```json fences."""
-    if not raw:
-        raise ValueError("empty response")
-    text = raw.strip()
-    # Strip a leading/trailing code fence if present.
-    if len(text) >= 6 and text.startswith("```") and text.endswith("```"):
-        # Plain string code: the regex form is polynomial on a long whitespace run.
-        text = text[3:-3]
-        if text.startswith("json"):
-            text = text[4:]
-        text = text.strip()
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        pass
-    # Last resort: grab the first balanced-looking {...} object.
-    start = text.find("{")
-    end = text.rfind("}")
-    if start != -1 and end > start:
-        return json.loads(text[start : end + 1])
-    raise ValueError("no JSON object found in response")
 
 
 def _as_str_list(value: Any) -> list[str]:
@@ -213,213 +168,10 @@ def _as_opt_str(value: Any) -> str | None:
     return s or None
 
 
-def _coerce_jd(data: Any) -> dict[str, Any] | None:
-    """Coerce an LLM result into the JDIn shape. Returns None if unusable
-    (not a dict, or no usable role/responsibilities/skills signal)."""
-    if not isinstance(data, dict):
-        return None
-    jd: dict[str, Any] = {
-        "description": _as_opt_str(data.get("description") or data.get("role")),
-        "reporting_to": _as_opt_str(data.get("reporting_to")),
-        "role": _as_opt_str(data.get("role")),
-        "responsibilities": _as_str_list(data.get("responsibilities")),
-        "accountabilities": _as_str_list(data.get("accountabilities")),
-        "education": _as_opt_str(data.get("education")),
-        "skills": _as_skill_list(data.get("skills")),
-        "experience_years": _as_opt_int(data.get("experience_years")),
-    }
-    # Require at least some substantive content; otherwise treat as unusable so
-    # the caller falls back to the deterministic template.
-    if not (jd["role"] or jd["responsibilities"] or jd["skills"]):
-        return None
-    return jd
-
-
 # ── Deterministic fallback ───────────────────────────────────────────────────
 
 
-def _template_jd(brief: dict[str, Any]) -> dict[str, Any]:
-    """Build a valid JD directly from the brief when the LLM is unavailable.
-
-    Deterministic and clearly marked so HR knows to review it  -  never raises,
-    always returns the full JDIn shape (claude.md rule 9: degrade, don't crash).
-    """
-    title = str(brief.get("title") or "").strip() or "the role"
-    # `company_context` was removed from the brief on 2026-07-28; the company
-    # narrative lives in the three snapshotted company sections instead. Read
-    # defensively so a legacy caller still passing one is not punished.
-    company = str(brief.get("company_context") or "").strip()
-    level = str(brief.get("level") or "").strip()
-    department = str(brief.get("department") or "").strip()
-
-    role_bits = [f"{TEMPLATE_NOTICE} We are hiring for {title}."]
-    if level:
-        role_bits.append(f"Level: {level}.")
-    if department:
-        role_bits.append(f"Department: {department}.")
-    if company:
-        role_bits.append(company)
-    role = " ".join(role_bits)
-
-    requirements = _as_str_list(brief.get("requirements"))
-    skills = _as_skill_list(brief.get("skills"))
-    # Responsibilities: derive from requirements if given, else a generic line.
-    responsibilities = requirements or [
-        f"Fulfil the core duties of {title} as defined by the hiring team."
-    ]
-
-    return {
-        "description": (
-            f"{TEMPLATE_NOTICE} {title} is an opportunity to join {company or 'the hiring team'} "
-            f"and take ownership of meaningful role outcomes. "
-            + " ".join(responsibilities)
-        ),
-        "reporting_to": _as_opt_str(brief.get("reporting_to")),
-        "role": role,
-        "responsibilities": responsibilities,
-        "accountabilities": [
-            f"Own the outcomes and deliverables associated with {title}.",
-        ],
-        "education": _as_opt_str(brief.get("education"))
-        or "As appropriate for the role; see requirements.",
-        "skills": skills,
-        "experience_years": _as_opt_int(brief.get("experience"))
-        if _as_opt_int(brief.get("experience")) is not None
-        else _as_opt_int(brief.get("experience_years")),
-    }
-
-
-def _brief_user_message(brief: dict[str, Any]) -> str:
-    """Compact JSON view of the brief for the prompt."""
-    payload = {
-        k: brief.get(k)
-        for k in (
-            "title",
-            "requirements",
-            "skills",
-            "experience",
-            "company_context",
-            "department",
-            "level",
-        )
-        if brief.get(k) is not None
-    }
-    return fragments.as_json(payload, default=str)
-
-
 # ── Public API ───────────────────────────────────────────────────────────────
-
-
-#: Which `jd_json` key each gated section owns, and what an unbacked one becomes.
-#: A list key empties to `[]` and a scalar to `None`, which is what "the brief
-#: did not support this" already means everywhere downstream: the public apply
-#: page, the matching pipeline and the question generator all read a missing
-#: section as missing. Writing the catalogue sentence into `skills` instead
-#: would put a instruction to the hiring team into a list of skills.
-_GATED_JD_KEYS: dict[str, str] = {
-    "description": "description",
-    "role": "role",
-    "responsibilities": "responsibilities",
-    "accountabilities": "accountabilities",
-    "education": "education",
-    "skills": "skills",
-    "experience": "experience_years",
-}
-
-
-def _apply_key_states(jd: dict[str, Any], states: dict[str, Any]) -> dict[str, Any]:
-    """Clear every `jd_json` key whose backing field the brief does not carry.
-
-    Applied to the generated JD and to the deterministic template alike, in one
-    place, so the two paths cannot disagree about what an unbacked key holds.
-    """
-    for section, key in _GATED_JD_KEYS.items():
-        if states[section].sufficient:
-            continue
-        jd[key] = [] if isinstance(jd.get(key), list) else None
-    return jd
-
-
-async def generate_job_description(brief: dict[str, Any]) -> dict[str, Any]:
-    """Generate a structured job description from a staff brief.
-
-    `brief` keys (all optional except title in practice): title, requirements,
-    skills (list), experience, company_context, department, level.
-
-    Returns a dict in the JDIn/JobJD shape: reporting_to, role,
-    responsibilities (list[str]), accountabilities (list[str]), education,
-    skills (list[str]), experience_years (int|None).
-
-    The same harness as the document path: no call when the brief backs no
-    key, style and fact checks on what the model wrote, one corrective retry,
-    then the template, which carries `TEMPLATE_NOTICE`. Never raises on LLM or
-    content problems.
-    """
-    brief = brief or {}
-    key_states = generation_sufficiency.jd_json_states(brief)
-    if not any(state.sufficient for state in key_states.values()):
-        logger.info("jd_generation.template_only reason=no_key_backed")
-        return _apply_key_states(_template_jd(brief), key_states)
-    messages = [
-        {"role": "system", "content": _SYSTEM_PROMPT},
-        {"role": "user", "content": _brief_user_message(brief)},
-    ]
-    result = await agent_loop.run_loop(
-        name="jd_description",
-        execute=lambda instruction: _write_jd_json(messages, instruction),
-        evaluate=lambda jd: _check_jd_json(jd, brief),
-        fallback=_template_jd(brief),
-        max_attempts=2,  # one corrective retry, never more
-    )
-    if result.degraded:
-        logger.warning(
-            "jd_generation.description_degraded attempts=%d error=%s",
-            result.attempts, result.error,
-        )
-    return _apply_key_states(result.value, key_states)
-
-
-async def _write_jd_json(messages: list[dict[str, Any]], instruction: str) -> dict[str, Any]:
-    """One attempt of the per-key path, parsed. An unusable answer is a
-    ValueError, which `agent_loop` counts as a failed attempt."""
-    sent = messages + [{"role": "user", "content": instruction}] if instruction else messages
-    raw = await llm_router.invoke_llm(_ROLE_HINT, sent, response_format_json=True)
-    jd = _coerce_jd(_loads_lenient(raw))
-    if jd is None:
-        raise ValueError("no usable role, responsibilities or skills")
-    return jd
-
-
-#: Brief keys of the per-key path whose values a draft may repeat.
-_JSON_FACT_KEYS: tuple[str, ...] = (
-    "title", "requirements", "skills", "experience", "experience_years",
-    "company_context", "department", "level", "education", "reporting_to",
-)
-
-
-def _check_jd_json(jd: dict[str, Any], brief: dict[str, Any]) -> agent_loop.Critique:
-    """Style and fact checks on every text the per-key path wrote."""
-    allowed = writing_harness.numbers_in(
-        str(item) for key in _JSON_FACT_KEYS for item in _as_str_list(brief.get(key))
-    )
-    texts: list[tuple[str, str, int]] = [
-        (key, str(jd[key]), 4000) for key in ("description", "role", "education") if jd[key]
-    ]
-    texts += [
-        (f"{key}[{i}]", item, _BULLET_CHARS)
-        for key in ("responsibilities", "accountabilities")
-        for i, item in enumerate(jd[key])
-    ]
-    defects: list[agent_loop.Defect] = []
-    for location, text, limit in texts:
-        defects.extend(writing_harness.style_defects(text, location=location, max_chars=limit))
-        defects.extend(writing_harness.fact_defects(text, location=location, allowed_numbers=allowed))
-    if jd["experience_years"] is not None and str(jd["experience_years"]) not in allowed:
-        defects.append(agent_loop.Defect(
-            "grounding", "experience_years",
-            "experience_years: use the number in the brief, or null.",
-        ))
-    return agent_loop.reject_defects(*defects) if defects else agent_loop.ok()
 
 
 # ── The unified JD document (2026-07-28) ─────────────────────────────────────

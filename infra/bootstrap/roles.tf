@@ -567,7 +567,7 @@ data "aws_iam_policy_document" "release_guardrails" {
   }
 
   # The account's threat detection and configuration record are bootstrap
-  # resources (guardduty.tf, config.tf); a release must not switch them off.
+  # resources (detection.tf); a release must not switch them off.
   statement {
     sid       = "NoSecurityServiceTampering"
     effect    = "Deny"

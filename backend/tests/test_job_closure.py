@@ -159,7 +159,6 @@ def test_the_summary_tells_the_team_what_happened() -> None:
         now=NOW,
     )
     assert window.posting_status == job_posting.STATUS_CLOSED
-    assert window.is_closed is True
     assert window.is_active is False
     assert window.closed_reason == "Offer accepted, two roles filled."
     summary = window.summary()
@@ -184,7 +183,6 @@ def test_an_unclosed_job_describes_exactly_as_before() -> None:
         now=NOW,
     )
     assert window.posting_status == job_posting.STATUS_ACTIVE
-    assert window.is_closed is False
     assert window.closed_at is None
 
 

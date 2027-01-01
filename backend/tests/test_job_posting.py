@@ -288,7 +288,6 @@ def test_describe_reads_an_orm_row_or_a_mapping_identically() -> None:
     assert from_mapping == from_object
     assert from_mapping.posting_status == jp.STATUS_ACTIVE
     assert from_mapping.is_active is True
-    assert from_mapping.accepts_applications is True
 
 
 def test_describe_derives_missing_generated_columns() -> None:

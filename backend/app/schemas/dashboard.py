@@ -40,14 +40,6 @@ class DashboardSummaryOut(BaseModel):
 # produced them.
 
 
-# ── The AI Dashboard's response shapes: REMOVED ──────────────────────────────
-#
-# `GradeCountOut`, `AssessmentFunnelOut`, `FrameworkHealthOut` and
-# `AIDashboardOut` lived here and went with the feature (spec 30). Removed
-# rather than deprecated: a response model nothing returns is a contract that
-# quietly reads as still supported.
-
-
 # ── The Candidate Dashboard (spec-doc6 §8, Dashboard Specification) ──────────
 #
 # NO ASSESSMENT NUMBER AND NO LETTER GRADE CROSSES THIS BOUNDARY (D3, C8).
@@ -325,5 +317,3 @@ class StageOptionsOut(BaseModel):
 class IntegrityDispositionIn(BaseModel):
     disposition: str
     note: str | None = None
-
-

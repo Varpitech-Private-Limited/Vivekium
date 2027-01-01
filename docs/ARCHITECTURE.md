@@ -1,6 +1,6 @@
 # Architecture
 
-**Status:** current. **Reviewed:** 2026-12-23. **Updated:** 2027-01-01 (the voice relay removed by release 2 of W-147, release pending). One page; the detail is in [architecture/ESD.md](architecture/ESD.md) and what runs where is in [operations/INFRA_TOPOLOGY.md](operations/INFRA_TOPOLOGY.md).
+**Status:** current. **Reviewed:** 2026-12-23. **Updated:** 2027-01-02 (the voice relay removed by release 2 of W-147). One page; the detail is in [architecture/ESD.md](architecture/ESD.md) and what runs where is in [operations/INFRA_TOPOLOGY.md](operations/INFRA_TOPOLOGY.md).
 
 ## Parts
 

@@ -1,7 +1,6 @@
 """PPI framework generation, per-candidate questions, and the four-grade scale."""
 from __future__ import annotations
 
-import uuid
 from types import SimpleNamespace
 
 import pytest
@@ -39,13 +38,6 @@ def test_none_in_none_out_and_a_bool_is_not_a_score() -> None:
     assert rating.grade_for_percent(None) is None
     assert rating.grade_for_percent(True) is None
     assert rating.grade_for_percent("high") is None
-    assert rating.grade_for_ten(None) is None
-    assert rating.grade_for_ten(False) is None
-
-
-def test_the_ten_point_scale_agrees_with_the_hundred_point_scale() -> None:
-    for tenth in range(0, 101):
-        assert rating.grade_for_ten(tenth / 10.0) == rating.grade_for_percent(tenth)
 
 
 def test_band_index_is_a_radius_not_a_score() -> None:

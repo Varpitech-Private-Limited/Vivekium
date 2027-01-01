@@ -76,8 +76,7 @@ class RiskClass(str, Enum):
     """What a tool can do to the world, and therefore how much human it needs.
 
     A PYTHON CONSTANT declared on the `ToolSpec`, never a database row. The
-    argument is the Layer 1 argument `hiring/department_models.py` already
-    makes: a table has an UPDATE, an UPDATE eventually gets an admin screen,
+    argument: a table has an UPDATE, an UPDATE eventually gets an admin screen,
     and an admin screen makes tool permissions client editable, at which point
     the policy is decorative. The one thing that IS data is a tenant asking for
     MORE approval than the baseline (`services/tools/approvals.py`), which can

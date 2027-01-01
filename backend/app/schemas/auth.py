@@ -69,20 +69,6 @@ class MeOut(BaseModel):
     capabilities: list[str] = []
 
 
-#: Sign-in surfaces. The session exchange reads `captcha_purpose` as the portal
-#: filter (A-24, 2026-10-30). The wire name is unchanged so a page that still
-#: sends it keeps working. It is not a challenge, and nothing checks a proof.
-CaptchaPurpose = Literal[
-    "candidate_login",
-    "candidate_register",
-    "company_login",
-    "company_register",
-    "invite_join",
-    "staff_login",
-    "password_change",
-    "password_reset",
-]
-
 #: The purposes a SESSION EXCHANGE may carry. Each names the surface the
 #: person signed in on, and the surface narrows which workspaces the proven
 #: identity may enter (api/auth.EXCHANGE_PURPOSE_PORTAL). The two password

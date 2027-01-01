@@ -27,12 +27,11 @@ from app.models.compliance import (
     DOCUMENT_LABELS,
     TAX_DOCUMENT_TYPES,
 )
-from app.schemas.admin import INDUSTRY_CHOICES, Industry
+from app.schemas.admin import Industry
 
 from app.schemas.pagination import PageMeta
 
 __all__ = [
-    "INDUSTRY_CHOICES",
     "ComplianceDocumentOut",
     "ComplianceDocumentSlot",
     "CustomerAnalyticsOut",

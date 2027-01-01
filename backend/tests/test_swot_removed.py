@@ -54,8 +54,6 @@ EXEMPT = (
     _RUNBOOK / "dimensions.yaml",
     _RUNBOOK / "precedence.yaml",
     _RUNBOOK / "situation_types.yaml",
-    # Names the kept history tables and column so a legacy reset preserves them.
-    BACKEND / "app" / "scripts" / "legacy_reset.py",
 )
 
 

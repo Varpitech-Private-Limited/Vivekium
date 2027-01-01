@@ -40,8 +40,6 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [ARCHITECTURE.md](ARCHITECTURE.md) | The system on one page |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | How a change reaches production, on one page |
 | [DECISIONS.md](DECISIONS.md) | Choices made during the 2026-12-19 finish run |
-| [FINISH_LEDGER.md](FINISH_LEDGER.md) | Every task of that run, with its proof |
-| [FINISH_REPORT.md](FINISH_REPORT.md) | What that run changed, what is live, and what was not tested |
 | [ROLES.md](ROLES.md) | Who may do what in the Company Workspace, and who manages whom |
 
 ### `product/` and `decisions/`: what the product is and what is decided
@@ -49,9 +47,9 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | File | Holds |
 |---|---|
 | [product/PRD.md](product/PRD.md) | Product requirements, current behaviour, with decided-pending sections labelled |
-| [product/LANDING_PAGE.md](product/LANDING_PAGE.md) | The public site: pages, wording rules, redirects, plans and prices (W-102, built, release pending) |
+| [product/LANDING_PAGE.md](product/LANDING_PAGE.md) | The public site: pages, wording rules, redirects, plans and prices (W-102) |
 | [product/website-brief-2026-12-24.md](product/website-brief-2026-12-24.md) | The owner's website and violet rebrand brief, text verbatim |
-| [product/LEGAL_PAGES.md](product/LEGAL_PAGES.md) | The Privacy Policy and Terms of 2026-12-21: source, versions, what changed, open points (built, not deployed) |
+| [product/LEGAL_PAGES.md](product/LEGAL_PAGES.md) | The Privacy Policy and Terms of 2026-12-21: source, versions, what changed, open points |
 | [product/Readypick Hiring Philosophy.md](product/Readypick%20Hiring%20Philosophy.md) | The Runbook, RPN-PHIL-001 v1.4. Owner-filed. Loaded by code at this path |
 | [decisions/REGISTER.md](decisions/REGISTER.md) | Every decision in force, with status and the Pending changes table |
 | [decisions/OPEN.md](decisions/OPEN.md) | Unresolved questions, accepted debt and contradictions found in audits |
@@ -115,7 +113,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 |---|---|
 | [HOW_A_CHANGE_REACHES_PRODUCTION.md](architecture/HOW_A_CHANGE_REACHES_PRODUCTION.md) | One page, with a diagram: from a commit to production and back |
 | [ALARM_RUNBOOK.md](operations/ALARM_RUNBOOK.md) | What each production alarm means, the first check and how to stop the harm |
-| [VOICE_RELEASE_2_REMOVAL.md](operations/VOICE_RELEASE_2_REMOVAL.md) | Release 2 of the voice change: when it may ship, the owner's steps in order, and what stays and until when (built, release pending) |
+| [VOICE_RELEASE_2_REMOVAL.md](operations/VOICE_RELEASE_2_REMOVAL.md) | Release 2 of the voice change: when it may ship, the owner's steps in order, and what stays and until when (released; three owner steps left) |
 | [ASSESSMENT_RUNBOOK.md](operations/ASSESSMENT_RUNBOOK.md) | The assessment's background work: each failure in the logs, its alarms, dead-letter queues and re-drive, the paper sweep, the AI check, rollback and migrations 0165 to 0168 |
 | [DEPLOY_AWS.md](operations/DEPLOY_AWS.md) | Releasing to production: the release workflow step by step, the other workflows, rollback, secrets |
 | [EMAIL_DELIVERY.md](operations/EMAIL_DELIVERY.md) | Google Admin setup, release, rollback and troubleshooting of platform email |
@@ -141,6 +139,7 @@ Dated measurements from earlier releases are in [history/README.md](history/READ
 | [VERIFICATION_RESULTS.md](verification/VERIFICATION_RESULTS.md) | Live vendor runs that succeeded, with dates |
 | [VERIFICATION_PENDING.md](verification/VERIFICATION_PENDING.md) | What remains unproven, stated plainly |
 | [VOICE_BROWSER_RESEARCH_2027-01-01.md](verification/VOICE_BROWSER_RESEARCH_2027-01-01.md) | What Chrome and Safari do when they turn speech into text, from their own sources, each fact marked verified or not, 2027-01-01 |
+| [VOICE_RELEASE_2027-01-01.md](verification/VOICE_RELEASE_2027-01-01.md) | Both releases of browser voice: runs, digests, what was deleted, the live checks and what nobody has tested, 2027-01-02 |
 | [VOICE_MIC_TEST_SHEET.md](verification/VOICE_MIC_TEST_SHEET.md) | The microphone test a person does in Chrome on Windows, Chrome on a Mac and Safari on a Mac. Not done yet |
 | [LEADERSHIP_RELEASE_2026-12-20.md](verification/LEADERSHIP_RELEASE_2026-12-20.md) | The release of three-field leader input, departments first and the internal skill matrix (W-54 to W-56) |
 | [WALKTHROUGH_RELEASE_2026-12-21.md](verification/WALKTHROUGH_RELEASE_2026-12-21.md) | The release of the owner walkthrough of 2026-12-21 and the incident fixes (W-57 to W-71) |

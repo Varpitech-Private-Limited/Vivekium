@@ -251,9 +251,8 @@ def can_transition(current: str | None, target: str) -> bool:
 # already works stops working. What changes is exactly what the client asked
 # for: the recruiter is no longer shown it as a thing to pick.
 #
-# The API now returns the allowed manual set (GET /pipeline/applications/{id}
-# /transitions and every candidate row), so this rule lives in one place and
-# the UI never hardcodes a stage list of its own.
+# The API returns the allowed manual set on every candidate row, so this rule
+# lives in one place and the UI never hardcodes a stage list of its own.
 #
 # `assessment_in_progress` is withdrawn too (Vivekium release, stage 2
 # integration, from PLAN-p3 WP1). It promises that the candidate has OPENED

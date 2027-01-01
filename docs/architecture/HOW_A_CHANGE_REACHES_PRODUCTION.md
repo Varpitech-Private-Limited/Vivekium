@@ -1,6 +1,6 @@
 # How a change reaches production
 
-**Status:** current for the workflows in this repository; **not yet exercised on a production release** (the pipeline pull request merged 2026-12-15). Decision: register I-61. Detail: [DEVOPS_DELIVERY.md](DEVOPS_DELIVERY.md), [../operations/DEPLOY_AWS.md](../operations/DEPLOY_AWS.md).
+**Status:** current; every release since 2026-12-15 went this way (records in [../verification/](../verification/)). Decision: register I-61. Detail: [DEVOPS_DELIVERY.md](DEVOPS_DELIVERY.md), [../operations/DEPLOY_AWS.md](../operations/DEPLOY_AWS.md).
 
 ```mermaid
 flowchart TD

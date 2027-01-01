@@ -8,8 +8,7 @@ and gives the reason: Runbook §57.5 requires it be reproducible and testable.
 
 THERE IS NO IMPORT OF `llm_router` IN THIS FILE AND THERE MUST NEVER BE ONE.
 `test_miti_pipeline.py` reads this module's source and asserts it, rather than
-trusting a comment. That is the same technique `test_question_count_range.py`
-and `test_vaada_miti_loop.py` already use for the same reason: a rule that lives
+trusting a comment. A rule that lives
 only in a docstring is a rule the next person adding "just one quick call to
 clean up the phrasing" will not see.
 

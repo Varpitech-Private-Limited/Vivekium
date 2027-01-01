@@ -52,7 +52,7 @@ either direction. A literal here would be a number nobody could trace.
 """
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Mapping
 
 from app.services.evidence import ledger
 from app.services.hiring import runbook_data
@@ -71,7 +71,6 @@ __all__ = [
     "rank",
     "strength",
     "tier_for",
-    "tier_for_item",
 ]
 
 E0 = "E0"
@@ -215,21 +214,3 @@ def tier_for(
     # source in the candidate independence group: assuming strength that was
     # never established manufactures corroboration.
     return E1 if has_specifics else E0
-
-
-def tier_for_item(item: Any) -> str:
-    """The tier for one `ledger.EvidenceItem`, reading its own recorded fields.
-
-    `has_specifics` is taken from the row's provenance rather than from its
-    text, because the ledger deliberately stores a locator and never the
-    sentence: a copy of the candidate's words in a table that anyone with
-    database access can read would be a quiet route around the capability that
-    guards the transcript itself. Whoever writes the row is the only party that
-    holds the text, so specificity is decided there and travels as a fact.
-    """
-    provenance = getattr(item, "provenance", None) or {}
-    return tier_for(
-        source_type=str(getattr(item, "source_type", "")),
-        trust=str(getattr(item, "trust", ledger.TRUST_INFERRED)),
-        has_specifics=bool(provenance.get("has_specifics", False)),
-    )

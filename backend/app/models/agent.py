@@ -63,8 +63,7 @@ class AgentExecutionTrace(Base, UUIDPKMixin, CreatedAtMixin):
 # The `agent_learnings` table is UNMAPPED since the Vivekium release:
 # the experience memory that was its only writer and reader could not be
 # reached from any route or worker and was deleted. The TABLE is kept as
-# history (S4 posture) and is still reached by raw SQL in the legacy reset
-# classification and the AI baseline count.
+# history (S4 posture).
 
 
 class AgentToolApprovalRule(Base, UUIDPKMixin, CreatedAtMixin):
@@ -76,7 +75,7 @@ class AgentToolApprovalRule(Base, UUIDPKMixin, CreatedAtMixin):
     row would be a customer switching OFF a requirement the platform declared,
     which would make `tools.policy.RiskClass` decorative through the back door.
     There is no column here that can express "less", so no admin screen and no
-    support override can ever write it. Same shape as `hiring/layers.py`:
+    support override can ever write it. The Runbook section 3.5 rule:
     a lower layer may tune within declared bounds and may never suspend.
     """
 
