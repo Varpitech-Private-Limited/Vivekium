@@ -41,6 +41,7 @@ Design authority: [../../DESIGN.md](../../DESIGN.md) and [../../PRODUCT.md](../.
 ## Assessment surfaces
 
 - Paste, copy, cut and drop are refused in every answer field, each reported with its kind; Ctrl, Alt and Meta shortcuts the page can intercept are blocked during the interview ([../spec/PROCTORING.md](../spec/PROCTORING.md)). Ctrl or Cmd plus Enter never submits. **There is no code editor: the AI interview has no coding questions (W-106, released 2026-12-25).** Words from the mic land in the text box and nothing sends itself.
+- The answer box is read only while an answer is on its way, never `disabled` or `hidden`, either of which drops the keyboard; after that focus follows to the words above Ready, the box or the end. The chat history is a `role="log"`, so a new question is read out.
 - A 409 puts a typed answer back into the field. The draft goes to the server keyed by turn. The face freezes the countdown during a pause and re-reads the server at zero.
 - Candidate pages use one application form (`components/apply-form.tsx`).
 - The frontend dev container does not see file changes over the Windows bind mount: restart the `frontend` service after editing.
