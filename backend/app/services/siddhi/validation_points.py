@@ -29,8 +29,8 @@ IT RECOMMENDS LOOKING, NEVER DECIDING
 Nothing here states or implies an outcome. There is no advance, no reject, no
 shortlist, no "suitable", and no phrasing that reads as one; every entry names
 an area and one thing to ask about it. That is the same rule the Gap Analysis
-already publishes at the foot of its own section, and it is the invariant
-`hiring/layers.INVARIANTS` protects: a flag routes to a person, it never ends a
+already publishes at the foot of its own section, and it is Runbook
+commitment C5: a flag routes to a person, it never ends a
 candidacy. `tests/test_validation_points.py` sweeps the generated copy for
 decision language and fails on a hit.
 

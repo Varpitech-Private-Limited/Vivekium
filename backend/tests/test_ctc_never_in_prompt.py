@@ -37,7 +37,6 @@ import re
 import uuid
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import Any
 
 import pytest
 from sqlalchemy import text
@@ -598,7 +597,6 @@ def _leadership_context_with_pay():
 async def test_the_vhint_prompts_carry_no_compensation(monkeypatch) -> None:
     """Every builder of the V-HINT Analysis, with pay planted in every text it
     is given: names, evidence, the resume, projects, history and answers."""
-    from datetime import date
 
     from app.services.vhint import analysis, evidence, generation, job_settings, likely, prose
 

@@ -113,7 +113,7 @@ class JobCompetency(Base, UUIDPKMixin, CreatedAtMixin):
     dimension: Mapped[str | None] = mapped_column(String(40))
     #: Stage 2. "What would we SEE if this were true?"
     observable_evidence: Mapped[str | None] = mapped_column(Text)
-    #: Stage 3, a list of `department_models.EVIDENCE_SOURCES` keys.
+    #: Stage 3, a list of evidence source keys.
     evidence_sources: Mapped[list | None] = mapped_column(JSONB)
     #: Stage 4, one of `transformation.METHODS`.
     assessment_method: Mapped[str | None] = mapped_column(String(40))

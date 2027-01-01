@@ -45,19 +45,6 @@ SNAPSHOTS = json.loads(
 )
 
 
-def _values_for(name: str) -> dict[str, object]:
-    """The same constants the module used to interpolate.
-
-    Read from the live modules, so a change to a grade word moves
-    both sides together and this stays a test of the WORDING rather than of the
-    number.
-    """
-    from app.services import ppi
-    from app.services.rating import GRADE_HIGHLY, GRADE_MATCHING, GRADE_PARTLY
-
-    return {}
-
-
 #: A prompt with a placeholder and a JSON shape, as the loader builds one.
 _PROBE = registry.Prompt(
     "probe", 'Push back. $situation Return JSON: {"challenge": <string>}.', 1,
@@ -71,7 +58,7 @@ def test_every_externalised_prompt_is_unchanged(name: str) -> None:
 
     Not "roughly the same", not "the same rules": a model reads the bytes.
     """
-    rendered = registry.render(name, **_values_for(name))
+    rendered = registry.render(name)
     assert rendered == SNAPSHOTS[name], "\n".join(
         [
             f"{name} changed when it moved into a file.",

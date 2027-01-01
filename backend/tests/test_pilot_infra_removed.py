@@ -14,7 +14,6 @@ import re
 
 import pytest
 
-from app.services.observability.trace import RequestTrace
 from tests.removal_sweep import BACKEND, REPO, _repository_files, normalised, sweep
 
 THIS_FILE = BACKEND / "tests" / "test_pilot_infra_removed.py"
@@ -79,7 +78,6 @@ def test_the_removed_files_are_gone() -> None:
     for module in ("app.services.coalescing", "app.workers.entrypoints.agents"):
         with pytest.raises(ModuleNotFoundError):
             importlib.import_module(module)
-    assert not hasattr(RequestTrace, "add_cost")
 
 
 def test_the_wildcard_iam_check_moved_rather_than_left() -> None:

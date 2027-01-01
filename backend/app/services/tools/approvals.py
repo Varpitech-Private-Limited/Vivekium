@@ -17,9 +17,8 @@ because a boolean has a False, and a False row would be a tenant switching OFF
 a requirement the platform declared -- which would make the Python constant
 decorative through the back door. `agent_tool_approval_rules` has no column
 that can express "less", so no migration, no admin screen and no support
-override can ever write it. Same argument `hiring/layers.py` makes about
-INVARIANTS: a lower layer may tune within declared bounds and may never
-suspend.
+override can ever write it. The Runbook section 3.5 rule: a lower layer
+may tune within declared bounds and may never suspend.
 
 A TENANT WITH NO ROWS IS THE DEFAULT, NOT A GAP
 ------------------------------------------------

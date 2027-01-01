@@ -16,7 +16,7 @@ from __future__ import annotations
 import importlib.util
 import re
 
-from tests.removal_sweep import BACKEND, REPO, sweep
+from tests.removal_sweep import BACKEND, sweep
 
 PATTERN = re.compile(r"langsmith|trace_llm|trace_agent_loop", re.I)
 

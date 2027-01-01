@@ -17,6 +17,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 from app.core.db import tenant_attribution
+from app.models.agent import AgentExecutionTrace
 from app.services import llm_router
 from app.services.llm_router import _RouterKey
 from app.services.observability import trace
@@ -116,6 +117,14 @@ def test_one_row_per_model_call_with_no_content() -> None:
     assert all(SECRET not in str(value) for r in rows for value in r.values())
 
 
+async def _caller_row(session, marker: str, task_type: str) -> None:
+    await session.execute(
+        sa.insert(AgentExecutionTrace).values(
+            request_id=marker, agent_type="caller", task_type=task_type, status="success"
+        )
+    )
+
+
 def test_a_failing_trace_write_leaves_the_call_and_the_callers_transaction_alone() -> None:
     """The trace names a tenant that does not exist, so its insert fails the
     foreign key in the trace's own session. The call still returns, and the
@@ -126,16 +135,12 @@ def test_a_failing_trace_write_leaves_the_call_and_the_callers_transaction_alone
         marker = uuid.uuid4().hex[:16]
         async with _sessions()() as session:
             async with session.begin():
-                await trace.persist(session, trace.RequestTrace(
-                    agent_type="caller", task_type="before", request_id=marker,
-                ))
+                await _caller_row(session, marker, "before")
                 with tenant_attribution(ghost):
                     text = await llm_router.invoke_llm(
                         "gap_probe_writing", [{"role": "user", "content": SECRET}]
                     )
-                await trace.persist(session, trace.RequestTrace(
-                    agent_type="caller", task_type="after", request_id=marker,
-                ))
+                await _caller_row(session, marker, "after")
             await trace.drain()
         async with _sessions()() as second:
             count = (

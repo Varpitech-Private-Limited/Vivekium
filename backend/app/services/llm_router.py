@@ -1081,7 +1081,7 @@ def _cached_prompt_tokens(usage: object) -> int | None:
     Chat Completions applies prompt caching AUTOMATICALLY to a sufficiently
     long identical prefix and reports the hit here; there is no request-side
     marker to send and this API does not take one. So the only thing the
-    product controls is prompt ORDER (`services/prompt_cache`), and the only
+    product controls is prompt ORDER (the unchanging part first), and the only
     thing it can observe is this field.
 
     THE ABSENT CASE IS A REAL CASE AND IS RETURNED AS None. A response with no

@@ -76,7 +76,7 @@ class AgentToolApprovalRule(Base, UUIDPKMixin, CreatedAtMixin):
     row would be a customer switching OFF a requirement the platform declared,
     which would make `tools.policy.RiskClass` decorative through the back door.
     There is no column here that can express "less", so no admin screen and no
-    support override can ever write it. Same shape as `hiring/layers.py`:
+    support override can ever write it. The Runbook section 3.5 rule:
     a lower layer may tune within declared bounds and may never suspend.
     """
 

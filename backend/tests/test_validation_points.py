@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import re
 
-import pytest
 
 from app.services import evidence_confidence, gap_analysis
 from app.services.siddhi import validation_points
@@ -170,7 +169,7 @@ def test_the_empty_state_sentence_appears_only_when_the_list_is_empty():
 # -- What it may never say ---------------------------------------------------
 
 #: Every word that would turn a recommendation to LOOK into a recommendation to
-#: DECIDE. `hiring/layers.INVARIANTS` refuses auto-rejection outright; this is
+#: DECIDE. Runbook commitment C5 refuses auto-rejection outright; this is
 #: the copy-level form of the same rule.
 _DECISION_LANGUAGE = (
     "reject", "rejected", "advance", "advanced", "shortlist", "hire",

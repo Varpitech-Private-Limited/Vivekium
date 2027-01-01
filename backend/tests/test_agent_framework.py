@@ -21,7 +21,6 @@ import pytest
 from app.evaluation import dataset, metrics, regression
 from app.import_graph import structural_invariants
 from app.services import safety
-from app.services.observability import sla
 from app.services.observability import trace as tracing
 from app.services.reliability import budget as budgeting
 
@@ -97,45 +96,6 @@ def test_an_injection_shaped_chunk_is_quarantined_not_fatal() -> None:
 # ── observability ────────────────────────────────────────────────────────────
 
 
-def test_a_trace_carries_identifiers_and_never_content(caplog) -> None:
-    """A trace line names the run and never carries what the run read.
-
-    The request id is pinned so the assertion is about content, not about a
-    random identifier. This used to ask the PII masker whether the line held
-    PII, and one generated id in sixteen tripped its long-number rule; the
-    masker went in the stage 3 final sweeps (nothing in the product ran it),
-    so the line is checked for the content itself instead.
-    """
-    trace = tracing.RequestTrace(
-        agent_type="ranking", task_type="ranking", request_id="abcdefabcdefabcd"
-    )
-    trace.start("execute")
-    trace.end()
-    with caplog.at_level("INFO", logger="app.services.observability.trace"):
-        trace.log()
-    logged = " ".join(record.getMessage() for record in caplog.records)
-    assert "ranking" in logged
-    assert "abcdefabcdefabcd" in logged
-    assert "@" not in logged
-
-
-def test_an_unknown_stage_field_is_dropped_rather_than_stored() -> None:
-    """The next person adding 'the prompt we sent' for debugging should find it
-    absent, not find it in the database a month later."""
-    trace = tracing.RequestTrace(agent_type="ranking", task_type="ranking")
-    trace.note(stage="execute", status="ok", prompt="the actual prompt text")
-    assert "prompt" not in trace.stages[0]
-    assert trace.stages[0]["stage"] == "execute"
-
-
-def test_an_interrupted_stage_is_still_recorded() -> None:
-    """A stage left open by an exception is information about where the run died."""
-    trace = tracing.RequestTrace(agent_type="ranking", task_type="ranking")
-    trace.start("execute")
-    trace.start("verify")
-    assert trace.stages[0]["status"] == "interrupted"
-
-
 @pytest.mark.parametrize(
     "defect_type,expected",
     [
@@ -147,36 +107,6 @@ def test_an_interrupted_stage_is_still_recorded() -> None:
 )
 def test_failures_are_categorised_for_root_cause(defect_type, expected) -> None:
     assert tracing.categorise([{"type": defect_type, "location": ""}]) == expected
-
-
-def test_a_successful_run_has_no_failure_category() -> None:
-    trace = tracing.RequestTrace(agent_type="email", task_type="email")
-    assert trace.failure_category is None
-
-
-def test_sla_assessment_names_the_slowest_stage() -> None:
-    """The only actionable part of a breach."""
-    result = sla.assess(
-        "ranking",
-        9000,
-        [{"stage": "retrieve", "duration_ms": 500}, {"stage": "execute", "duration_ms": 8000}],
-    )
-    assert result.level == sla.WARNING
-    assert result.bottleneck == "execute"
-
-
-def test_sla_compliance_reports_p95_not_a_mean() -> None:
-    """A slow tail is invisible in an average and is what a user experiences.
-
-    Two slow runs in twenty: the mean is 1700ms, comfortably inside the 3000ms
-    ranking target, while p95 is 8000ms and well outside it. Reporting the mean
-    would call this healthy.
-    """
-    durations = [1000] * 18 + [8000] * 2
-    report = sla.compliance("ranking", durations)
-    assert sum(durations) / len(durations) < sla.thresholds("ranking")[0]
-    assert report["p95_ms"] == 8000
-    assert report["within_target"] == 0.9
 
 
 # ── evaluation ───────────────────────────────────────────────────────────────

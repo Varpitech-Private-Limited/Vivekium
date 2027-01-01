@@ -36,7 +36,7 @@ through the one writer below. A scope bound with `record_for` is also a
 
 FAILING TO OBSERVE MUST NEVER FAIL THE WORK
 ---------------------------------------------
-Same rule `observability/trace.persist` states and for the same reason. The
+Same rule `observability/trace.record_model_call` states and for the same reason. The
 assessment has already happened by the time there is anything to write; failing
 the candidate's turn because a counter could not be stored would make the
 accounting the least reliable thing in the request path. The write is attempted

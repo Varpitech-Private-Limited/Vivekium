@@ -383,8 +383,7 @@ def log_fields(
 ) -> str:
     """One `key=value` fragment to append to a log line for this flow.
 
-    Key=value rather than JSON for the reason `observability.trace.log` already
-    gives: it stays greppable in a terminal and every backend this product uses
+    Key=value rather than JSON: it stays greppable in a terminal and every backend this product uses
     parses it. Only identifiers are accepted -- a caller passing an answer would
     be passing it as `extra`, and `_SAFE_LOG_KEYS` drops it.
     """

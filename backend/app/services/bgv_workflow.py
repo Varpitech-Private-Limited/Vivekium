@@ -6,7 +6,7 @@ Nothing in this module calls a model, and it must stay that way. The agent
 writes an email; a recruiter reads a reply and makes a decision; THIS decides
 what those decisions add up to, and it decides it by counting rows. An LLM that
 could answer "is this candidate verified" would be an LLM that can authorise an
-offer, which is the one thing the brief and `hiring/layers.INVARIANTS` both
+offer, which is the one thing the brief and the Runbook (C5) both
 refuse. `tests/test_bgv_workflow.py` asserts the absence of a router import by
 AST, the same way the Miti aggregator's determinism is asserted.
 

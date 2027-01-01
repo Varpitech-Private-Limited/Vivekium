@@ -181,7 +181,7 @@ ATTR_ROUTE = "readypick.route"
 #: without it a span says which model was called and not what was asked of it.
 #: `error.type` is here because the operation-duration metric is uninterpretable
 #: when a failed call is indistinguishable from a successful one, and an
-#: exception CLASS NAME is precisely what `RequestTrace` already records.
+#: exception CLASS NAME is precisely what the model-call trace already records.
 _ALLOWED_SPAN_ATTRIBUTES = frozenset(
     {
         ATTR_OPERATION_NAME,
