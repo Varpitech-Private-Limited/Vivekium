@@ -123,7 +123,11 @@ export default function AssessmentInvitePage() {
   // Resolving, or forwarding. Either way the honest thing to show is that
   // something is happening, not an empty page.
   if (!result) {
-    return <BrandLoader label="Opening your assessment" className="min-h-screen" />;
+    return (
+      <main>
+        <BrandLoader label="Opening your assessment" className="min-h-screen" />
+      </main>
+    );
   }
 
   const forWhat = result.job_title
