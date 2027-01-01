@@ -104,6 +104,23 @@ const SECTIONS = [
   },
 ] as const;
 
+export function EmployerNotFound() {
+  return (
+    <section className="mx-auto max-w-3xl px-6 py-20 lg:px-10">
+      <EmptyState
+        icon={Building2}
+        title="Employer page not found"
+        description="This page does not exist or is not public. Browse the directory for companies hiring through Vivekium."
+        action={
+          <Button asChild variant="outline">
+            <Link href="/employers">Browse employers</Link>
+          </Button>
+        }
+      />
+    </section>
+  );
+}
+
 export function EmployerProfile({ slug }: { slug: string }) {
   const [data, setData] = React.useState<EmployerPageData | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -147,20 +164,7 @@ export function EmployerProfile({ slug }: { slug: string }) {
   }
 
   if (notFound) {
-    return (
-      <section className="mx-auto max-w-3xl px-6 py-20 lg:px-10">
-        <EmptyState
-          icon={Building2}
-          title="Employer page not found"
-          description="This page does not exist or is not public. Browse the directory for companies hiring through Vivekium."
-          action={
-            <Button asChild variant="outline">
-              <Link href="/employers">Browse employers</Link>
-            </Button>
-          }
-        />
-      </section>
-    );
+    return <EmployerNotFound />;
   }
 
   if (error || !data) {
