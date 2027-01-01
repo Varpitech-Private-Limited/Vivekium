@@ -223,9 +223,6 @@ export function MetricPanel({
   const key = `${metricId}?${asked}#${attempt}`;
   // Regrouping keeps the panel on screen; another measure or filter does not.
   const current = loaded && (loaded.key === key || (loaded.metric?.id === metricId && loaded.query === query)) ? loaded : null;
-  // The row that opened the panel: `metricId` is already null while it closes.
-  const opener = React.useRef<string | null>(null);
-  if (metricId) opener.current = metricId;
 
   React.useEffect(() => {
     if (!metricId) return;
@@ -241,14 +238,7 @@ export function MetricPanel({
 
   return (
     <Sheet open={metricId !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent
-        className="w-full overflow-y-auto border-border bg-surface sm:max-w-xl"
-        onCloseAutoFocus={(event) => {
-          // There is no Radix trigger here, so focus goes back by hand.
-          event.preventDefault();
-          document.getElementById(`measure-${opener.current}`)?.focus();
-        }}
-      >
+      <SheetContent className="w-full overflow-y-auto border-border bg-surface sm:max-w-xl">
         <SheetHeader className="mb-4 pr-8 text-left">
           <SheetTitle>{current?.metric?.title ?? title ?? "Measure"}</SheetTitle>
           <SheetDescription className="text-foreground">How this result is defined, what it is made of, and how far it can be trusted.</SheetDescription>
