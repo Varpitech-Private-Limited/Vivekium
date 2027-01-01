@@ -869,7 +869,7 @@ jobs:
       - name: Install the browser
         if: env.RUN == 'true'
         working-directory: frontend
-        # Real Chrome: the interview refuses a browser that is not Chrome or Edge.
+        # Real Chrome: the interview refuses a browser that is not desktop Chrome, or Safari on a Mac.
         run: npx playwright install --with-deps chrome
 
       - name: Build

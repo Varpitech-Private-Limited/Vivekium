@@ -1,7 +1,12 @@
-"""Spoken answers: one live transcription stream and the limit report
-(W-106, W-107). Sarvam through the relay when it is on and not cooling down,
-else Amazon Transcribe; the client asks for Transcribe itself after a Sarvam
-failure (AI_INTERVIEW_DESIGN 7.2).
+"""The old speech routes: one live transcription stream and the limit report
+(W-106, W-107).
+
+Only a page opened before the 2027-01-01 deploy calls them; release 2 deletes
+them (docs/operations/VOICE_RELEASE_2_REMOVAL.md). A candidate who agreed to
+the words in force since then is refused, because those words say Vivekium
+receives only the text. Sarvam through the relay when it is on and not cooling
+down, else Amazon Transcribe; the client asks for Transcribe itself after a
+Sarvam failure.
 
 Only the candidate's own interview: another candidate's or another tenant's
 conversation is 404 (the candidate session is RLS-scoped, and the link must
@@ -105,8 +110,10 @@ async def issue_voice_stream(
     if not voice_stream.is_available():
         raise HTTPException(status_code=404, detail=VOICE_OFF_DETAIL)
     conversation = await _own_conversation(session, user, conversation_id)
-    # The voice tick of this assessment's start screen (owner, 2026-12-30).
-    if not await assessment_consent.voice_agreed(session, conversation):
+    # The voice tick in the words that said the voice is sent here.
+    if not await assessment_consent.voice_agreed(
+        session, conversation, version=assessment_consent.SERVER_SPEECH_VERSION
+    ):
         raise HTTPException(status_code=409, detail=NOT_AGREED_DETAIL)
     await _require_answerable(session, conversation)
     # The client may ask for Transcribe only to fall back from this turn's

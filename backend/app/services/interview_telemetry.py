@@ -70,7 +70,14 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.models.assessment import AssessmentConversation
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +88,7 @@ __all__ = [
     "record_assist",
     "record_end",
     "record_turn",
+    "record_voice_failure",
     "reference_similarity",
 ]
 
@@ -302,3 +310,40 @@ async def record_assist(
     except Exception as exc:  # noqa: BLE001 -- an observer never breaks the answer it observes
         _emit_failed("assist", exc)
         return None
+
+
+#: Voice failures kept for one application. Past it the page is answered the
+#: same and nothing more is stored: the count per browser is already told.
+MAX_VOICE_FAILURES = 20
+
+
+async def record_voice_failure(
+    session: AsyncSession, conversation: AssessmentConversation, *,
+    candidate_id: uuid.UUID, code: str, browser: str,
+) -> None:
+    """The browser's speech service failed for this candidate: one
+    `telemetry_events` row and one line, so the owner can count failures per
+    browser and code (docs/operations/ASSESSMENT_RUNBOOK.md)."""
+    from sqlalchemy import func, select  # noqa: PLC0415 -- the log emitters need no database
+
+    from app.models.telemetry import TelemetryEvent  # noqa: PLC0415
+    from app.services import telemetry_events  # noqa: PLC0415
+
+    kept = (await session.execute(
+        select(func.count()).select_from(TelemetryEvent).where(
+            TelemetryEvent.tenant_id == conversation.tenant_id,
+            TelemetryEvent.event_code == telemetry_events.EV_VOICE_FAILURE,
+            TelemetryEvent.job_candidate_link_id == conversation.job_candidate_link_id,
+        )
+    )).scalar_one()
+    if kept >= MAX_VOICE_FAILURES:
+        return
+    logger.warning(
+        "interview.voice_failed conversation_id=%s browser=%s code=%s", conversation.id, browser, code,
+    )
+    await telemetry_events.emit(
+        session, tenant_id=conversation.tenant_id, event_code=telemetry_events.EV_VOICE_FAILURE,
+        job_id=conversation.job_id, candidate_id=candidate_id,
+        job_candidate_link_id=conversation.job_candidate_link_id,
+        payload={"conversation_id": str(conversation.id), "code": code, "browser": browser},
+    )

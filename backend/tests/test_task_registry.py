@@ -210,9 +210,6 @@ EXPECTED_QUEUE = {
     "pickready.process_candidate_project": Queue.WAITING_PERSON,
     "pickready.generate_candidate_questions": Queue.SCORING,
     "pickready.write_interview_question": Queue.WAITING_PERSON,
-    # A line the candidate marked "Heard wrongly" is heard again while they
-    # wait on the review screen (build document section 5, Voice).
-    "pickready.recheck_voice_line": Queue.WAITING_PERSON,
     "pickready.draft_job_skills": Queue.WAITING_PERSON,
     "pickready.start_waiting_matching": Queue.WAITING_PERSON,
     "pickready.draft_leadership": Queue.WAITING_PERSON,

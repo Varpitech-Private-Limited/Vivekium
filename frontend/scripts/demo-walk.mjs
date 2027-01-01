@@ -932,7 +932,7 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
 }
 
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-// The interview takes desktop Chrome or Edge only (W-106). CI runs real Chrome
+// The interview takes desktop Chrome, or Safari on a Mac. CI runs real Chrome
 // (PW_CHANNEL=chrome), whose headless user agent says HeadlessChrome; the walk
 // is the candidate's desktop Chrome.
 const DESKTOP_CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";

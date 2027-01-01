@@ -2,16 +2,18 @@
  * The system check: four rows, each answered with a plain-language fix when
  * it fails. Browser, fullscreen and the connection must pass before the
  * interview starts. The microphone is optional and informational: without it
- * the candidate types, and the mic button is simply not offered. No video
+ * the candidate types, and the mic button says why it cannot listen. No video
  * device is ever asked for.
  *
  * The microphone is asked for here, once, so the permission prompt appears
  * before fullscreen rather than in the middle of the interview, which would
- * take the page out of fullscreen. Its stream is stopped at once; the mic
- * button opens its own when the candidate speaks.
+ * take the page out of fullscreen. Its stream is stopped at once; the browser's
+ * own speech recognition opens the microphone when the candidate speaks.
  */
+import { LANGUAGE, browserSpeech } from "@/lib/assessment/recogniser";
+
 import { type DeviceContextIn, type SystemCheckIn } from "./api";
-import { isSupportedBrowser } from "./browser";
+import { BROWSER_REFUSED, assessmentBrowser, isSupportedBrowser } from "./browser";
 import { isExtended } from "./displays";
 import { isFullscreenSupported } from "./focus";
 
@@ -28,7 +30,7 @@ export interface CheckRow {
 }
 
 export const CHECK_LABELS: Record<CheckKey, string> = {
-  browser_supported: "Chrome or Microsoft Edge on a desktop or laptop computer",
+  browser_supported: "Google Chrome on a desktop or laptop computer, or Safari on a Mac",
   fullscreen_supported: "Fullscreen supported",
   network: "Connection to Vivekium",
   microphone: "Microphone (optional)",
@@ -39,12 +41,11 @@ export const CHECK_ORDER: CheckKey[] = ["browser_supported", "fullscreen_support
 const OPTIONAL: ReadonlySet<CheckKey> = new Set<CheckKey>(["microphone"]);
 
 export const FIX_INSTRUCTIONS = {
-  browser:
-    "This interview works only in Chrome or Microsoft Edge on a desktop or laptop computer. Open this link there to continue.",
+  browser: BROWSER_REFUSED,
   fullscreen:
-    "This browser cannot enter fullscreen. Use a current version of Chrome or Microsoft Edge, not an embedded or in-app browser.",
+    "This browser cannot enter fullscreen. Use a current version of Google Chrome, or of Safari on a Mac, not an embedded or in-app browser.",
   network: "We could not reach Vivekium. Check your internet connection, then check again.",
-  microphone: "You can type your answers; the microphone is optional.",
+  microphone: "You can type your answers. To speak them, allow the microphone for this page in your browser, then check again.",
 } as const;
 
 export type CheckResults = Record<CheckKey, boolean>;
@@ -90,7 +91,7 @@ function deviceContext(win: Window): DeviceContextIn {
 }
 
 /** Ask for the microphone and let it go at once. False when there is none or
- *  the candidate said no; both only hide the mic button. */
+ *  the candidate said no; neither stops the interview. */
 export async function microphoneAvailable(nav: Navigator): Promise<boolean> {
   if (!nav.mediaDevices || typeof nav.mediaDevices.getUserMedia !== "function") return false;
   try {
@@ -103,12 +104,46 @@ export async function microphoneAvailable(nav: Navigator): Promise<boolean> {
   }
 }
 
+/** How long the candidate may take over Safari's question. */
+const SPEECH_QUESTION_MS = 15_000;
+
 /**
- * Run the checks. `reachBackend` is a request to the backend that resolves
+ * Safari asks about speech recognition apart from the microphone. Raise the
+ * question here, before fullscreen, by starting one recognition and ending it
+ * as soon as it listens. Whatever happens, the check goes on: the mic button
+ * says later why it cannot listen.
+ */
+export function raiseSpeechQuestion(win: Window): Promise<void> {
+  const { Recognition } = browserSpeech(win);
+  if (!Recognition || assessmentBrowser(win.navigator) !== "safari") return Promise.resolve();
+  return new Promise((resolve) => {
+    const asked = new Recognition();
+    const done = () => {
+      clearTimeout(timer);
+      asked.onstart = asked.onerror = asked.onend = null;
+      asked.abort();
+      resolve();
+    };
+    const timer = setTimeout(done, SPEECH_QUESTION_MS);
+    asked.lang = LANGUAGE;
+    asked.onstart = asked.onerror = asked.onend = done;
+    try {
+      asked.start();
+    } catch (error) {
+      console.warn("speech recognition did not start: " + (error instanceof Error ? error.name : "unknown"));
+      done();
+    }
+  });
+}
+
+/**
+ * Run the checks. `voiceAgreed` is the candidate's own tick: without it no
+ * recognition is ever started. `reachBackend` is a request to the backend that resolves
  * when the server answered; its failure is the network row.
  */
 export async function runSystemCheck(
   reachBackend: () => Promise<unknown>,
+  voiceAgreed: boolean,
   win: Window = window
 ): Promise<SystemCheckOutcome> {
   const browserSupported = isSupportedBrowser(win.navigator);
@@ -120,6 +155,7 @@ export async function runSystemCheck(
     ),
     microphoneAvailable(win.navigator),
   ]);
+  if (microphone && voiceAgreed) await raiseSpeechQuestion(win);
   const rows = buildRows({
     browser_supported: browserSupported,
     fullscreen_supported: fullscreenSupported,

@@ -10,12 +10,11 @@ function URL cannot hold a WebSocket, so the backend relays:
   (`claim`), opens Sarvam with the key in a header, forwards the chunks in
   order and streams NDJSON lines back (`stream_events`).
 
-HELD FOR THE REVIEW, THEN DELETED (Final Build Document section 5). Each chunk
-the relay forwards is also kept, under the conversation and turn
-(`held_pk`), so a line the candidate marks "Heard wrongly" can be changed
-into text once more (`transcribe_held`). `voice_audio.close_review` deletes
-every held chunk once the review ends; the store's expiry, `HELD_TTL_SECONDS`,
-is only the backstop if that deletion never runs.
+ONLY A PAGE OPENED BEFORE THE 2027-01-01 DEPLOY STILL CALLS THIS. Since then
+the browser turns speech into text, and release 2 deletes this module
+(docs/operations/VOICE_RELEASE_2_REMOVAL.md). Nothing is held past a chunk's
+120 seconds any more. `delete_held` and the keys it reads stay until no audio
+held for an old review remains (`voice_audio.close_review`).
 
 The key, the provider URL, audio and transcripts are never logged. A relay
 failure the client should recover from on Amazon Transcribe ends the stream
@@ -86,14 +85,8 @@ _PREFIX = "voice-relay"
 _META = "meta"
 _TOKEN = "token"
 _COOLDOWN_KEY = f"{_PREFIX}:cooldown"
-#: How long the record that a turn's audio was forwarded is kept: as long as
-#: the interview's voice counters (`voice_stream`).
-USED_TTL_SECONDS = 6 * 3600
 #: How long a relay failure the server saw lets its turn fall back to Transcribe.
 FAILED_TTL_SECONDS = 120
-#: The backstop expiry of a held chunk: the conversation (90 minutes), two
-#: returns within 24 hours, and the review. The review deletes them first.
-HELD_TTL_SECONDS = 26 * 3600
 #: How many held chunks one read takes.
 HELD_PAGE = 500
 
@@ -144,10 +137,6 @@ def held_index_pk(conversation_id: str) -> str:
     return f"voice-held-index:{conversation_id}"
 
 
-def _closed_turn_pk(conversation_id: str, turn_seq: int) -> str:
-    return f"voice-turn-closed:{conversation_id}:{turn_seq}"
-
-
 def _open_conversation_pk(conversation_id: str) -> str:
     """The relay session open on this conversation, whoever opened it."""
     return f"{_PREFIX}:open-conversation:{conversation_id}"
@@ -155,59 +144,6 @@ def _open_conversation_pk(conversation_id: str) -> str:
 
 def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
-
-
-def used_key(conversation_id: str, turn_seq: int) -> str:
-    """Set once the relay forwarded audio for this turn (`voice_stream.was_spoken_for_turn`)."""
-    return f"voice:used:{conversation_id}:{turn_seq}"
-
-
-def uncertain_key(conversation_id: str, turn_seq: int) -> str:
-    """The final segments of this turn the recogniser was unsure of
-    (`VOICE_UNCERTAIN_SPANS`), for the grader to read leniently."""
-    return f"voice:uncertain:{conversation_id}:{turn_seq}"
-
-
-#: A final segment whose recogniser confidence is below this is uncertain.
-UNCERTAIN_BELOW = 0.6
-#: The most uncertain segments kept for one turn.
-MAX_UNCERTAIN = 20
-
-
-def _uncertain(message: dict[str, Any]) -> bool:
-    """Whether a final carries a recogniser confidence below `UNCERTAIN_BELOW`.
-    shortcut: reads a top-level numeric `confidence` only; the provider's
-    field is not verified live, so a final without one is never uncertain."""
-    confidence = message.get("confidence")
-    return isinstance(confidence, (int, float)) and not isinstance(confidence, bool) and confidence < UNCERTAIN_BELOW
-
-
-async def take_uncertain(conversation_id: uuid.UUID, turn_seq: int) -> list[str]:
-    """This turn's uncertain segments, taken once. [] when there are none or
-    the store cannot answer (logged)."""
-    try:
-        raw = await kv.get_and_delete(uncertain_key(str(conversation_id), turn_seq))
-    except kv.KvUnavailable:
-        logger.warning("voice_relay.uncertain_unknown reason=store_unavailable")
-        return []
-    try:
-        found = json.loads(raw) if raw else []
-    except ValueError:
-        return []
-    return [str(text) for text in found if isinstance(text, str)] if isinstance(found, list) else []
-
-
-async def _keep_uncertain(relay: RelaySession, segments: list[str]) -> None:
-    """Add this session's uncertain segments to its turn's record. The text
-    lives in the store as long as the turn's voice records, never in a log."""
-    if not segments or not get_settings().voice_uncertain_spans:
-        return
-    key = uncertain_key(relay.conversation_id, relay.turn_seq)
-    try:
-        held = json.loads(await kv.get(key) or "[]")
-        await kv.set(key, json.dumps([*held, *segments][-MAX_UNCERTAIN:], ensure_ascii=False), USED_TTL_SECONDS)
-    except (kv.KvUnavailable, ValueError) as exc:
-        logger.warning("voice_relay.uncertain_not_kept reason=%s", type(exc).__name__)
 
 
 def failed_key(conversation_id: str, turn_seq: int) -> str:
@@ -421,12 +357,9 @@ def _close_failure(code: int | None) -> _Failure | None:
     return _Failure("connection_lost", True)
 
 
-async def _listen(
-    ws: ClientConnection, out: asyncio.Queue[dict[str, Any]], uncertain: list[str] | None = None,
-) -> _Failure | None:
+async def _listen(ws: ClientConnection, out: asyncio.Queue[dict[str, Any]]) -> _Failure | None:
     """Map provider events to lines until the provider ends. None is a normal end.
-    A final the recogniser was unsure of is also kept in `uncertain`; the
-    line sent to the browser carries the text only, never the confidence."""
+    The line sent to the browser carries the text only, never the confidence."""
     try:
         async for raw in ws:
             if not isinstance(raw, str):
@@ -441,8 +374,6 @@ async def _listen(
                 if text.strip():
                     kind = "partial" if event == "transcript.partial" else "final"
                     out.put_nowait({"type": kind, "text": text})
-                    if kind == "final" and uncertain is not None and _uncertain(message):
-                        uncertain.append(" ".join(text.split()))
             elif event == "error":
                 code = str(message.get("code") or "unknown")
                 if code == "invalid_subscription_key":
@@ -465,7 +396,6 @@ async def _pump(ws: ClientConnection, relay: RelaySession) -> str:
     started = last_audio = checked = loop.time()
     after, expected = "", 0
     pk = _audio_pk(relay.session_id)
-    held, stamp = held_pk(relay.conversation_id, relay.turn_seq), f"{int(time.time() * 1000):013d}"
     while True:
         now = loop.time()
         if now - started >= relay.max_seconds:
@@ -476,8 +406,6 @@ async def _pump(ws: ClientConnection, relay: RelaySession) -> str:
             checked = now
             if await _open_session(relay.session_id) is None:
                 return "superseded"
-            if await kv.get(_closed_turn_pk(relay.conversation_id, relay.turn_seq)) is not None:
-                return "superseded"
         for sk, value in await kv.items_after(pk, after, 20):
             if int(sk) != expected:
                 break  # a gap: wait for the missing chunk
@@ -485,12 +413,6 @@ async def _pump(ws: ClientConnection, relay: RelaySession) -> str:
             if value == END_MARKER:
                 return "end"
             await ws.send(json.dumps({"event": "audio_input", "audio": value}))
-            if expected == 1:
-                # The index names every turn with held audio, so the deletion finds them all.
-                await kv.set(held_index_pk(relay.conversation_id), "1", HELD_TTL_SECONDS, sk=f"{relay.turn_seq:06d}")
-            await kv.set(held, value, HELD_TTL_SECONDS, sk=f"{stamp}:{expected - 1:06d}")
-            if expected == 1:
-                await kv.set(used_key(relay.conversation_id, relay.turn_seq), "1", USED_TTL_SECONDS)
             last_audio = loop.time()
         await asyncio.sleep(POLL_SECONDS)
 
@@ -504,9 +426,7 @@ async def _connect() -> ClientConnection:
     )
 
 
-async def _drive(
-    relay: RelaySession, out: asyncio.Queue[dict[str, Any]], uncertain: list[str] | None = None,
-) -> None:
+async def _drive(relay: RelaySession, out: asyncio.Queue[dict[str, Any]]) -> None:
     """Run one relay session, ending `out` with exactly one `end` or `error`."""
     try:
         ws = await _connect()
@@ -519,7 +439,7 @@ async def _drive(
         await _fail(out, relay, _Failure("connect_failed", True))
         return
     async with ws:
-        listen = asyncio.create_task(_listen(ws, out, uncertain))
+        listen = asyncio.create_task(_listen(ws, out))
         pump = asyncio.create_task(_pump(ws, relay))
         try:
             await asyncio.wait({listen, pump}, return_when=asyncio.FIRST_COMPLETED)
@@ -581,8 +501,7 @@ async def stream_events(relay: RelaySession) -> AsyncIterator[bytes]:
     5 s, then one `end` or `error`. The session is closed however it ends,
     including when the browser goes away."""
     out: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-    uncertain: list[str] = []
-    driver = asyncio.create_task(_drive(relay, out, uncertain))
+    driver = asyncio.create_task(_drive(relay, out))
     try:
         while True:
             try:
@@ -606,30 +525,11 @@ async def stream_events(relay: RelaySession) -> AsyncIterator[bytes]:
         driver.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await driver
-        await _keep_uncertain(relay, uncertain)
         await close_session(relay.session_id)
 
 
 # ---------------------------------------------------------------------------
-# The held audio of the review
-
-async def held_chunks(conversation_id: str, turn_seq: int) -> list[str]:
-    """The held chunks of one turn's spoken answer, in the order spoken."""
-    pk, after = held_pk(conversation_id, turn_seq), ""
-    chunks: list[str] = []
-    while True:
-        page = await kv.items_after(pk, after, HELD_PAGE)
-        if not page:
-            return chunks
-        chunks.extend(value for _sk, value in page)
-        after = page[-1][0]
-
-
-async def close_turn(conversation_id: str, turn_seq: int) -> None:
-    """The turn is answered: a relay still forwarding its audio stops, and
-    holds nothing more."""
-    await kv.set(_closed_turn_pk(conversation_id, turn_seq), "1", HELD_TTL_SECONDS)
-
+# The audio held for a review before 2027-01-01, until it is deleted
 
 async def close_conversation(conversation_id: str) -> None:
     """Close the relay session open on this conversation, before a deletion."""
@@ -661,33 +561,3 @@ async def delete_held(conversation_id: str, turns: list[int]) -> dict[str, int]:
     counts = {str(turn): await kv.delete_prefix(held_pk(conversation_id, turn), "") for turn in every}
     await kv.delete_prefix(held_index_pk(conversation_id), "")
     return {turn: count for turn, count in counts.items() if count}
-
-
-async def transcribe_held(conversation_id: str, turn_seq: int) -> str | None:
-    """Change one turn's held audio into text once more, with Sarvam. None
-    when there is no audio or the provider failed (logged with a reason,
-    never the audio or the text)."""
-    chunks = await held_chunks(conversation_id, turn_seq)
-    if not chunks:
-        return None
-    out: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-    try:
-        ws = await _connect()
-        async with ws:
-            listen = asyncio.create_task(_listen(ws, out))
-            for value in chunks:
-                await ws.send(json.dumps({"event": "audio_input", "audio": value}))
-            await ws.send(json.dumps({"event": "end"}))
-            failure = await asyncio.wait_for(listen, CONNECT_TIMEOUT_SECONDS + len(chunks) / CHUNKS_PER_SECOND)
-    except (OSError, TimeoutError, WebSocketException) as exc:
-        logger.warning("voice_relay.recheck_failed reason=%s", type(exc).__name__)
-        return None
-    if failure is not None:
-        logger.warning("voice_relay.recheck_failed reason=%s", failure.reason)
-        return None
-    finals = []
-    while not out.empty():
-        line = out.get_nowait()
-        if line.get("type") == "final":
-            finals.append(str(line["text"]).strip())
-    return " ".join(part for part in finals if part) or None

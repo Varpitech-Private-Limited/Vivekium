@@ -111,20 +111,10 @@ async def test_the_caps_fail_closed_when_the_store_cannot_answer(signed, monkeyp
         await voice_stream.issue_transcribe(uuid.uuid4(), TENANT, 1)
 
 
-async def test_the_turn_record_fails_closed_to_typed(monkeypatch) -> None:
-    async def _down(*args, **kwargs):
-        raise kv.KvUnavailable("test")
-
-    monkeypatch.setattr(kv, "get", _down)
-    assert await voice_stream.was_issued_for_turn(uuid.uuid4(), 1) is False
-
-
 async def test_one_url_outstanding_then_the_per_turn_cap(signed, state_table, monkeypatch) -> None:
     conversation = uuid.uuid4()
     grant = await voice_stream.issue_transcribe(conversation, TENANT, 1)
     assert grant.max_seconds == 300 and grant.sample_rate == 16000
-    assert await voice_stream.was_issued_for_turn(conversation, 1)
-    assert not await voice_stream.was_issued_for_turn(conversation, 2)
     with pytest.raises(voice_stream.VoiceStreamBusy, match="outstanding"):
         await voice_stream.issue_transcribe(conversation, TENANT, 1)
 
@@ -295,7 +285,7 @@ async def test_the_candidates_own_interview_gets_a_url_and_the_url_is_never_logg
     candidate, signed, state_table, caplog
 ) -> None:
     factory = cw.sessions()
-    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True)
+    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True, voice_version=2)
     await _interview(factory, world)
     try:
         # Every logger at DEBUG, except the signer, which the service pins at
@@ -342,7 +332,7 @@ async def test_another_candidates_interview_is_not_found(candidate, signed) -> N
 async def test_an_interview_that_takes_no_answer_now_is_refused(candidate, signed, state) -> None:
     factory = cw.sessions()
     world = await cw.seed(
-        factory, candidate_id=candidate.candidate_id, started=state != "not_started"
+        factory, candidate_id=candidate.candidate_id, started=state != "not_started", voice_version=2
     )
     await _interview(factory, world, fmt="paper" if state == "old_format" else "ai_interview_v1")
     if state in ("completed", "terminated"):
@@ -358,7 +348,7 @@ async def test_voice_off_is_not_found(candidate, monkeypatch) -> None:
     monkeypatch.setattr(get_settings(), "transcribe_streaming_enabled", False)
     monkeypatch.setattr(get_settings(), "sarvam_api_key", "")
     factory = cw.sessions()
-    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True)
+    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True, voice_version=2)
     try:
         with cw.client(candidate) as http:
             assert _stream(http, world).status_code == 404
@@ -368,7 +358,7 @@ async def test_voice_off_is_not_found(candidate, monkeypatch) -> None:
 
 async def test_a_limit_report_is_one_log_line_and_nothing_else(candidate, caplog) -> None:
     factory = cw.sessions()
-    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True)
+    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True, voice_version=2)
     try:
         caplog.set_level(logging.WARNING, logger="app.services.voice_stream")
         with cw.client(candidate) as http:
@@ -391,15 +381,13 @@ async def test_a_limit_report_is_one_log_line_and_nothing_else(candidate, caplog
 # ── Sarvam first, Transcribe as the fallback (W-107) ─────────────────────────
 
 
-async def test_a_sarvam_grant_counts_for_the_turn_and_spends_no_transcribe_window(
+async def test_a_sarvam_grant_spends_no_transcribe_window(
     sarvam, monkeypatch
 ) -> None:
     monkeypatch.setattr(get_settings(), "voice_stream_account_grants_per_10_minutes", 0)
     conversation, user = uuid.uuid4(), uuid.uuid4()
     grant = await voice_stream.issue_sarvam(conversation, user, 1)
     assert grant.events_token and grant.session_id and grant.sample_rate == 16000
-    assert await voice_stream.was_issued_for_turn(conversation, 1)
-    assert not await voice_stream.was_issued_for_turn(conversation, 2)
     # The account window is Transcribe's: with it at zero, Sarvam still grants.
     with pytest.raises(voice_stream.VoiceStreamBusy, match="account"):
         await voice_stream.issue_transcribe(uuid.uuid4(), TENANT, 1)
@@ -416,7 +404,6 @@ async def test_a_fallback_the_relay_saw_counts_the_mic_session_once(sarvam) -> N
     await voice_stream.issue_transcribe(conversation, TENANT, 1, fallback="observed")
     assert await kv.count(f"voice:seconds:{conversation}") == seconds
     assert await kv.count(f"voice:grants:{conversation}") == 1
-    assert await voice_stream.was_spoken_for_turn(conversation, 1)
     # Any other request counts in full (and meets the outstanding grant).
     with pytest.raises(voice_stream.VoiceStreamBusy, match="outstanding"):
         await voice_stream.issue_transcribe(conversation, TENANT, 1)
@@ -437,7 +424,7 @@ async def test_a_transcribe_request_not_after_sarvam_or_for_another_turn_counts_
 
 async def test_the_route_grants_sarvam_then_transcribe_on_fallback(candidate, sarvam, caplog) -> None:
     factory = cw.sessions()
-    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True)
+    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True, voice_version=2)
     await _interview(factory, world)
     try:
         caplog.set_level(logging.DEBUG)
@@ -486,7 +473,7 @@ async def test_the_route_picks_transcribe_while_sarvam_cools_down(candidate, sar
 
     await kv.set(voice_relay._COOLDOWN_KEY, "1", 60)  # noqa: SLF001
     factory = cw.sessions()
-    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True)
+    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True, voice_version=2)
     await _interview(factory, world)
     try:
         with cw.client(candidate) as http:
@@ -497,34 +484,11 @@ async def test_the_route_picks_transcribe_while_sarvam_cools_down(candidate, sar
         await cw.cleanup(factory, world)
 
 
-async def test_a_spoken_answer_is_believed_only_for_a_used_stream(sarvam) -> None:
-    from app.services import voice_relay
-
-    sarvam_turn, transcribe_turn = uuid.uuid4(), uuid.uuid4()
-    await voice_stream.issue_sarvam(sarvam_turn, uuid.uuid4(), 1)
-    assert await voice_stream.was_issued_for_turn(sarvam_turn, 1)
-    assert not await voice_stream.was_spoken_for_turn(sarvam_turn, 1), "issued, never used"
-    await kv.set(voice_relay.used_key(str(sarvam_turn), 1), "1", 60)
-    assert await voice_stream.was_spoken_for_turn(sarvam_turn, 1)
-    assert not await voice_stream.was_spoken_for_turn(sarvam_turn, 2)
-    # Transcribe use is not visible to the server: its grant is believed.
-    await voice_stream.issue_transcribe(transcribe_turn, TENANT, 1)
-    assert await voice_stream.was_spoken_for_turn(transcribe_turn, 1)
-
-
-async def test_the_use_record_fails_closed_to_checked_typing(monkeypatch) -> None:
-    async def _down(*args, **kwargs):
-        raise kv.KvUnavailable("test")
-
-    monkeypatch.setattr(kv, "get", _down)
-    assert await voice_stream.was_spoken_for_turn(uuid.uuid4(), 1) is False
-
-
 async def test_a_transcribe_request_with_no_sarvam_grant_before_it_gets_the_servers_choice(
     candidate, sarvam
 ) -> None:
     factory = cw.sessions()
-    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True)
+    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True, voice_version=2)
     await _interview(factory, world)
     try:
         with cw.client(candidate) as http:
@@ -538,11 +502,11 @@ async def test_a_transcribe_request_with_no_sarvam_grant_before_it_gets_the_serv
         await cw.cleanup(factory, world)
 
 
-async def test_a_fallback_only_the_browser_saw_is_issued_but_never_believed_as_spoken(
+async def test_a_fallback_only_the_browser_saw_is_issued_and_counted_in_full(
     candidate, sarvam
 ) -> None:
     factory = cw.sessions()
-    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True)
+    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True, voice_version=2)
     await _interview(factory, world)
     try:
         with cw.client(candidate) as http:
@@ -555,8 +519,6 @@ async def test_a_fallback_only_the_browser_saw_is_issued_but_never_believed_as_s
             )
         assert asked.status_code == 200, asked.text
         assert asked.json()["provider"] == "transcribe"
-        assert await voice_stream.was_issued_for_turn(world.conversation, 0)
-        assert not await voice_stream.was_spoken_for_turn(world.conversation, 0)
         assert await kv.count(f"voice:grants:{world.conversation}") == 2, "counted in full"
     finally:
         await cw.cleanup(factory, world)

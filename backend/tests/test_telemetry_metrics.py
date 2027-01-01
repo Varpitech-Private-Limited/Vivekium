@@ -24,12 +24,14 @@ from tests.test_billing import _factory_or_skip, _tenant
 
 def test_event_code_registry_matches_part2_section_5_1() -> None:
     """All ten section 5.1 codes exist, partitioned into wired vs pending,
-    and every one fits the varchar(30) column."""
+    and every one fits the varchar(30) column. One more is not of section 5.1:
+    the browser's speech service failed (2027-01-01)."""
     expected = {
         "EV_REQ_CREATED", "EV_CALIB_SENT", "EV_CALIB_APPROVED",
         "EV_PROFILE_SUBMIT", "EV_HM_DECISION", "EV_INT_COMPLETED",
         "EV_SCORECARD_SUB", "EV_OFFER_EXTENDED", "EV_OFFER_DECISION",
         "EV_ONBOARD_JOIN",
+        "EV_VOICE_FAILURE",
     }
     assert telemetry_events.EVENT_CODES == expected
     assert (
@@ -46,6 +48,7 @@ def test_event_code_registry_matches_part2_section_5_1() -> None:
     assert telemetry_events.WIRED_EVENT_CODES == {
         "EV_REQ_CREATED", "EV_PROFILE_SUBMIT", "EV_HM_DECISION",
         "EV_INT_COMPLETED", "EV_OFFER_EXTENDED", "EV_ONBOARD_JOIN",
+        "EV_VOICE_FAILURE",
     }
     # Every stage in the milestone mapping is a real pipeline stage and maps
     # onto a WIRED code; a typo here would mint events no metric reads.

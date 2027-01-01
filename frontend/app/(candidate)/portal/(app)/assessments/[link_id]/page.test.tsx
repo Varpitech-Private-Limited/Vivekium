@@ -100,7 +100,7 @@ function answers(given: Record<string, unknown>) {
 }
 
 const AGREE = "I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to the collection and AI analysis of my answers.";
-const VOICE = "I agree that, if I speak, my voice will be changed into text and then deleted automatically. The text will be used as my answer for this job.";
+const VOICE = "I agree that my browser may change my voice into text.";
 
 function consentState(consented: boolean) {
   return {
@@ -110,6 +110,7 @@ function consentState(consented: boolean) {
       statements: [],
       checkbox_label: AGREE,
       voice_checkbox_label: VOICE,
+      voice_version: 3,
       consent_version: "2026-12-21.2",
       privacy_policy_version: "v1",
       terms_version: "v1",
@@ -214,30 +215,41 @@ describe("the assessment page", () => {
   });
 
   describe("the browser check", () => {
-    it("refuses a phone before the terms, in plain words", async () => {
+    it("refuses a phone before the terms, in plain words, and gives the link to take along", async () => {
+      const writeText = vi.fn(async () => undefined);
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
       vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ANDROID);
       answers({ [CONSENT]: consentState(false) });
       render(<AssessmentPage />);
       await screen.findByTestId("unsupported-browser");
       expect(
         screen.getByText(
-          "This interview works only in Chrome or Microsoft Edge on a desktop or laptop computer. Open this link there to continue."
+          "This interview works only in Google Chrome on a desktop or laptop computer, or in Safari on a Mac. Open this link there to continue."
         )
       ).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "Take this assessment in Google Chrome" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+      await screen.findByText("Link copied");
+      expect(writeText).toHaveBeenCalledWith(window.location.href);
+      writeText.mockRejectedValueOnce(new DOMException("", "NotAllowedError"));
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+      await screen.findByText("The link could not be copied. Select it and copy it yourself.");
+      expect(screen.getByText(window.location.href)).toBeTruthy();
       expect(apiGet).not.toHaveBeenCalled();
     });
 
     it("shows the server's sentence when the server refuses the browser", async () => {
       answers({ [CONSENT]: consentState(false) });
       apiPost.mockRejectedValue(
-        new ApiError(422, { detail: { code: "unsupported_browser" } }, "Use Chrome or Edge on a computer.")
+        new ApiError(422, { detail: { code: "unsupported_browser" } }, "Use Google Chrome, or Safari on a Mac.")
       );
       render(<AssessmentPage />);
       await screen.findByText("Consent text from the server.");
       fireEvent.click(screen.getByRole("checkbox", { name: AGREE }));
       fireEvent.click(screen.getByRole("button", { name: "Continue" }));
       await screen.findByTestId("unsupported-browser");
-      expect(screen.getByText("Use Chrome or Edge on a computer.")).toBeTruthy();
+      expect(screen.getByText("Use Google Chrome, or Safari on a Mac.")).toBeTruthy();
     });
   });
 
@@ -287,6 +299,9 @@ describe("the assessment page", () => {
     answers({ [CONSENT]: consentState(false) });
     render(<AssessmentPage />);
     await screen.findByText("Consent text from the server.");
+    // Which browser, and what Safari needs, before anything is agreed to.
+    expect(screen.getByTestId("browser-panel").textContent).toMatch(/Google Chrome.*Safari.*Siri or Dictation/);
+    expect(screen.queryByRole("button", { name: "Copy link" })).toBeNull();
     // One tick is the whole consent, beside the separate voice tick (owner,
     // 2026-12-30), and it is the only thing read so far.
     expect(screen.getAllByRole("checkbox")).toHaveLength(2);
@@ -346,11 +361,55 @@ describe("the assessment page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   }
 
+  it("loads the words again and asks again when they changed on the server", async () => {
+    answers({ [CONSENT]: consentState(false) });
+    render(<AssessmentPage />);
+    await screen.findByText("Consent text from the server.");
+    const changed = consentState(false);
+    Object.assign(changed.consent, { text: "The new words.", consent_version: "2027-01-01.1" });
+    answers({ [CONSENT]: changed, [PROJECTS]: { projects: [{}] } });
+    apiPost.mockRejectedValueOnce(
+      new ApiError(409, { detail: { code: "consent_changed" } }, "These terms have changed. Please reload this page.")
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: AGREE }));
+    fireEvent.click(screen.getByRole("checkbox", { name: VOICE }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    await screen.findByText("The new words.");
+    expect(screen.queryByText("Consent text from the server.")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "These terms have changed. Please read them again and tick the box."
+    );
+    for (const box of screen.getAllByRole("checkbox")) expect((box as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled).toBe(true);
+
+    apiPost.mockResolvedValue(consentState(true));
+    fireEvent.click(screen.getByRole("checkbox", { name: AGREE }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByTestId("proctoring-shell");
+    expect(apiPost).toHaveBeenLastCalledWith(CONSENT, {
+      agreed: true, voice_agreed: false, consent_version: "2027-01-01.1", voice_version: 3,
+    });
+  });
+
+  it("says so when the changed words cannot be loaded", async () => {
+    answers({ [CONSENT]: consentState(false) });
+    render(<AssessmentPage />);
+    await screen.findByText("Consent text from the server.");
+    apiPost.mockRejectedValueOnce(new ApiError(409, { detail: { code: "consent_changed" } }));
+    apiGet.mockRejectedValueOnce(new ApiError(0, null));
+    fireEvent.click(screen.getByRole("checkbox", { name: AGREE }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("The terms have changed and could not be loaded. Please reload this page.");
+  });
+
   it("offers the project choice once after the consent, before readiness is asked for", async () => {
     answers({ [CONSENT]: consentState(false), [PROJECTS]: { projects: [] } });
     await agree();
     await screen.findByRole("heading", { name: "Strengthen Your Application with Project Details" });
-    expect(apiPost).toHaveBeenCalledWith(CONSENT, { agreed: true, voice_agreed: false });
+    expect(apiPost).toHaveBeenCalledWith(CONSENT, {
+      agreed: true, voice_agreed: false, consent_version: "2026-12-21.2", voice_version: 3,
+    });
     expect(apiGet.mock.calls.map(([path]) => path)).not.toContain(READINESS);
     expect(screen.getByRole("link", { name: "Add Projects" }).getAttribute("href")).toBe("/portal/profile#projects");
     expect(screen.getByText(/Download it as a ZIP file/)).toBeTruthy();

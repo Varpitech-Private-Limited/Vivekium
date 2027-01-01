@@ -260,8 +260,9 @@ class Answer(_Strict):
     ref: str
     #: "Must-have", "Follow-up", "Join and Stay" and so on.
     kind: str
-    #: "Voice" or "Typed".
-    mode: str
+    #: "Voice" or "Typed" on a report written before 2027-01-01; empty since:
+    #: spoken and typed answers are one.
+    mode: str = ""
     question: str
     #: The exact words; None for a private answer.
     answer: str | None

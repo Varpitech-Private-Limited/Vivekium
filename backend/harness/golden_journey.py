@@ -202,7 +202,7 @@ RIVAL_RESUME_LINES = (
 )
 RIVAL_RESUME_FILENAME = "arjun-rao-resume.docx"
 
-#: The interview takes desktop Chrome or Edge only; this is the browser the
+#: The interview takes desktop Chrome, or Safari on a Mac; this is the browser the
 #: journey's client says it is.
 DESKTOP_CHROME = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -703,12 +703,13 @@ def drive(
         "read_consent", "GET", f"{ASSESS}/conversations/links/{state.link}/consent"
     )
     _expect("read_consent", status, body, 200)
-    # One agreement to the Terms and the Privacy Policy (owner, 2026-12-21, W-60).
+    # One agreement to the Terms and the Privacy Policy (owner, 2026-12-21, W-60),
+    # for the version of the words just read.
     status, body = client.call(
         "accept_consent",
         "POST",
         f"{ASSESS}/conversations/links/{state.link}/consent",
-        json={"agreed": True},
+        json={"agreed": True, "consent_version": body["consent"]["consent_version"]},
     )
     _expect("accept_consent", status, body, 200)
     gate("proctoring_opened", state)

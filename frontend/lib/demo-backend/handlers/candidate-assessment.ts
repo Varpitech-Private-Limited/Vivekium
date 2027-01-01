@@ -98,7 +98,7 @@ const START_SCREEN = [
     "Please keep 90 minutes free. Many conversations can end earlier.",
     "",
     "Your answers will be used only for this job and only by this employer.",
-    "You may speak or type.",
+    "You may speak or type. If you speak, your browser changes your voice into text. Depending on your device, this happens on your computer or through the speech service of Google (Chrome) or Apple (Safari), under their terms. Vivekium receives and stores only the text.",
     "Your text answers become part of your V-HINT Analysis. They cannot be changed after you give them.",
     "For some Join and Stay questions, the employer will see only the topic, not your exact words.",
     "Please answer in your own words, on one device, and stay on this screen. We note if you leave the screen or paste text.",
@@ -108,10 +108,11 @@ export const TERMS = {
   statements: START_SCREEN.filter(Boolean),
   checkbox_label: "I agree, and the answers will be my own.",
   voice_checkbox_label:
-    "I agree that, if I speak, my voice will be changed into text and then deleted automatically. The text will be used as my answer for this job.",
-  consent_version: "2026-12-30.1",
-  privacy_policy_version: "2026-12-30",
-  terms_version: "2026-12-30",
+    "I agree to use my voice on these terms. If you speak, your browser changes your voice into text. Depending on your device, this happens on your computer or through the speech service of Google (Chrome) or Apple (Safari), under their terms. Vivekium receives and stores only the text.",
+  voice_version: 3,
+  consent_version: "2027-01-01.1",
+  privacy_policy_version: "2027-01-01",
+  terms_version: "2027-01-01",
 };
 
 /** An assessment begun in an earlier format starts again as an AI interview
@@ -136,14 +137,19 @@ route("GET", CONSENT, ({ params }) =>
   }),
 );
 route("POST", CONSENT, ({ params, body }) => {
-  if ((body as { agreed?: unknown } | undefined)?.agreed !== true) {
+  const sent = (body ?? {}) as { agreed?: unknown; voice_agreed?: unknown; consent_version?: unknown; voice_version?: unknown };
+  if (sent.agreed !== true) {
     throw refuse(422, "Please read the terms to the end and tick the box to agree before you begin.");
   }
   return change((draft) => {
     const application = myApplication(draft, params.id);
     invited(draft, application);
     restartIfOlder(application);
-    if (!application.assessment.consentedAt) agreeToAssessment(draft, application.id, [TERMS.text, ...TERMS.statements], true);
+    if (application.assessment.consentedAt) return consentState(application);
+    if (sent.consent_version !== TERMS.consent_version || (sent.voice_agreed === true && sent.voice_version !== TERMS.voice_version)) {
+      throw refuse(409, { code: "consent_changed", message: "These terms have changed. Please reload this page, read them again and tick the box." });
+    }
+    agreeToAssessment(draft, application.id, [TERMS.text, ...TERMS.statements], true);
     return consentState(application);
   });
 });

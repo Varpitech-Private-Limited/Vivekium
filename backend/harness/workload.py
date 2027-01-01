@@ -983,7 +983,7 @@ def _open_the_assessment(app_client: Application, ctx: ScenarioContext) -> int:
     """
     app_client.as_candidate()
     link = ctx.world.id("link")
-    app_client.request(
+    shown = app_client.request(
         ctx,
         "read_the_assessment_consent",
         "GET",
@@ -994,8 +994,13 @@ def _open_the_assessment(app_client: Application, ctx: ScenarioContext) -> int:
         "accept_the_assessment_consent",
         "POST",
         f"{V2}/assessments/conversations/links/{link}/consent",
-        # One agreement to the Terms and the Privacy Policy (W-60).
-        json={"agreed": True},
+        # One agreement to the Terms and the Privacy Policy (W-60), for the
+        # version of the words just read.
+        json={
+            "agreed": True,
+            "consent_version": shown.body["consent"]["consent_version"]
+            if shown.status == 200 and isinstance(shown.body, Mapping) else None,
+        },
     )
     opened = app_client.request(
         ctx,

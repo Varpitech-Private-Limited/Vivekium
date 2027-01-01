@@ -3,7 +3,7 @@
 Final Build Document section 5, "Lost internet" (owner, 2026-12-28): the
 answer is saved every few seconds; the same link opens again with a new
 one-time code; the interrupted question is replaced with a similar one; the
-candidate may return twice within 24 hours. After that the voice is deleted,
+candidate may return twice within 24 hours. After that the conversation ends,
 no report is prepared and no credit is used.
 
 AWAY is judged by the server from what the page leaves behind: the
@@ -19,7 +19,7 @@ return in `composition_json["returns"]`, opens the resume code
 one written for the same sub-parameters; a follow-up on screen is asked
 again with a fresh Ready. A third time away, or away longer than 24 hours,
 ends the conversation as `abandoned` (`abandon`): status `terminated`, no
-`completed_at`, so no charge and no grading; the voice is deleted.
+`completed_at`, so no charge and no grading.
 
 THE SWEEP (`hold`) never ends an absent candidate's conversation for time:
 their clock is stopped. It waits for the 24 hours and then abandons it.
@@ -59,7 +59,7 @@ RETURNED_NOTICE = (
 )
 ABANDONED_DETAIL = (
     "This conversation was not finished within the time allowed after the connection was lost, "
-    "so no report will be prepared and your voice has been deleted."
+    "so no report will be prepared."
 )
 
 
@@ -106,7 +106,8 @@ async def away_since(session: AsyncSession, conversation: AssessmentConversation
 
 
 async def abandon(iv: Interview) -> None:
-    """End the conversation: no report, no credit, the voice deleted."""
+    """End the conversation: no report, no credit. Any voice an interview
+    begun before 2027-01-01 left behind is deleted."""
     conversation = iv.conversation
     conversation.status = "terminated"
     conversation.submit_reason = REASON_ABANDONED

@@ -72,6 +72,7 @@ from app.services import (
     answer_classification,
     assessment_consent,
     assessment_contract,
+    compensation_guard,
     conversation_guardrails,
     hiring_pipeline,
     job_posting,
@@ -80,7 +81,7 @@ from app.services import (
 )
 from app.services.assessment_conversation import agent, coverage, followup, generation, pauses, restart
 from app.services.assessment_conversation import clock as interview_clock
-from app.services.assessment_conversation import answer_window, resume_code, returns, voice_audio
+from app.services.assessment_conversation import answer_window, resume_code, returns
 from app.services.leadership import context as leadership_context
 from app.services.miti import interview as miti_interview
 from app.services.proctoring import gate as proctoring_gate
@@ -126,7 +127,6 @@ LABEL_SUBSTANTIVE = "substantive"
 LABEL_SHORT = "short"
 LABEL_OFF_TOPIC = "off_topic"
 
-INPUTS = ("typed", "voice", "mixed")
 #: Proctoring events of a confirmed violation, server only. Recorded, never
 #: the end of the interview.
 VIOLATION_EVENTS: dict[str, str] = {
@@ -625,7 +625,7 @@ async def _spent_on_screen(iv: Interview) -> int:
 
 
 def _turn_timing(conversation: AssessmentConversation, question: CandidateQuestion) -> dict[str, int] | None:
-    """Seconds to think, speak and type for the turn on screen."""
+    """Seconds to think and to answer for the turn on screen."""
     return answer_window.timing(
         (question.payload_json or {}).get("kind"), follow_up=conversation.pending_kind is not None,
     )
@@ -641,12 +641,12 @@ async def mark_ready(iv: Interview, *, turn_seq: int) -> None:
         return
     row = _turn_timing(conversation, await _on_screen(iv))
     conversation.prompt_shown_at = iv.now
-    conversation.turn_allocation_seconds = answer_window.whole_window(row) if row is not None else 0
+    conversation.turn_allocation_seconds = answer_window.window_seconds(row) if row is not None else 0
     await iv.session.flush()
 
 
 async def _within_window(
-    iv: Interview, question: CandidateQuestion, turn_seq: int, text: str, input_kind: str,
+    iv: Interview, question: CandidateQuestion, turn_seq: int, text: str,
 ) -> str:
     """The answer as the time allows it: refused before Ready; past its
     window the words saved in time stand instead; an empty answer at the end
@@ -656,10 +656,10 @@ async def _within_window(
         return text
     answer_window.require_ready(iv.conversation)
     spent = await _spent_on_screen(iv)
-    if answer_window.over(spent, row, input_kind):
+    if answer_window.over(spent, row):
         logger.info("interview.answer_after_window conversation_id=%s turn=%d", iv.conversation.id, turn_seq)
         return answer_window.late_text(iv.conversation, turn_seq)
-    if not text and spent >= answer_window.window_seconds(row, input_kind):
+    if not text and spent >= answer_window.window_seconds(row):
         return answer_window.NO_ANSWER_TEXT
     return text
 
@@ -693,9 +693,6 @@ class Judged:
     reading: agent.Reading | None = None
     #: Whether the agent was asked and failed (recorded as a degradation).
     reading_failed: bool = False
-    #: Spans of a spoken answer the recogniser was unsure of
-    #: (VOICE_UNCERTAIN_SPANS), each one found in `model_text`.
-    uncertain: tuple[str, ...] = ()
 
 
 def _log_injection_attempt(iv: Any, *, confirmed: bool) -> None:
@@ -855,57 +852,26 @@ async def _record_violation(
     )
 
 
-async def _record_behaviour(
-    iv: Interview, proctoring: ProctoringSession, question: CandidateQuestion,
-    behaviour: Any, *, final_length: int,
-) -> None:
-    """Hand a typed answer's timings to proctoring. Read by nothing that
-    scores; a refusal is logged and the turn continues."""
-    if behaviour is None:
-        return
-    from app.services.proctoring import behaviour as proctoring_behaviour  # noqa: PLC0415
-
-    try:
-        await proctoring_behaviour.record_answer_behaviour(
-            iv.session, proctoring, iv.conversation, question.id, behaviour,
-            final_length=final_length,
-        )
-    except (HTTPException, ValueError) as exc:
-        logger.warning(
-            "interview.behaviour_not_recorded conversation_id=%s question_id=%s error=%s",
-            iv.conversation.id, question.id, type(exc).__name__,
-        )
-
-
 #: A later turn never lowers the review an earlier one asked for.
 _REVIEW_RANK = {None: 0, miti_interview.REVIEW_SPAN_REMOVED: 1, miti_interview.REVIEW_NOT_ASSESSED: 2}
 
 
-#: `answer_json` keys of the uncertain spoken spans of each turn.
-UNCERTAIN_KEYS = {"main": "uncertain_spans", "extra": "extra_uncertain_spans"}
-
-
 def revised_answer(
-    held: dict[str, Any] | None, text: str, *, extra_kind: str | None, input_kind: str,
-    review: str | None, uncertain: tuple[str, ...] = (),
+    held: dict[str, Any] | None, text: str, *, extra_kind: str | None, review: str | None,
 ) -> dict[str, Any]:
     """`assessment_answers.answer_json` after one answer: the main answer, or
     the extra turn on `held`. Once the question is held for review, both turns
     keep only the marker, so no later reader (the semantic index, the agents'
     tool, the live writer, Miti) ever sees the words."""
     if held is None:
-        out: dict[str, Any] = {"main": text, "input": input_kind}
+        out: dict[str, Any] = {"main": text}
     else:
-        merged = held.get("input") if held.get("input") == input_kind else "mixed"
         # Every extra turn on one question is kept, in order: up to two
         # follow-ups per sub-parameter it covers, and a redirect.
         before = held.get("extra")
         joined = text if not before else (f"{before}\n\n{text}" if text else before)
-        out = {**held, "extra": joined, "extra_kind": extra_kind, "input": merged,
+        out = {**held, "extra": joined, "extra_kind": extra_kind,
                "extra_turns": int(held.get("extra_turns") or (1 if before is not None else 0)) + 1}
-    if uncertain:
-        key = UNCERTAIN_KEYS["main" if held is None else "extra"]
-        out[key] = [*(out.get(key) or []), *uncertain] if held is not None else list(uncertain)
     review = max(review, (held or {}).get(miti_interview.NEEDS_REVIEW), key=_REVIEW_RANK.__getitem__)
     if review is not None:
         out[miti_interview.NEEDS_REVIEW] = review
@@ -913,8 +879,6 @@ def revised_answer(
         out["main"] = conversation_guardrails.NEUTRALISED
         if "extra" in out:
             out["extra"] = conversation_guardrails.NEUTRALISED
-        for key in UNCERTAIN_KEYS.values():
-            out.pop(key, None)
     return out
 
 
@@ -934,8 +898,7 @@ async def _answer_row(iv: Interview, question: CandidateQuestion) -> AssessmentA
 
 async def _store_answer(
     iv: Interview, question: CandidateQuestion, message: AssessmentMessage,
-    model_text: str, *, extra_kind: str | None, input_kind: str, review: str | None = None,
-    uncertain: tuple[str, ...] = (),
+    model_text: str, *, extra_kind: str | None, review: str | None = None,
 ) -> None:
     """One `assessment_answers` row per main question; the extra turn revises it."""
     spent = await _spent_on_screen(iv)
@@ -947,9 +910,7 @@ async def _store_answer(
             question_id=question.id,
             message_id=message.id,
             question_type=question.question_type,
-            answer_json=revised_answer(
-                None, model_text, extra_kind=None, input_kind=input_kind, review=review, uncertain=uncertain,
-            ),
+            answer_json=revised_answer(None, model_text, extra_kind=None, review=review),
             started_at=iv.conversation.prompt_shown_at,
             submitted_at=iv.now,
             time_spent_seconds=spent,
@@ -957,33 +918,12 @@ async def _store_answer(
         ))
     else:
         row.answer_json = revised_answer(
-            dict(row.answer_json or {}), model_text, extra_kind=extra_kind, input_kind=input_kind,
-            review=review, uncertain=uncertain,
+            dict(row.answer_json or {}), model_text, extra_kind=extra_kind, review=review,
         )
         row.revision_count += 1
         row.submitted_at = iv.now
         row.time_spent_seconds = (row.time_spent_seconds or 0) + spent
     await iv.session.flush()
-
-
-async def effective_input(
-    conversation: AssessmentConversation, turn_seq: int, claimed: str
-) -> str:
-    """How the answer was made, as far as the server can tell. The client's
-    `voice` or `mixed` is believed only when a voice stream was issued for this
-    very turn (`voice_stream`); otherwise the answer is `typed`. A `voice`
-    answer whose stream was never used is `mixed`, so its typing is checked."""
-    from app.services import voice_stream  # noqa: PLC0415 -- the voice module reads the engine
-
-    if claimed not in INPUTS:
-        raise ValueError(f"{claimed!r} is not an answer input")
-    if claimed == "typed":
-        return claimed
-    if not await voice_stream.was_issued_for_turn(conversation.id, turn_seq):
-        return "typed"
-    if claimed == "voice" and not await voice_stream.was_spoken_for_turn(conversation.id, turn_seq):
-        return "mixed"
-    return claimed
 
 
 @dataclass(frozen=True)
@@ -997,7 +937,6 @@ class Taken:
     question_id: uuid.UUID
     prompt: str
     extra_kind: str | None
-    input_kind: str
     text: str
     words: int
     guard: conversation_guardrails.GuardResult
@@ -1028,9 +967,7 @@ class _Unlocked:
     session: None = None
 
 
-async def take_answer(
-    iv: Interview, *, turn_seq: int, answer: str, input_kind: str,
-) -> Taken:
+async def take_answer(iv: Interview, *, turn_seq: int, answer: str) -> Taken:
     """Phase one of an answer, under the conversation's lock: refuse it now,
     or stash what the classifier reads. Nothing is written.
 
@@ -1039,9 +976,8 @@ async def take_answer(
     """
     _require_open_prompt(iv, turn_seq)
     await resume_code.require_cleared(iv.conversation.id)
-    input_kind = await effective_input(iv.conversation, turn_seq, input_kind)
     question = await _on_screen(iv)
-    text = await _within_window(iv, question, turn_seq, answer.strip(), input_kind)
+    text = await _within_window(iv, question, turn_seq, answer.strip())
     if not text:
         raise HTTPException(status_code=422, detail=ANSWER_NEEDED_DETAIL)
     await proctoring_gate.require_active(iv.session, iv.conversation)
@@ -1051,7 +987,7 @@ async def take_answer(
     taken = Taken(
         conversation_id=iv.conversation.id, turn_seq=int(turn_seq), question_id=question.id,
         prompt=question.prompt if extra_kind is None else (iv.conversation.pending_prompt or question.prompt),
-        extra_kind=extra_kind, input_kind=input_kind, text=text,
+        extra_kind=extra_kind, text=text,
         words=followup.word_count(text), guard=conversation_guardrails.inspect_answer(text),
         now=iv.now, position=iv.position,
         # A copy of what `_screen_unit` reads, not the row: rows are re-read in
@@ -1136,37 +1072,7 @@ async def judge_answer(taken: Taken) -> tuple[Judged, list[dict[str, Any]]]:
             covers=taken.covers, minutes_left=taken.minutes_left,
         )
         judged = replace(judged, reading=reading, reading_failed=reading is None)
-    if get_settings().voice_uncertain_spans and taken.input_kind != "typed" and judged.model_text:
-        judged = replace(judged, uncertain=await uncertain_spans(taken, judged.model_text))
     return judged, list(view.conversation.composition_json.get("degradations", []))
-
-
-async def screen_recheck(
-    *, conversation_id: uuid.UUID, question_id: uuid.UUID, prompt: str, text: str, position: int,
-) -> str | None:
-    """A spoken line heard again, through the same fail-closed screen as an
-    answer (`_judge`), with NO transaction open. The screened text when it
-    is clean; None on any violation, held or degraded verdict, so the
-    original stands."""
-    view = _Unlocked(position=position, conversation=_JudgedConversation(id=conversation_id, composition_json={}))
-    guard = conversation_guardrails.inspect_answer(text)
-    judged = await _judge(
-        view, _JudgedQuestion(id=question_id, prompt=prompt), guard, extra=False, words=followup.word_count(text),
-    )
-    degraded = bool(view.conversation.composition_json.get("degradations"))
-    if judged.violation is not None or judged.review is not None or degraded or not judged.model_text.strip():
-        return None
-    return judged.model_text
-
-
-async def uncertain_spans(taken: Taken, model_text: str) -> tuple[str, ...]:
-    """The relay's uncertain segments for this turn that are still in the
-    answer as sent (the candidate may have edited them). Never rewritten."""
-    from app.services import voice_relay  # noqa: PLC0415 -- the voice module reads the engine
-
-    said = " ".join(model_text.split())
-    found = await voice_relay.take_uncertain(taken.conversation_id, taken.turn_seq)
-    return tuple(dict.fromkeys(span for span in found if span and span in said))
 
 
 @dataclass(frozen=True)
@@ -1213,29 +1119,14 @@ async def apply_answer(
         composition = dict(conversation.composition_json or {})
         composition["degradations"] = [*composition.get("degradations", []), *degradations]
         conversation.composition_json = composition
-    extra_kind, words, guard, text = taken.extra_kind, taken.words, taken.guard, taken.text
+    extra_kind, words, guard = taken.extra_kind, taken.words, taken.guard
     violation, off_topic = judged.violation, judged.off_topic
     label = answer_label(violation, words=words, off_topic=off_topic)
     # The transcript keeps the words, abuse and injection included, with any
     # credential redacted; every model reads `guard.model_text` instead.
     spent = await _spent_on_screen(iv)
     message = await _say(iv, KIND_ANSWER, guard.transcript_text, str(question.id), label=label)
-    await _store_answer(
-        iv, question, message, judged.model_text, extra_kind=extra_kind, input_kind=taken.input_kind,
-        review=judged.review, uncertain=judged.uncertain,
-    )
-    if taken.input_kind != "typed":
-        # Spoken text is shown for review at the end; its voice is then deleted.
-        await voice_audio.note_spoken(iv.session, conversation, ordinal=message.ordinal, turn_seq=taken.turn_seq)
-    from app.services import voice_relay  # noqa: PLC0415 -- the voice module reads the engine
-
-    # The turn is answered: its relay stops forwarding and holding audio.
-    await voice_relay.close_turn(str(conversation.id), taken.turn_seq)
-    if taken.input_kind != "voice":
-        # Spoken words never feed the fast typing or quick answer rules. A
-        # mixed answer's behaviour covers only its typed characters, so those
-        # are still checked.
-        await _record_behaviour(iv, proctoring, question, behaviour, final_length=len(text))
+    await _store_answer(iv, question, message, judged.model_text, extra_kind=extra_kind, review=judged.review)
     if get_settings().assist_signals and extra_kind is None:
         from app.services import interview_telemetry  # noqa: PLC0415
 
@@ -1243,8 +1134,7 @@ async def apply_answer(
         # response reads, never a verdict.
         await interview_telemetry.record_assist(
             conversation_id=conversation.id, position=iv.position,
-            behaviour=behaviour if taken.input_kind != "voice" else None,
-            answer=judged.model_text, rubric=question.rubric_json,
+            behaviour=behaviour, answer=judged.model_text, rubric=question.rubric_json,
         )
     action = followup.decide(
         extra_turn=extra_kind is not None, violation=violation, words=words, off_topic=off_topic,
@@ -1339,7 +1229,7 @@ async def save_draft(iv: Interview, *, turn_seq: int, answer: str) -> None:
     row = _turn_timing(iv.conversation, await _on_screen(iv))
     if row is not None:
         answer_window.require_ready(iv.conversation)
-        if await _spent_on_screen(iv) > answer_window.whole_window(row) + get_settings().assessment_submit_grace_seconds:
+        if await _spent_on_screen(iv) > answer_window.window_seconds(row) + get_settings().assessment_submit_grace_seconds:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=answer_window.TIME_OVER_DETAIL)
     iv.conversation.draft_answer_json = {"answer": answer}
     iv.conversation.draft_turn_seq = turn_seq
@@ -1391,9 +1281,7 @@ async def finish(iv: Interview, reason: str) -> None:
             correlation_id=iv.job.correlation_id,
             payload={"conversation_id": str(conversation.id)},
         )
-    # Spoken answers are graded once their review closes (`voice_audio`).
-    if not await voice_audio.open_review(session, conversation, now=iv.now):
-        dispatch_after_commit(session, SCORE_TASK, args=[str(iv.link.id)])
+    dispatch_after_commit(session, SCORE_TASK, args=[str(iv.link.id)])
     dispatch_after_commit(session, PROCTORING_REPORT_TASK, args=[str(iv.link.id)])
     logger.info("interview.finished conversation_id=%s reason=%s", conversation.id, reason)
 
@@ -1547,6 +1435,14 @@ async def view(iv: Interview) -> dict[str, Any]:
             else returns.ABANDONED_DETAIL if conversation.submit_reason == returns.REASON_ABANDONED
             else proctoring_gate.SESSION_ENDED_DETAIL
         )
+    # The one switch, and the voice tick of this assessment on the words in
+    # force now (owner, 2026-12-30 and 2027-01-01).
+    voice = bool(
+        running
+        and not iv.waiting
+        and get_settings().voice_input_enabled
+        and await assessment_consent.voice_agreed(iv.session, conversation)
+    )
     return {
         "conversation_id": conversation.id,
         "status": conversation.status if conversation.status in ("completed", "terminated") else "active",
@@ -1577,16 +1473,41 @@ async def view(iv: Interview) -> dict[str, Any]:
                 pauses.PAUSE_GENERATION, pauses.PAUSE_WARNING
             ) else None,
         },
-        # Either speech provider on (voice_stream.is_available, not imported
-        # here), and the voice tick of this assessment given (owner, 2026-12-30).
-        "voice_input_available": bool(
-            running
-            and not iv.waiting
-            and (get_settings().transcribe_streaming_enabled or get_settings().sarvam_enabled)
-            and await assessment_consent.voice_agreed(iv.session, conversation)
-        ),
+        "voice_input_available": voice,
+        "voice_terms": await voice_terms(iv.session, conversation) if voice else [],
         "termination_message": termination,
     }
+
+
+#: The most terms the browser's speech service is told to expect, and the
+#: longest one: a sentence written as a skill is no help to it.
+MAX_VOICE_TERMS = 50
+MAX_VOICE_TERM_CHARS = 40
+MAX_VOICE_TERM_WORDS = 4
+
+
+async def voice_terms(session: AsyncSession, conversation: AssessmentConversation) -> list[str]:
+    """The technical terms the browser listens for: names of the must-have and
+    nice-to-have skills of this application's LOCKED contract, never the live
+    rows. Names only, in alphabetical order, so the page never learns which
+    skill is a must-have, its evidence line, its weight or any pay."""
+    try:
+        contract = await assessment_contract.load_contract_for_conversation(session, conversation.id)
+    except (assessment_contract.ContractNotBound, assessment_contract.ContractIntegrityError):
+        # Grading stops on this contract; a spelling hint must not stop the interview.
+        logger.exception("interview.voice_terms_unread conversation_id=%s", conversation.id)
+        return []
+    names: dict[str, str] = {}
+    for bucket in ("must_have", "nice_to_have"):
+        for skill in contract.skills:
+            name = " ".join(skill.name.split())
+            if (
+                skill.bucket == bucket and name
+                and len(name) <= MAX_VOICE_TERM_CHARS and len(name.split()) <= MAX_VOICE_TERM_WORDS
+                and not compensation_guard.mentions_compensation(name)
+            ):
+                names.setdefault(name.casefold(), name)
+    return sorted(list(names.values())[:MAX_VOICE_TERMS], key=str.casefold)
 
 
 async def _shown_questions(iv: Interview) -> dict[str, dict[str, Any]]:

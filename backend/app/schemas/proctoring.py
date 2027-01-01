@@ -231,7 +231,9 @@ class ProctoringFindingsOut(BaseModel):
     #: Nothing is written here since 2026-12-28 (no camera). Kept, empty, for
     #: notes stored before and for `vhint/reading.py`, which still reads it.
     camera: list[str] = Field(default_factory=list)
-    answer_patterns: list[str]
+    #: Nothing is written here since 2027-01-01 (a whole answer appearing at
+    #: once is not noted any more). Kept for notes stored before.
+    answer_patterns: list[str] = Field(default_factory=list)
 
 
 class ActivityLogRowOut(BaseModel):

@@ -4,8 +4,9 @@ readiness, the turns and the draft (design section 5).
 The routes resolve who is asking (their own application, or a 404) and take
 the row lock on the conversation; the engine in
 `services/assessment_conversation/turns.py` decides everything else. Every
-interview route answers with the same `InterviewOut`. The streaming voice
-routes are `api/assessment_voice.py`. Work about a committed row is dispatched
+interview route answers with the same `InterviewOut`. A spoken answer arrives
+as text like a typed one; the page reports only that the browser's speech
+service failed (`voice-failures`). Work about a committed row is dispatched
 AFTER the commit.
 """
 import logging
@@ -46,6 +47,7 @@ from app.schemas.assessment_conversation import (
     JoinStayAnswerIn,
     ReadinessOut,
     ReadyIn,
+    VoiceFailureIn,
 )
 from app.services import (
     assessment_consent,
@@ -54,9 +56,10 @@ from app.services import (
     browser_policy,
     candidate_identity,
     cost_telemetry,
+    interview_telemetry,
     job_posting,
 )
-from app.services.assessment_conversation import restart, resume_code, turns, voice_audio
+from app.services.assessment_conversation import restart, resume_code, turns
 from app.services.rate_limit import rate_limit
 from app.services.vhint import join_stay
 from app.services.skills import READY_FOR_CANDIDATES
@@ -70,13 +73,6 @@ NOT_INVITED_DETAIL = (
     "This assessment is not open to you yet. The hiring team invites "
     "candidates individually, and you will be emailed if they invite you."
 )
-UNSUPPORTED_BROWSER_DETAIL = {
-    "code": "unsupported_browser",
-    "message": (
-        "This interview works on a desktop or laptop computer in Google Chrome or "
-        "Microsoft Edge. Please open your invitation there."
-    ),
-}
 
 
 # ── The assessment invitation link (2026-08-11) ──────────────────────────────
@@ -372,13 +368,13 @@ async def _interview_by_id(
 
 
 def _require_supported_browser(request: Request) -> None:
-    """Desktop Chrome or Edge only; anything else is refused before anything
+    """Desktop Chrome, or Safari on a Mac; anything else is refused before anything
     is recorded (`browser_policy`)."""
     headers = request.headers
     if not browser_policy.is_supported_browser(
         headers.get("user-agent"), headers.get("sec-ch-ua"), headers.get("sec-ch-ua-mobile")
     ):
-        raise HTTPException(status_code=422, detail=UNSUPPORTED_BROWSER_DETAIL)
+        raise HTTPException(status_code=422, detail=browser_policy.UNSUPPORTED_BROWSER_DETAIL)
 
 
 async def _committed(call: Awaitable[T]) -> T | JSONResponse:
@@ -461,7 +457,7 @@ async def respond(
     tally = cost_telemetry.begin()
     iv = await _interview_by_id(session, user, conversation_id)
     taken = await _committed(turns.take_answer(
-        iv, turn_seq=body.turn_seq, answer=body.answer, input_kind=body.input,
+        iv, turn_seq=body.turn_seq, answer=body.answer,
     ))
     if isinstance(taken, JSONResponse):
         return taken
@@ -586,59 +582,28 @@ async def verify_resume_code(
     return await turns.view(iv)
 
 
-# ── The review of spoken answers, then the deletion of the voice ─────────────
-
-
-@router.get(
-    "/conversations/{conversation_id}/voice-review",
-    dependencies=[Depends(rate_limit("assessment_voice_review", limit=60, window=60))],
-)
-async def get_voice_review(
-    conversation_id: uuid.UUID,
-    user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db, scope="function"),
-) -> dict[str, Any]:
-    """The candidate's own spoken text, read only, and the deletion record's
-    sentence once the voice is deleted."""
-    iv = await _interview_by_id(session, user, conversation_id)
-    return await voice_audio.review_view(session, iv.conversation, now=iv.now)
+# ── When the browser's speech service fails ──────────────────────────────────
 
 
 @router.post(
-    "/conversations/{conversation_id}/voice-review/lines/{line}",
-    response_model=None,
-    dependencies=[Depends(rate_limit("assessment_voice_recheck", limit=30, window=600))],
+    "/conversations/links/{link_id}/voice-failures",
+    status_code=204,
+    dependencies=[Depends(rate_limit("assessment_voice_failure", limit=20, window=60))],
 )
-async def recheck_voice_line(
-    conversation_id: uuid.UUID,
-    line: int,
+async def report_voice_failure(
+    link_id: uuid.UUID,
+    body: VoiceFailureIn,
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db, scope="function"),
-) -> dict[str, Any] | JSONResponse:
-    """Mark a line "Heard wrongly": it is changed into text once more."""
-    iv = await _interview_by_id(session, user, conversation_id)
-    refused = await _committed(voice_audio.request_recheck(session, iv.conversation, line=line, now=iv.now))
-    if isinstance(refused, JSONResponse):
-        return refused
-    return await voice_audio.review_view(session, iv.conversation, now=iv.now)
-
-
-@router.post(
-    "/conversations/{conversation_id}/voice-review/done",
-    response_model=None,
-    dependencies=[Depends(rate_limit("assessment_voice_done", limit=10, window=600))],
-)
-async def finish_voice_review(
-    conversation_id: uuid.UUID,
-    user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db, scope="function"),
-) -> dict[str, Any] | JSONResponse:
-    """The candidate has checked the text: the voice is deleted now."""
-    iv = await _interview_by_id(session, user, conversation_id)
-    refused = await _committed(voice_audio.finish_review(session, iv.conversation, now=iv.now))
-    if isinstance(refused, JSONResponse):
-        return refused
-    return await voice_audio.review_view(session, iv.conversation, now=iv.now)
+) -> Response:
+    """Which browser's speech service failed and how, never any text or
+    audio, so Vivekium sees how often voice breaks. Nothing waits on it."""
+    link, _job = await _candidate_link(session, user, link_id)
+    conversation = await _invited_conversation(session, link, lock=False)
+    await interview_telemetry.record_voice_failure(
+        session, conversation, candidate_id=link.candidate_id, code=body.code, browser=body.browser,
+    )
+    return Response(status_code=204)
 
 
 # ── Consent: one text ────────────────────────────────────────────────────────
@@ -658,6 +623,7 @@ def _consent_state(
             statements=list(terms.statements),
             checkbox_label=terms.checkbox_label,
             voice_checkbox_label=terms.voice_checkbox_label,
+            voice_version=terms.voice_version,
             consent_version=terms.consent_version,
             privacy_policy_version=terms.privacy_policy_version,
             terms_version=terms.terms_version,
@@ -689,7 +655,8 @@ async def accept_assessment_consent(
 ) -> ConsentStateOut:
     """Record the candidate's acceptance. Only acceptance is recorded; a
     decline stores nothing. Idempotent. The server requires the tick, and a
-    phone or a browser other than desktop Chrome or Edge is refused first."""
+    phone or a browser other than desktop Chrome or Safari on a Mac is refused first.
+    So is a tick for words that are no longer the ones in force."""
     link, _job, conversation = await _candidate_conversation(session, user, link_id, request)
     consent = await assessment_consent.record_consent(
         session,
@@ -697,6 +664,8 @@ async def accept_assessment_consent(
         candidate_id=link.candidate_id,
         agreed=body.agreed,
         voice_agreed=body.voice_agreed,
+        consent_version=body.consent_version,
+        voice_version=body.voice_version,
     )
     return _consent_state(consent, conversation)
 

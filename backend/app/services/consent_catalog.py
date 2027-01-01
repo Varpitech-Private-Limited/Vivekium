@@ -155,12 +155,17 @@ CONSENT_ITEMS: tuple[ConsentItem, ...] = (
         key="assessment_audio",
         stage=STAGE_ASSESSMENT,
         text=(
-            "I agree that, if I speak, my voice will be changed into text and "
-            "then deleted automatically. The text will be used as my answer "
-            "for this job."
+            "I agree to use my voice on these terms. If you speak, your browser "
+            "changes your voice into text. Depending on your device, this happens "
+            "on your computer or through the speech service of Google (Chrome) or "
+            "Apple (Safari), under their terms. Vivekium receives and stores only "
+            "the text."
         ),
         # 2: the owner's words for the separate voice tick (2026-12-30).
-        version=2,
+        # 3: the browser turns speech into text (owner, 2027-01-01). Version 2
+        # was an agreement to another use of the voice, so it does not stand
+        # for this one (`assessment_consent.voice_agreed`).
+        version=3,
     ),
 )
 
@@ -441,10 +446,10 @@ async def stands(
 
 
 async def accepted_at(
-    session: AsyncSession, candidate_id: uuid.UUID, key: str, at: datetime
+    session: AsyncSession, candidate_id: uuid.UUID, key: str, at: datetime, *, version: int,
 ) -> bool:
-    """Whether an acceptance of `key` was recorded at exactly `at`, and the
-    consent still stands. How a per-assessment act is told apart from the same
+    """Whether an acceptance of `key` in the words of `version` was recorded
+    at exactly `at`, and the consent still stands. How a per-assessment act is told apart from the same
     item ticked for another job: `record_items(now=...)` stamps it with that
     assessment's consent moment."""
     if not await stands(session, candidate_id, key):
@@ -454,9 +459,10 @@ async def accepted_at(
             text(
                 "SELECT 1 FROM candidate_consent_events "
                 "WHERE candidate_id = :cid AND item_key = :key "
-                "AND decision = :accepted AND recorded_at = :at"
+                "AND decision = :accepted AND recorded_at = :at AND item_version = :version"
             ),
-            {"cid": str(candidate_id), "key": key, "accepted": DECISION_ACCEPTED, "at": at},
+            {"cid": str(candidate_id), "key": key, "accepted": DECISION_ACCEPTED, "at": at,
+             "version": version},
         )
     ).first() is not None
 

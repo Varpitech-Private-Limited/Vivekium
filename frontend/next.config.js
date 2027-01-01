@@ -60,9 +60,6 @@ function contentSecurityPolicy() {
       // Uploads PUT straight to storage on signed links (task 3.7).
       // shortcut: any bucket in the region; name ours when the build knows them.
       "https://*.s3.ap-south-1.amazonaws.com",
-      // Spoken answers: Sarvam AI goes through the same-origin relay (self); the
-      // Amazon Transcribe fallback streams straight to AWS on a presigned URL.
-      "wss://transcribestreaming.ap-south-1.amazonaws.com:8443",
     ],
     // The Google sign-in popup, the Razorpay checkout iframe and the Cal.com
     // booking page on /demo.
@@ -270,9 +267,11 @@ const nextConfig = {
           // invitation URL leaking in the Referer header to any third party the
           // page links out to.
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-          // The microphone stays on for spoken assessment answers; the camera
-          // is off, since sessions are no longer recorded. Everything the
-          // product never uses is turned off.
+          // The microphone stays on for spoken assessment answers, which the
+          // browser itself turns into text (its own policy for doing that on
+          // the device is left at its default, this origin). The camera is off,
+          // since sessions are no longer recorded. Everything the product
+          // never uses is turned off.
           {
             key: "Permissions-Policy",
             value: [
@@ -300,9 +299,8 @@ const nextConfig = {
     // The demo simulation: never indexed, and the browser itself refuses any
     // request that leaves this origin. On the demo's own host a page may also
     // ask GitHub's two public addresses, for the repository a visitor names
-    // (lib/demo-backend/github.ts). The last matching policy wins. The voice
-    // stream goes too: the demo simulates spoken answers.
-    const demoPolicy = contentSecurityPolicy().replace(/ (https|wss):[^ ;]*/g, "");
+    // (lib/demo-backend/github.ts). The last matching policy wins.
+    const demoPolicy = contentSecurityPolicy().replace(/ https:[^ ;]*/g, "");
     const demoHeaders = (policy) => [
       { key: "X-Robots-Tag", value: "noindex, nofollow" },
       { key: "Content-Security-Policy", value: policy },

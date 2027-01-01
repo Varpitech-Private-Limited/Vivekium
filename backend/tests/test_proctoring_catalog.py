@@ -28,14 +28,15 @@ CLIENT = {
 #: What only the server derives.
 SERVER_ONLY = {
     "SECOND_DEVICE_DETECTED",
-    "WHOLE_ANSWER_AT_ONCE",
     "MONITORING_INTERRUPTED",
     "ABUSIVE_INPUT",
     "PROMPT_INJECTION_ATTEMPT",
 }
 #: Removed on 2026-12-28 or before; a stored row is skipped by the report.
-#: The two second-voice identifiers were dropped by register W-129.
+#: The two second-voice identifiers were dropped by register W-129, the
+#: whole-answer one on 2027-01-01 (a spoken answer arrives at once).
 REMOVED = {
+    "WHOLE_ANSWER_AT_ONCE",
     "INTEGRITY_CHECK_FAILED",
     "DEVICE_PAUSE_LIMIT_EXCEEDED",
     "DEVICE_RECOVERY_TIMED_OUT",
@@ -81,8 +82,7 @@ def test_the_conduct_events_are_server_only_and_never_shown() -> None:
 
 def test_every_entry_belongs_to_exactly_one_group() -> None:
     groups = {
-        catalog.GROUP_SCREEN, catalog.GROUP_ANSWERS,
-        catalog.GROUP_SYSTEM, catalog.GROUP_NOT_SHOWN,
+        catalog.GROUP_SCREEN, catalog.GROUP_SYSTEM, catalog.GROUP_NOT_SHOWN,
     }
     for spec in catalog.CATALOG.values():
         assert spec.group in groups, spec.event_type

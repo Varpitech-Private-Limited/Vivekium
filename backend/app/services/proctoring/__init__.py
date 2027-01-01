@@ -9,7 +9,6 @@ Package map, in pipeline order:
     state.py       the shared state on `core/kv.py`: the merge window, the
                    once-per-session markers, the page that last heartbeated
     ingestion.py   batch ingestion, the heartbeat, a second device
-    behaviour.py   whether a whole answer appeared at once
     phrasing.py    the sentences the employer and the candidate read
     report.py      the notes and the V-HINT Analysis join
 

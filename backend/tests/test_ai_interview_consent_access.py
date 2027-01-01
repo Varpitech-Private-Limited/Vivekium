@@ -41,9 +41,13 @@ def test_the_start_screen_is_the_build_documents_text_with_the_audio_consent() -
     assert len(terms.statements) == 8
     assert assessment_consent.SHARING_TEXT in terms.statements
     assert "Please keep 90 minutes free. Many conversations can end earlier." in terms.statements
-    # The voice consent is its own tick since 2026-12-30 (owner).
-    assert "You may speak or type." in terms.statements
-    assert not any("voice" in line for line in terms.statements)
+    # The owner's words about the browser (2027-01-01); the voice consent is
+    # still its own tick.
+    assert (
+        "You may speak or type. If you speak, your browser changes your voice into text. Depending on "
+        "your device, this happens on your computer or through the speech service of Google (Chrome) or "
+        "Apple (Safari), under their terms. Vivekium receives and stores only the text."
+    ) in terms.statements
     # The second-voice check is dropped (register W-129).
     assert terms.statements[-1] == (
         "Please answer in your own words, on one device, and stay on this screen. We note if "
@@ -55,7 +59,7 @@ def test_the_start_screen_is_the_build_documents_text_with_the_audio_consent() -
         settings.assessment_consent_version,
         settings.assessment_terms_version,
         settings.assessment_privacy_policy_version,
-    ) == ("2026-12-30.1", "2026-12-30", "2026-12-30")
+    ) == ("2027-01-01.1", "2027-01-01", "2027-01-01")
     assert assessment_consent.SHARING_VERSION == 3
 
 
@@ -81,13 +85,13 @@ async def test_an_old_tick_is_asked_again_and_the_row_is_updated_in_place(candid
         with cw.client(candidate) as http:
             shown = http.get(url)
             unticked = http.post(url, json={"agreed": False})
-            accepted = http.post(url, json={"agreed": True})
+            accepted = http.post(url, json=cw.agreed())
         assert shown.status_code == 200, shown.text
         body = shown.json()
         assert body["consented"] is False
         assert body["consent"]["checkbox_label"] == LABEL
         assert body["consent"]["statements"] == list(assessment_consent.terms_for().statements)
-        assert body["consent"]["consent_version"] == "2026-12-30.1"
+        assert body["consent"]["consent_version"] == "2027-01-01.1"
         assert unticked.status_code == 422
         assert accepted.status_code == 200 and accepted.json()["consented"] is True
         rows = await cw.committed(
@@ -96,7 +100,7 @@ async def test_an_old_tick_is_asked_again_and_the_row_is_updated_in_place(candid
             "FROM assessment_consents WHERE job_candidate_link_id = :l",
             l=str(world.link),
         )
-        assert [tuple(row) for row in rows] == [("2026-12-30.1", "consented", 3)]
+        assert [tuple(row) for row in rows] == [("2027-01-01.1", "consented", 3)]
         await _require(factory, world)
     finally:
         await cw.cleanup(factory, world)
@@ -239,7 +243,7 @@ async def test_a_withdrawal_closes_the_consent_and_a_new_tick_never_reopens_vide
         )
         # One client for both ticks: the app's pool lives on the client's loop.
         with cw.client(candidate) as http:
-            assert http.post(url, json={"agreed": True}).status_code == 200
+            assert http.post(url, json=cw.agreed()).status_code == 200
             await in_scope(lambda s: report_access.withdraw(
                 s, link_id=world.link, candidate_id=candidate.candidate_id,
             ))
@@ -250,7 +254,7 @@ async def test_a_withdrawal_closes_the_consent_and_a_new_tick_never_reopens_vide
                 l=str(world.link),
             )
             assert [tuple(row) for row in words] == [("withdrawn", True)]
-            assert http.post(url, json={"agreed": True}).status_code == 200
+            assert http.post(url, json=cw.agreed()).status_code == 200
         shared = await in_scope(lambda s: report_access.load_sharing(s, world.link))
         assert (shared.read, shared.download) == (None, None)
     finally:

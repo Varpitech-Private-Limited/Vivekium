@@ -235,15 +235,14 @@ class Tab:
             self.ready()
 
     def respond(
-        self, answer: str, *, turn_seq: int | None = None, input: str = "typed", press_ready: bool = True,
-        **extra,
+        self, answer: str, *, turn_seq: int | None = None, press_ready: bool = True, **extra,
     ):
         seq = turn_seq if turn_seq is not None else self.view["turn_seq"]
         if press_ready:
             self._open(seq)
         response = self.http.post(
             f"{BASE}/conversations/{self.world.conversation}/respond",
-            json={"turn_seq": seq, "answer": answer, "input": input, **extra},
+            json={"turn_seq": seq, "answer": answer, **extra},
         )
         if response.status_code == 200:
             self.view = response.json()

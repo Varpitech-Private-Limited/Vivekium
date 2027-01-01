@@ -7,7 +7,8 @@ Every field is a sentence, a list of sentences or a table of sentences, from
 `phrasing.py`; the only digits are the clock times in the date line and the
 activity log, which this module renders itself. Only the facts the owner
 asked for are shown (owner, 2026-12-28): time away from the screen, paste
-attempts, a second device, a whole answer appearing at once, and any stretch that could not be checked. The notes never change a grade.
+attempts, a second device, and any stretch that could not be checked. The
+notes never change a grade.
 
 WHAT COUNTS AS AN OCCURRENCE
 ----------------------------
@@ -16,12 +17,12 @@ times, for forty-seven seconds in total." Leaving full screen and leaving the
 window are one fact, and one act inside the merge window counts once while its
 seconds still count (`ingestion.NOTE_SAME_ACT`).
 
-ROWS OF SESSIONS BEFORE 2026-12-28 ARE READ SAFELY. A stored identifier this
+ROWS OF EARLIER SESSIONS ARE READ SAFELY. A stored identifier this
 catalog no longer has (the camera, face, identity, device-pause, fast-typing
-and pointer identifiers, and the second-voice identifiers dropped by register
-W-129, among others) is SKIPPED: never shown, never an error. Two are mapped
-onto the fact they always were: `QUICK_ANSWER_AFTER_GAP` and `LOW_TYPED_RATIO`
-onto `WHOLE_ANSWER_AT_ONCE`.
+and pointer identifiers, the second-voice identifiers dropped by register
+W-129, and the whole-answer ones dropped on 2027-01-01, among others) is
+SKIPPED: never shown, never an error. Notes already written keep the sentences
+they were written with (`answer_patterns`).
 
 GAPS ARE STATED. A heartbeat gap or the page's checks stopping is a sentence
 and sets `monitoring_was_incomplete`, because notes that were blind for a
@@ -78,12 +79,9 @@ __all__ = [
 #: report and a schedule cannot drift into two different days.
 REPORT_TIMEZONE = config.PLATFORM_TIMEZONE
 
-#: Identifiers that read as one fact fold into one sentence; the last two
-#: are identifiers of sessions before 2026-12-28.
+#: Identifiers that read as one fact fold into one sentence.
 _FAMILY: dict[str, str] = {
     "FULLSCREEN_EXITED": "WINDOW_FOCUS_LOST",
-    "QUICK_ANSWER_AFTER_GAP": "WHOLE_ANSWER_AT_ONCE",
-    "LOW_TYPED_RATIO": "WHOLE_ANSWER_AT_ONCE",
 }
 
 #: Server notes under which a stored event repeats an act already counted.
@@ -221,20 +219,13 @@ def compose(
     started = ps.started_at or ps.consented_at
     shown = [event for event in events if event.shown]
     findings = _fold(shown)
-    groups: dict[str, list[str]] = {
-        catalog.GROUP_SCREEN: [],
-        catalog.GROUP_ANSWERS: [],
-    }
+    screen: list[str] = []
     gaps = _gap_sentences(shown)
     for finding in findings:
         if finding.group == catalog.GROUP_SYSTEM:
             gaps.append(finding.sentence)
         else:
-            groups[finding.group].append(finding.sentence)
-    facts = [line for lines in groups.values() for line in lines]
-    for key, sentences in groups.items():
-        if not sentences:
-            groups[key] = [phrasing.NO_ISSUES]
+            screen.append(finding.sentence)
 
     activity = [
         {
@@ -247,17 +238,14 @@ def compose(
         }
         for event in sorted(shown, key=lambda e: e.occurred_at)
     ]
-    summary = facts[:2] + gaps[:2] or [phrasing.NO_EVENTS_AT_ALL]
+    summary = screen[:2] + gaps[:2] or [phrasing.NO_EVENTS_AT_ALL]
     return {
         "candidate": candidate_name,
         "assessment": assessment_name,
         "date_line": _date_line(started, ps.ended_at, zone),
         "outcome": phrasing.outcome_sentence(ps.outcome),
         "summary": " ".join(summary),
-        "findings": {
-            "screen_browser": groups[catalog.GROUP_SCREEN],
-            "answer_patterns": groups[catalog.GROUP_ANSWERS],
-        },
+        "findings": {"screen_browser": screen or [phrasing.NO_ISSUES]},
         "activity_log": activity,
         "closing": phrasing.CLOSING,
         "monitoring_was_incomplete": bool(gaps),

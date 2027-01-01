@@ -5,8 +5,8 @@ FACTS, IN PLAIN WORDS
 ---------------------
 The notes say what happened and nothing about what it means: how many times
 the candidate left the screen and for how many seconds, how many times they
-tried to paste, whether a second device was noticed, whether a whole answer appeared at once. No sentence judges the candidate,
-none says a rule was broken, none was a warning to them, and none changes a
+tried to paste, whether a second device was noticed. No sentence judges the
+candidate, none says a rule was broken, none was a warning to them, and none changes a
 grade. `FORBIDDEN_WORDS` lists the words no sentence here may carry, and
 `tests/test_proctoring_phrasing.py` and `tests/test_conversation_notes_sweep.py`
 read every sentence this module can produce against it.
@@ -175,7 +175,6 @@ _FINDINGS: dict[str, str] = {
         "The conversation was open on a second device or in a second browser "
         "window at the same time."
     ),
-    "WHOLE_ANSWER_AT_ONCE": "A whole answer appeared at once{repeated}.",
     "MONITORING_INTERRUPTED": (
         "The page stopped reporting for {seconds}, so that stretch was not checked."
     ),
@@ -196,7 +195,6 @@ def finding_sentence(event_type: str, *, times: int, duration_ms: int | None) ->
         times=count_word(times),
         seconds=seconds_phrase(duration_ms),
         in_total=" in total" if times > 1 else "",
-        repeated=f", {count_word(times)}" if times > 1 else "",
     )
 
 
@@ -206,7 +204,6 @@ _ACTIVITY: dict[str, str] = {
     "BLOCKED_ACTION_ATTEMPTED": "Tried to paste text",
     "MULTIPLE_DISPLAYS_DETECTED": "A second screen was connected",
     "SECOND_DEVICE_DETECTED": "Open on a second device or window",
-    "WHOLE_ANSWER_AT_ONCE": "A whole answer appeared at once",
     "MONITORING_INTERRUPTED": "The page stopped reporting",
     "INTEGRITY_CHECK_WARNING": "The page's checks stopped and recovered",
 }

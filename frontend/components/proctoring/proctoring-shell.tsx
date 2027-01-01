@@ -27,6 +27,7 @@
 import * as React from "react";
 import Link from "next/link";
 
+import { BrowserPanel } from "@/components/assessment/browser-panel";
 import { MonitoringIndicator } from "@/components/proctoring/monitoring-indicator";
 import { ProctoringProvider } from "@/components/proctoring/proctoring-context";
 import { ConsentScreen } from "@/components/proctoring/consent-screen";
@@ -63,9 +64,12 @@ const NO_HOOKS: ProctoringFieldHooks = {
 
 export function ProctoringShell({
   linkId,
+  voiceAgreed = false,
   children,
 }: {
   linkId: string;
+  /** The candidate ticked the voice consent on this page. */
+  voiceAgreed?: boolean;
   children: React.ReactNode;
 }) {
   const [phase, setPhase] = React.useState<Phase>("consenting");
@@ -140,7 +144,7 @@ export function ProctoringShell({
     setCheckError(null);
     outcome.current = null;
     try {
-      const result = await runSystemCheck(() => fetchClientConfig(linkId));
+      const result = await runSystemCheck(() => fetchClientConfig(linkId), voiceAgreed);
       outcome.current = result;
       setRows(result.rows);
     } catch (error) {
@@ -152,7 +156,7 @@ export function ProctoringShell({
       running.current = false;
       setChecking(false);
     }
-  }, [config, linkId]);
+  }, [config, linkId, voiceAgreed]);
 
   /**
    * The check runs when the phase reaches it AND the thresholds have arrived,
@@ -249,21 +253,7 @@ export function ProctoringShell({
   }, [endedMessage, finish, leaving, phase, session]);
 
   if (browserRefused !== null) {
-    return (
-      <div className="mx-auto max-w-2xl" data-testid="unsupported-browser">
-        <Card>
-          <CardHeader>
-            <CardTitle>Open this interview in Chrome or Microsoft Edge</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <p className="text-sm">{browserRefused}</p>
-            <Button variant="outline" asChild>
-              <Link href="/portal/applications">Back to Applied Jobs</Link>
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-    );
+    return <BrowserPanel refused={browserRefused} />;
   }
 
   if (phase === "consenting") {

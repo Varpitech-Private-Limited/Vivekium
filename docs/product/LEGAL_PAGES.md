@@ -83,7 +83,7 @@ In a separate commit for the company's lawyer, who has not reviewed it (O-L1); r
 
 ## 8. The start screen (2026-12-28)
 
-**Status:** released (2026-12-28; the voice tick 2026-12-30). **Legal review:** needed (O-L1; the build document of 27 December 2026, section 14, says a lawyer approves the start screen before real candidates use it). The start screen of the Final Build Document (section 5) replaces the W-106 assessment terms. Its text is `assessment_consent_text` in `backend/app/core/config.py`, word for word, with consent version `2026-12-30.1` (its last sentence lost the second voice, W-129: "We note if you leave the screen or paste text."; on 2026-12-30 its voice sentence moved to its own tick); the first checkbox reads "I agree, and the answers will be my own." The second, never ticked in advance and not needed to continue, is the voice consent in the owner's words: "I agree that, if I speak, my voice will be changed into text and then deleted automatically. The text will be used as my answer for this job." It is recorded in the consent catalogue as `assessment_audio` (version 2) with its time; without it the candidate types ([../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md) section 8). Terms 6 still says agreeing to the Terms consents to the voice; that sentence is for the lawyer to align (O-L1). The screen says only what is noted (leaving the screen, pasting text, another voice); it makes no claim that conduct changes a result, because nothing does (owner, 2026-12-28). The Terms of Service and Privacy Policy are named under the checkbox. The W-106 text it replaces: [../history/assessment-terms-w106.md](../history/assessment-terms-w106.md).
+**Status:** released (2026-12-28; the voice tick 2026-12-30); the voice words of section 13 are built, not yet released. **Legal review:** needed (O-L1; the build document of 27 December 2026, section 14, says a lawyer approves the start screen before real candidates use it). The start screen of the Final Build Document (section 5) replaces the W-106 assessment terms. Its text is `assessment_consent_text` in `backend/app/core/config.py`, word for word, with consent version `2027-01-01.1` (its last sentence lost the second voice, W-129: "We note if you leave the screen or paste text."; on 2026-12-30 its voice sentence moved to its own tick); the first checkbox reads "I agree, and the answers will be my own." The second, never ticked in advance and not needed to continue, is the voice consent, in the words of section 13. It is recorded in the consent catalogue as `assessment_audio` (version 3) with its time; without it the candidate types ([../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md) section 8). Terms 6 still says agreeing to the Terms consents to the voice; that sentence is for the lawyer to align (O-L1). The screen says only what is noted (leaving the screen, pasting text); it makes no claim that conduct changes a result, because nothing does (owner, 2026-12-28). The Terms of Service and Privacy Policy are named under the checkbox. The W-106 text it replaces: [../history/assessment-terms-w106.md](../history/assessment-terms-w106.md).
 
 ## 10. Audio only, 2026-12-28 (owner order)
 
@@ -119,7 +119,7 @@ No price, refund term or commercial term changes. Removal of inactive profiles i
 
 ## 12. Records the hiring company keeps, 2026-12-29 (owner change document, A5 and A6)
 
-**Legal review:** needed (O-L1). Effective date of both pages 30 December 2026; `assessment_privacy_policy_version` and `assessment_terms_version` `2026-12-30`, and `assessment_consent_version` `2026-12-30.1` because it is dated no earlier than the pages it names (`tests/test_legal_versions_match.py`), so an assessment not yet started asks for agreement again.
+**Legal review:** needed (O-L1). Effective date of both pages 30 December 2026; `assessment_privacy_policy_version` and `assessment_terms_version` `2026-12-30`, and `assessment_consent_version` `2026-12-30.1` (moved again on 2027-01-01, section 13) because it is dated no earlier than the pages it names (`tests/test_legal_versions_match.py`), so an assessment not yet started asks for agreement again.
 
 | Place | Change |
 |---|---|
@@ -130,3 +130,12 @@ No price, refund term or commercial term changes. Removal of inactive profiles i
 
 The product's 30-day deletion still removes background verification until the product lane's B1 change lands; the Privacy text describes the owner's decided rule.
 
+## 13. The browser changes the voice into text, 2027-01-01 (owner order)
+
+**Legal review:** needed (O-L1). Effective date of both pages 1 January 2027; the server's versions follow (`2027-01-01`, consent `2027-01-01.1`), so an assessment not yet started asks for agreement again. The sentence everywhere: "If you speak, your browser changes your voice into text. Depending on your device, this happens on your computer or through the speech service of Google (Chrome) or Apple (Safari), under their terms. Vivekium receives and stores only the text."
+
+| Place | Change |
+|---|---|
+| Terms 6 | The speech providers (Sarvam AI, Amazon Web Services) and the deletion of the voice go; the sentence above replaces them in the speech paragraph and the audio consent. An assessment that ends after a lost connection no longer says the voice is deleted, as Vivekium never has it |
+| Privacy 1 and 7 | The same: no speech provider of Vivekium, no voice received, the text kept as the answer |
+| Start screen | "You may speak or type." is followed by the sentence, and the voice tick (section 8) is "I agree to use my voice on these terms." and the sentence |

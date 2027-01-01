@@ -859,7 +859,7 @@ def _conversation(report: VHintReport) -> list[Any]:
         said = (_paras(item.answer, "body")[:-1] if item.answer is not None
                 else [_p(f"Private answer. Topic for discussion: {item.private_topic}.", "muted")])
         cards.append(_panel([
-            _p(f"{item.ref}. {item.kind} \u00b7 {item.mode}", "tag"), Spacer(1, 0.6 * mm),
+            _p(" \u00b7 ".join(part for part in (f"{item.ref}. {item.kind}", item.mode) if part), "tag"), Spacer(1, 0.6 * mm),
             *_paras(item.question, "value")[:-1], Spacer(1, 1 * mm), *said,
         ]))
     rest: list[Any] = []

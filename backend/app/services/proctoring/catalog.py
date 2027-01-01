@@ -2,23 +2,27 @@
 
 ONLY FACTS ARE NOTED (owner, 2026-12-28, build document section 5, "Fair
 checks, without a camera"): times and seconds away from the screen, paste
-attempts, a second device and a whole answer appearing at once. A note never changes a grade and never ends the conversation, so there
-is no consequence path any more: no warning, no counter, no termination. Fast
-typing is fine and is not noted.
+attempts and a second device. A note never changes a grade and never ends the
+conversation, so there is no consequence path any more: no warning, no
+counter, no termination.
+
+HOW THE WORDS WERE MADE IS NOT NOTED (owner, 2027-01-01). The browser writes a
+spoken answer into the same box at once, so an answer that arrives whole says
+nothing; that note and its typing timings are gone.
 
 NO CAMERA. Nothing here is seen by a camera; the camera, face, identity and
 device-pause identifiers of sessions before are not in this catalog, and
-neither is the second-voice identifier (dropped, register W-129). A row an
+neither are the second-voice identifier (dropped, register W-129) and the
+whole-answer one. A row an
 older session stored under one of them is skipped by the report
 (`report._fold`), never shown and never an error.
 
 WHO SENDS WHAT
 --------------
 The browser sends what only the browser can see: leaving the screen, a paste
-it refused, a second screen, its own checks stopping. The server derives what only the server can know: a
-second device (two pages heartbeating for one session at once), a whole answer
-appearing at once (from the answer field's timings), a heartbeat gap, and the
-interviewer's two conduct records. `client_emittable` says which; an event a
+it refused, a second screen, its own checks stopping. The server derives what
+only the server can know: a second device (two pages heartbeating for one
+session at once), a heartbeat gap, and the interviewer's two conduct records. `client_emittable` says which; an event a
 client sends under a server identifier is refused at ingestion.
 
 These identifiers are INTERNAL. None reaches a client; the notes speak in
@@ -39,7 +43,6 @@ __all__ = [
     "PASTE_ACTIONS",
     "CONDUCT_EVENTS",
     "GROUP_SCREEN",
-    "GROUP_ANSWERS",
     "GROUP_SYSTEM",
     "GROUP_NOT_SHOWN",
     "CLIENT_RATE_LIMIT_PER_MINUTE",
@@ -52,7 +55,6 @@ PATH_NOTED = "C"
 
 #: The notes groups. Each event belongs to exactly one.
 GROUP_SCREEN = "screen_browser"
-GROUP_ANSWERS = "answer_patterns"
 #: Gaps in what could be checked: stated so the notes never read as complete
 #: for a stretch nothing was checked.
 GROUP_SYSTEM = "system"
@@ -81,8 +83,6 @@ _ENTRIES: tuple[EventSpec, ...] = (
     # two places at once (`ingestion.heartbeat`).
     EventSpec("MULTIPLE_DISPLAYS_DETECTED", GROUP_SCREEN, client_emittable=True),
     EventSpec("SECOND_DEVICE_DETECTED", GROUP_SCREEN, client_emittable=False),
-    # A whole answer appeared at once (`behaviour.evaluate`).
-    EventSpec("WHOLE_ANSWER_AT_ONCE", GROUP_ANSWERS, client_emittable=False),
     # Gaps: the page's own checks stopped and recovered, or the heartbeat
     # stopped for a while.
     EventSpec("INTEGRITY_CHECK_WARNING", GROUP_SYSTEM, client_emittable=True),

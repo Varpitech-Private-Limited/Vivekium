@@ -19,16 +19,15 @@ def test_bold_in_an_email_carries_a_real_style_attribute():
 
 
 def test_an_integrity_finding_never_stacks_two_verbs():
-    # Every noted fact today (the typing and pointer facts went with the camera,
-    # 2026-12-28; their stored rows fold into "A whole answer appeared at once").
+    # Every noted fact today.
     for event in phrasing._FINDINGS:
         for times in (1, 10):
             sentence = phrasing.finding_sentence(event, times=times, duration_ms=None)
             assert " was contained " not in sentence and " were contained " not in sentence
             assert " was showed " not in sentence and " were showed " not in sentence
     assert phrasing.finding_sentence(
-        "WHOLE_ANSWER_AT_ONCE", times=10, duration_ms=None
-    ) == "A whole answer appeared at once, ten times."
+        "BLOCKED_ACTION_ATTEMPTED", times=10, duration_ms=None
+    ) == "Tried to paste text into an answer ten times."
 
 
 def test_a_blocked_offer_is_a_409_that_says_why_never_a_500():

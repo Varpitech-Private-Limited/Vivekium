@@ -30,11 +30,6 @@ class ProctoringConfig:
     heartbeat_interval_seconds: int
     heartbeat_gap_seconds: int
     attempt_merge_seconds: int
-    quick_answer_gap_seconds: int
-    quick_answer_min_chars: int
-    quick_answer_max_seconds: int
-    low_ratio_min_length: int
-    low_ratio_threshold: float
     mouse_sample_hz: int
     max_keystroke_samples: int
     event_batch_max: int

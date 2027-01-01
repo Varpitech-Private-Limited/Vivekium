@@ -58,6 +58,9 @@ async function removeFailed() {
 }
 const left = () => balance(getState().workspaces.find((item) => item.companyId === "co-northwind"));
 
+/** What the start screen posts: the tick and the version of its words. */
+const AGREED = { agreed: true, voice_agreed: false, consent_version: TERMS.consent_version, voice_version: TERMS.voice_version };
+
 const LONG =
   "When I led the payments project we decided to rebuild the data system so that customers got their results faster. I set up testing, planned the release with the team and measured the results each week, because the business needed proof.";
 const words = (count: number) => Array.from({ length: count }, (_, index) => (index === 0 ? "I" : "worked")).join(" ");
@@ -69,7 +72,7 @@ async function begin(level?: string): Promise<Out> {
       seedCycles(draft);
     });
   }
-  await call("POST", `${LINKS}/consent`, { agreed: true });
+  await call("POST", `${LINKS}/consent`, AGREED);
   await removeFailed();
   await call("GET", `${LINKS}/readiness`);
   vi.advanceTimersByTime(5_000);
@@ -78,7 +81,7 @@ async function begin(level?: string): Promise<Out> {
 }
 
 const respond = (out: Out, answer: string, turn = out.turn_seq) =>
-  call("POST", `/api/v2/assessments/conversations/${out.conversation_id}/respond`, { turn_seq: turn, answer, input: "typed" });
+  call("POST", `/api/v2/assessments/conversations/${out.conversation_id}/respond`, { turn_seq: turn, answer });
 
 /** Past the one wait for a question written live, when there is one. */
 async function pass(out: Out): Promise<Out> {
@@ -160,9 +163,21 @@ describe("before the clock", () => {
     expect((await call("POST", `${LINKS}/consent`, { agreed: false })).status).toBe(422);
   });
 
+  it("refuses a tick for other words and records nothing, as the server does", async () => {
+    for (const other of [{ consent_version: "2026-12-30.1" }, { consent_version: undefined }, { voice_agreed: true, voice_version: 2 }]) {
+      const refused = await call<{ detail: { code: string } }>("POST", `${LINKS}/consent`, { ...AGREED, ...other });
+      expect(refused.status).toBe(409);
+      expect(refused.body.detail.code).toBe("consent_changed");
+    }
+    expect((await call<{ consented: boolean }>("GET", `${LINKS}/consent`)).body.consented).toBe(false);
+    expect((await call<{ consented: boolean }>("POST", `${LINKS}/consent`, { ...AGREED, voice_agreed: true })).body.consented).toBe(true);
+    // Past the consent, a page that is behind is never asked again.
+    expect((await call("POST", `${LINKS}/consent`, { agreed: true })).status).toBe(200);
+  });
+
   it("needs the consent, then prepares, then a monitored session", async () => {
     expect((await call("GET", `${LINKS}/readiness`)).status).toBe(409);
-    await call("POST", `${LINKS}/consent`, { agreed: true });
+    await call("POST", `${LINKS}/consent`, AGREED);
     expect((await call<{ state: string }>("GET", `${LINKS}/readiness`)).body.state).toBe("waiting_projects");
     await removeFailed();
     expect((await call<{ state: string }>("GET", `${LINKS}/readiness`)).body.state).toBe("preparing");
@@ -240,11 +255,10 @@ describe("one turn at a time", () => {
     expect((await respond(out, "   ")).status).toBe(422);
   });
 
-  it("offers no voice: the stream is refused and the mic stays hidden", async () => {
+  it("offers no voice, and takes the page's report that voice failed", async () => {
     const out = await begin();
-    expect(out.voice_input_available).toBe(false);
-    expect((await call("POST", `/api/v2/assessments/conversations/${out.conversation_id}/voice/stream`)).status).toBe(404);
-    expect((await call("POST", `/api/v2/assessments/conversations/${out.conversation_id}/voice/limit`, { reason: "aws_limit" })).status).toBe(204);
+    expect(out).toMatchObject({ voice_input_available: false, voice_terms: [] });
+    expect((await call("POST", `${LINKS}/voice-failures`, { code: "network", browser: "chrome" })).status).toBe(204);
   });
 });
 
@@ -348,6 +362,9 @@ describe("the end", () => {
       ["POST", `/api/v2/assessments/conversations/conv-${LINK}/recording/segments`],
       ["POST", `/api/v2/report-access/me/links/${LINK}/withdraw`],
       ["POST", `/api/v2/assessments/conversations/conv-${LINK}/voice/begin`],
+      ["POST", `/api/v2/assessments/conversations/conv-${LINK}/voice/stream`],
+      ["POST", `/api/v2/assessments/conversations/conv-${LINK}/voice/limit`],
+      ["GET", `/api/v2/assessments/conversations/conv-${LINK}/voice-review`],
       ["POST", `/api/v2/assessments/videos/recordings/rec-1/retry`],
       ["GET", `/api/v1/videos/links/${LINK}`],
       ["POST", `/api/v1/videos/links/${LINK}/preview`],

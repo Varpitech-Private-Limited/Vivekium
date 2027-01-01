@@ -24,7 +24,7 @@ vi.mock("next/link", () => ({
 
 const LABEL = "I agree, and the answers will be my own.";
 const VOICE =
-  "I agree that, if I speak, my voice will be changed into text and then deleted automatically. The text will be used as my answer for this job.";
+  "I agree to use my voice on these terms. Vivekium receives and stores only the text.";
 const TEXT =
   "Please take your time and answer with real examples: what happened, what you did, why, and the result.\n" +
   "Please keep 90 minutes free. Many conversations can end earlier.\n" +
@@ -38,6 +38,7 @@ function terms(overrides: Partial<AssessmentConsentTerms> = {}): AssessmentConse
     statements: [],
     checkbox_label: LABEL,
     voice_checkbox_label: VOICE,
+    voice_version: 3,
     consent_version: "2026-12-30",
     privacy_policy_version: "2026-12-28",
     terms_version: "2026-12-28.2",

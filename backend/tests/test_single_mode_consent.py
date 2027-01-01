@@ -43,7 +43,7 @@ def test_the_consent_is_one_agreement_to_the_terms_and_privacy_policy() -> None:
     terms of the AI interview, one statement on each line."""
     settings = get_settings()
     text = settings.assessment_consent_text
-    assert settings.assessment_consent_version == "2026-12-30.1"
+    assert settings.assessment_consent_version == "2027-01-01.1"
     assert CHECKBOX_LABEL == "I agree, and the answers will be my own."
     assert SHARING_TEXT in text.splitlines()
     assert chr(8212) not in text + CHECKBOX_LABEL
@@ -66,7 +66,7 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
             )
             accepted = http.post(
                 f"{cw.BASE}/conversations/links/{world.link}/consent",
-                json={"agreed": True},
+                json=cw.agreed(),
             )
             started = http.post(f"{iw.BASE}/conversations/links/{world.link}/start")
 
@@ -74,12 +74,12 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
         body = shown.json()
         assert body["consented"] is False
         assert body["consent"]["text"] == get_settings().assessment_consent_text
-        assert body["consent"]["consent_version"] == "2026-12-30.1"
+        assert body["consent"]["consent_version"] == "2027-01-01.1"
         assert body["consent"]["statements"] == list(terms_for().statements)
         assert body["consent"]["checkbox_label"] == CHECKBOX_LABEL
         assert "mode" not in body and "modes" not in body
         assert set(body["consent"]) == {
-            "text", "statements", "checkbox_label", "voice_checkbox_label", "consent_version",
+            "text", "statements", "checkbox_label", "voice_checkbox_label", "voice_version", "consent_version",
             "privacy_policy_version", "terms_version",
         }
         assert unticked.status_code == 422
@@ -99,7 +99,7 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
         )
         assert [
             (row.assessment_mode, row.consent_version, row.report_download) for row in consents
-        ] == [("conversational", "2026-12-30.1", "consented")]
+        ] == [("conversational", "2027-01-01.1", "consented")]
         # No per-item Stage B list, and the voice tick was not given: nothing
         # is recorded in the catalogue (owner, 2026-12-30).
         stage_b = await cw.committed(
@@ -120,7 +120,7 @@ async def test_everything_the_row_records_as_given_was_stated_on_the_screen(cand
         with iw.client(candidate) as http:
             url = f"{cw.BASE}/conversations/links/{world.link}/consent"
             shown = http.get(url).json()["consent"]
-            assert http.post(url, json={"agreed": True}).status_code == 200
+            assert http.post(url, json=cw.agreed()).status_code == 200
         [row] = await cw.committed(
             factory, "SELECT * FROM assessment_consents WHERE conversation_id = :c", c=str(world.conversation)
         )

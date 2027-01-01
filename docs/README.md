@@ -115,7 +115,8 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 |---|---|
 | [HOW_A_CHANGE_REACHES_PRODUCTION.md](architecture/HOW_A_CHANGE_REACHES_PRODUCTION.md) | One page, with a diagram: from a commit to production and back |
 | [ALARM_RUNBOOK.md](operations/ALARM_RUNBOOK.md) | What each production alarm means, the first check and how to stop the harm |
-| [TRANSCRIBE_STREAMING.md](operations/TRANSCRIBE_STREAMING.md) | Voice streaming: what runs, the quota and its increase request, the `voice_stream_limit_hit` alarm, the budget alert, the AI services opt-out policy |
+| [TRANSCRIBE_STREAMING.md](operations/TRANSCRIBE_STREAMING.md) | The old voice streaming, kept until release 2: what runs, the quota and its increase request, the `voice_stream_limit_hit` alarm, the budget alert, the AI services opt-out policy |
+| [VOICE_RELEASE_2_REMOVAL.md](operations/VOICE_RELEASE_2_REMOVAL.md) | What release 2 of the voice change deletes, file by file, and when it may run (decided, pending) |
 | [ASSESSMENT_RUNBOOK.md](operations/ASSESSMENT_RUNBOOK.md) | The assessment's background work: each failure in the logs, its alarms, dead-letter queues and re-drive, the paper sweep, the AI check, rollback and migrations 0165 to 0168 |
 | [DEPLOY_AWS.md](operations/DEPLOY_AWS.md) | Releasing to production: the release workflow step by step, the other workflows, rollback, secrets |
 | [EMAIL_DELIVERY.md](operations/EMAIL_DELIVERY.md) | Google Admin setup, release, rollback and troubleshooting of platform email |
@@ -140,6 +141,8 @@ Dated measurements from earlier releases are in [history/README.md](history/READ
 |---|---|
 | [VERIFICATION_RESULTS.md](verification/VERIFICATION_RESULTS.md) | Live vendor runs that succeeded, with dates |
 | [VERIFICATION_PENDING.md](verification/VERIFICATION_PENDING.md) | What remains unproven, stated plainly |
+| [VOICE_BROWSER_RESEARCH_2027-01-01.md](verification/VOICE_BROWSER_RESEARCH_2027-01-01.md) | What Chrome and Safari do when they turn speech into text, from their own sources, each fact marked verified or not, 2027-01-01 |
+| [VOICE_MIC_TEST_SHEET.md](verification/VOICE_MIC_TEST_SHEET.md) | The microphone test a person does in Chrome on Windows, Chrome on a Mac and Safari on a Mac. Not done yet |
 | [LEADERSHIP_RELEASE_2026-12-20.md](verification/LEADERSHIP_RELEASE_2026-12-20.md) | The release of three-field leader input, departments first and the internal skill matrix (W-54 to W-56) |
 | [WALKTHROUGH_RELEASE_2026-12-21.md](verification/WALKTHROUGH_RELEASE_2026-12-21.md) | The release of the owner walkthrough of 2026-12-21 and the incident fixes (W-57 to W-71) |
 | [DEMO_IS_THE_PRODUCT_RELEASE_2026-12-22.md](verification/DEMO_IS_THE_PRODUCT_RELEASE_2026-12-22.md) | The demo runs the product: release and live check, 2026-12-22 |
@@ -149,6 +152,7 @@ Dated measurements from earlier releases are in [history/README.md](history/READ
 | [ASSESSMENT_RELEASE_2026-12-24.md](verification/ASSESSMENT_RELEASE_2026-12-24.md) | The 30 question paper, readiness, projects, V-HINT report 4.0 and the demo (W-89 to W-99): release and live check, 2026-12-24 |
 | [FINAL_BUILD_RELEASE_2026-12-28.md](verification/FINAL_BUILD_RELEASE_2026-12-28.md) | The Final Build Document release (W-115 to W-125, PR 229): release, live checks and what was not checked, 2026-12-28 |
 | [EMAIL_DELIVERY_CHECK_2026-12-30.md](verification/EMAIL_DELIVERY_CHECK_2026-12-30.md) | Undelivered assessment emails: the live email check, what it found, and the release of W-132 to W-137 (PR 235 to 237), 2026-12-30 |
+| [CHANGES_RELEASE_2027-01-01.md](verification/CHANGES_RELEASE_2027-01-01.md) | Release and live check of the website and product changes, W-142 to W-146 (PR 243), 2027-01-01 |
 | [CHANGES_RELEASE_2026-12-30.md](verification/CHANGES_RELEASE_2026-12-30.md) | Release and live check of the website and product changes, W-138 to W-141 (PR 238), 2026-12-30 |
 | [SITE_EDITS_RELEASE_2026-12-26.md](verification/SITE_EDITS_RELEASE_2026-12-26.md) | Insights, office-only demo booking, film v2 and the stage table in Intelligence (W-108 to W-112): release and live checks, 2026-12-26 |
 | [AI_VISIBLE_RELEASE_2026-12-26.md](verification/AI_VISIBLE_RELEASE_2026-12-26.md) | AI work shown as it happens and the V-HINT delay fixed (PRs 225, 227): cause from logs, release, the stuck report rerun live, 2026-12-26 |

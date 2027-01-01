@@ -226,7 +226,7 @@ def split_extras(joined: str, count: int) -> list[str]:
 
 def asked_from(
     items: Sequence[Mapping[str, Any]], skills: Mapping[int, tuple[str | None, str | None]],
-    modes: Mapping[int, str], stored: Mapping[int, tuple[str, str, bool]] | None = None,
+    stored: Mapping[int, tuple[str, str, bool]] | None = None,
     covers: Mapping[int, tuple[str, ...]] | None = None,
 ) -> list[Asked]:
     """The stored questions as the report numbers them: every main question
@@ -256,13 +256,12 @@ def asked_from(
             main_said, held = _screened(answer), False
             extras_said = [_screened(text) for text in shown]
         ref = f"Q{len(out) + 1}"
-        mode = modes.get(number, "Typed")
         kind = _COVERED_KIND.get(_group(covered[0]), "Question") if covered else kinds.get(bucket or "", "Question")
-        out.append(Asked(ref, None if covers else skill, str(item["question"]), answer.strip(), mode,
+        out.append(Asked(ref, None if covers else skill, str(item["question"]), answer.strip(),
                          kind, said=main_said, held=held, covers=covered))
         for follow_up, text, said in zip(follow_ups, shown, extras_said):
             out.append(Asked(f"Q{len(out) + 1}", None if covers else skill, str(follow_up["question"]),
-                             text.strip(), mode, "Follow-up", parent=ref, said=said, held=held,
+                             text.strip(), "Follow-up", parent=ref, said=said, held=held,
                              covers=covered))
     return out
 
@@ -281,7 +280,6 @@ async def _load(
     contract = await assessment_contract.load_contract_for_conversation(session, conversation.id)
     skills: dict[Any, tuple[str | None, str | None]] = {s.id: (s.name, s.bucket) for s in contract.skills}
     by_name = {s.name: s.bucket for s in contract.skills}
-    modes: dict[int, str] = {}
     neutral: dict[int, tuple[str, str, bool]] = {}
     covers: dict[int, tuple[str, ...]] | None = None
     ledger = conversation.coverage_json or None
@@ -295,7 +293,6 @@ async def _load(
         for q in questions:
             record = answers.get(str(q.id))
             stored_json = getattr(record, "answer_json", None) or {}
-            modes[q.ordinal] = "Voice" if stored_json.get("input") in ("voice", "mixed") else "Typed"
             main, extra = interview.answer_text(record)
             neutral[q.ordinal] = (
                 main, extra, stored_json.get(interview.NEEDS_REVIEW) == interview.REVIEW_NOT_ASSESSED,
@@ -326,7 +323,7 @@ async def _load(
         report=report,
         contract=contract,
         conversation=conversation,
-        asked=tuple(asked_from(items, numbered, modes, neutral, covers)),
+        asked=tuple(asked_from(items, numbered, neutral, covers)),
         ledger=ledger if covers is not None else None,
         join_stay_answers=(
             await session.execute(
@@ -442,7 +439,7 @@ def base_payload(source: _Source, outcomes: Sequence[Mapping[str, Any]]) -> dict
             "resume": evidence.FromCandidate(evidence.clean(resume, _RESUME_CHARS)),
         },
         "questions": [
-            {"ref": q.ref, "kind": q.kind, "follows": q.parent, "mode": q.mode,
+            {"ref": q.ref, "kind": q.kind, "follows": q.parent,
              "question": q.question, "answer": _for_model(q)}
             for q in source.asked
         ],
@@ -687,8 +684,7 @@ async def _build(
     started, finished = source.conversation.started_at, source.conversation.completed_at
     minutes = round((finished - started).total_seconds() / 60) if started and finished else None
     notes = sections.notes(
-        source.events, [q.mode for q in source.asked if q.parent is None], minutes, source.conduct,
-        source.flags["extra_time_sentence"],
+        source.events, minutes, source.conduct, source.flags["extra_time_sentence"],
     )
     summary = await _summary(session, base, parts, notes, offers, said, answers)
 

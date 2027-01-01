@@ -48,34 +48,24 @@ describe("CSP and the demo's GitHub reading", () => {
   });
 });
 
-describe("CSP and the spoken-answer stream", () => {
-  const voice = "wss://transcribestreaming.ap-south-1.amazonaws.com:8443";
+describe("CSP and spoken answers", () => {
   const load = async () => {
     const { default: config } = await import("../next.config.js");
-    const rules: Array<{ source: string; has?: unknown; headers: Array<{ key: string; value: string }> }> =
-      await config.headers!();
-    const header = (rule: (typeof rules)[number], key: string) => rule.headers.find((h) => h.key === key)?.value;
-    const product = rules.find((rule) => rule.source === "/:path*" && !rule.has)!;
-    return { rules, header, product };
+    const rules: Array<{ headers: Array<{ key: string; value: string }> }> = await config.headers!();
+    return (key: string) => rules.flatMap(({ headers }) => headers.filter((header) => header.key === key).map(({ value }) => value));
   };
 
-  it("lets the product connect to Amazon Transcribe streaming", async () => {
-    const { header, product } = await load();
-    const connect = header(product, "Content-Security-Policy")!.split("; ").find((d) => d.startsWith("connect-src "))!;
-    expect(connect.split(" ")).toContain(voice);
+  it("lets no page send sound to a speech service", async () => {
+    const policies = (await load())("Content-Security-Policy");
+    expect(policies.length).toBeGreaterThan(2);
+    for (const policy of policies) expect(policy).not.toMatch(/wss:|transcribe|sarvam/i);
   });
 
-  it("keeps the stream out of every demo policy", async () => {
-    const { rules, header, product } = await load();
-    const demos = rules.filter((rule) => rule !== product).map((rule) => header(rule, "Content-Security-Policy")).filter(Boolean);
-    expect(demos.length).toBeGreaterThan(0);
-    for (const policy of demos) expect(policy).not.toContain("transcribestreaming");
-  });
-
-  it("turns the camera off and leaves the microphone to this origin", async () => {
-    const { header, product } = await load();
-    const permissions = header(product, "Permissions-Policy")!.split(", ");
-    expect(permissions).toContain("camera=()");
-    expect(permissions).toContain("microphone=(self)");
+  it("turns the camera off and leaves the microphone and the browser's own recognition to this origin", async () => {
+    const [policy] = (await load())("Permissions-Policy");
+    expect(policy.split(", ")).toEqual(expect.arrayContaining(["camera=()", "microphone=(self)"]));
+    // Left out, it defaults to this origin; written as "()" it would push
+    // every candidate's speech to the browser maker's service.
+    expect(policy).not.toContain("on-device-speech-recognition");
   });
 });

@@ -63,7 +63,7 @@ beforeEach(() => {
     // Every level of answer, one follow-up and one left open.
     const said = ["Fine.", "I built and tested the service with the team.", "I built the release plan with the team, tested it with customers and fixed every issue we found before the deadline, because quality mattered most.", "When I led the project we decided to rebuild the data system so that customers got results faster. I set up testing, planned the release with the team and measured the results each week for the business."];
     const answers: Record<number, AnswerRecord> = Object.fromEntries(
-      interview.questions.slice(0, -1).map(({ position }) => [position, { main: said[position % 4], input: "typed", labels: [position % 4 ? "substantive" : "short"], ...(position % 4 ? {} : { extra: said[3], extraKind: "follow_up" }) }]),
+      interview.questions.slice(0, -1).map(({ position }) => [position, { main: said[position % 4], labels: [position % 4 ? "substantive" : "short"], ...(position % 4 ? {} : { extra: said[3], extraKind: "follow_up" }) }]),
     );
     const at = new Date().toISOString();
     Object.assign(application.assessment, { consentedAt: at, reportDownload: true });

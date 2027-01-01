@@ -69,7 +69,29 @@ aws sqs send-message --queue-url https://sqs.ap-south-1.amazonaws.com/6461455792
 - **A check that keeps failing:** the live model writes something the product would refuse. Candidates are then refused or degraded the same way; read the assessment-task-failed lines and decide on a rollback below.
 - **Not seen by this alarm:** a run that failed before reaching the worker (credentials, a timeout of the invoke). GitHub shows it red.
 
+## Voice failures by browser
+
+The browser's own speech service turns a spoken answer into text, so a failure happens on the candidate's computer. The page reports it (`POST .../links/{link_id}/voice-failures`) and the candidate types on. Nothing pages. Two places hold the count, neither with any text or audio:
+
+- **The table** `telemetry_events`, one row per failure, at most 20 for one application. Per day, browser and code:
+
+  ```sql
+  SELECT date_trunc('day', occurred_at) AS day, payload->>'browser' AS browser, payload->>'code' AS code,
+         count(*) AS failures, count(DISTINCT job_candidate_link_id) AS applications
+  FROM telemetry_events
+  WHERE event_code = 'EV_VOICE_FAILURE' AND occurred_at > now() - interval '7 days'
+  GROUP BY 1, 2, 3 ORDER BY 1 DESC, failures DESC;
+  ```
+
+- **The log** `/aws/lambda/vivekium-api`: `interview.voice_failed conversation_id= browser= code=`. In Logs Insights: `filter @message like /interview.voice_failed/ | parse @message "browser=* code=*" as browser, code | stats count(*) by browser, code`.
+
+What a code means: `not-allowed` the candidate or their computer refused the microphone; `service-not-allowed` the browser may not use its speech service (on a Mac, Dictation is off in System Settings); `audio-capture` no microphone; `network` the speech service could not be reached (an office network may block it); `language-not-supported` English is not installed; `no-speech` nothing was heard; `aborted` the browser stopped; `unsupported` the browser has no speech service; `start-failed` it did not start.
+
+- **One browser fails for most applications:** turn the mic off with `VOICE_INPUT_ENABLED=false` on the api function; every candidate then types, and a running interview goes on.
+
 ## voice-stream-limit-hit
+
+Only a page opened before the browser began to make the text can cause this alarm and the next one. Release 2 removes both ([VOICE_RELEASE_2_REMOVAL.md](VOICE_RELEASE_2_REMOVAL.md)).
 
 `vivekium-voice-stream-limit-hit`: a candidate's browser reported that Amazon Transcribe refused a stream (`voice_stream_limit_hit conversation_id= tenant_id= reason= code=` in `/aws/lambda/vivekium-api`, posted to `POST /api/v2/assessments/conversations/{id}/voice/limit`). Any one pages. The candidate was told "Voice is busy. Type your answer or try the mic again shortly", kept their text and went on typing; nothing was lost.
 

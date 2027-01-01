@@ -9,10 +9,10 @@
 // A session already consented to goes straight on, so a reload never re-asks
 // a settled question.
 //
-// THE BROWSER FIRST. Only desktop Chrome and Microsoft Edge may sit the
-// interview, and a phone is told so before it is shown any terms. The server
-// refuses the same browsers at the consent route, and its sentence is shown
-// when it does.
+// THE BROWSER FIRST. Only desktop Google Chrome, or Safari on a Mac, may sit
+// the interview: the panel above the terms says so, and any other browser gets
+// the same panel as its refusal. The server refuses the same browsers at the
+// consent route, and its sentence is shown when it does.
 //
 // The server enforces every gate this page renders: a hand-crafted request
 // that skips a step meets the same refusal the screens prevent.
@@ -21,6 +21,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 
+import { BrowserPanel } from "@/components/assessment/browser-panel";
 import { AssessmentConsentScreen } from "@/components/assessment/assessment-consent-screen";
 import { JoinStayStep, type JoinStay } from "@/components/assessment/join-stay-step";
 import { RetentionPeriodStep } from "@/components/assessment/retention-period-step";
@@ -34,7 +35,7 @@ import {
 import { BrandLoader } from "@/components/brand";
 import { ErrorState } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
-import { apiGet, apiPost } from "@/lib/api";
+import { ApiError, apiGet, apiPost } from "@/lib/api";
 import { BROWSER_REFUSED, isSupportedBrowser, isUnsupportedBrowserError } from "@/lib/proctoring/browser";
 import type { AssessmentConsentState, RetentionPeriods } from "@/lib/types";
 
@@ -51,10 +52,22 @@ type Step =
   | "retention"
   | "assessment";
 
+/** The sentence when the words changed after the page loaded them. */
+const CONSENT_CHANGED = "These terms have changed. Please read them again and tick the box.";
+
+/** A 409 from the consent route: the ticked words are not the ones in force. */
+function isConsentChangedError(error: unknown): boolean {
+  return (
+    error instanceof ApiError && error.status === 409 && JSON.stringify(error.detail ?? null).includes("consent_changed")
+  );
+}
+
 export default function AssessmentPage() {
   const { link_id: linkId } = useParams<{ link_id: string }>();
   const [step, setStep] = React.useState<Step>("loading");
   const [state, setState] = React.useState<AssessmentConsentState | null>(null);
+  /** The voice tick given on this page; Safari is asked for speech only then. */
+  const [voiceTicked, setVoiceTicked] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [joinStay, setJoinStay] = React.useState<JoinStay | null>(null);
@@ -86,15 +99,21 @@ export default function AssessmentPage() {
   }, [linkId]);
 
   const accept = React.useCallback(
-    async (voiceAgreed: boolean) => {
+    async (shown: AssessmentConsentState["consent"], voiceAgreed: boolean) => {
       setBusy(true);
       setError(null);
       try {
         const updated = await apiPost<AssessmentConsentState>(
           `/api/v2/assessments/conversations/links/${linkId}/consent`,
-          { agreed: true, voice_agreed: voiceAgreed }
+          {
+            agreed: true,
+            voice_agreed: voiceAgreed,
+            consent_version: shown.consent_version,
+            voice_version: shown.voice_version,
+          }
         );
         setState(updated);
+        setVoiceTicked(voiceAgreed);
         if (updated.consented) {
           openProjectPrompt(linkId);
           setStep("project_check");
@@ -103,6 +122,21 @@ export default function AssessmentPage() {
         if (isUnsupportedBrowserError(acceptError)) {
           setError(acceptError instanceof Error ? acceptError.message : BROWSER_REFUSED);
           setStep("unsupported_browser");
+          return;
+        }
+        if (isConsentChangedError(acceptError)) {
+          // Nothing was recorded. Show the words in force and ask again.
+          try {
+            const fresh = await apiGet<AssessmentConsentState>(
+              `/api/v2/assessments/conversations/links/${linkId}/consent`
+            );
+            setState(fresh);
+            if (fresh.consented) setStep("project_check");
+            else setError(CONSENT_CHANGED);
+          } catch {
+            setError("The terms have changed and could not be loaded. Please reload this page.");
+            setStep("load_failed");
+          }
           return;
         }
         setError(
@@ -177,19 +211,7 @@ export default function AssessmentPage() {
   }
 
   if (step === "unsupported_browser") {
-    return (
-      <div className="mx-auto max-w-2xl" data-testid="unsupported-browser">
-        <ErrorState
-          title="Open this interview in Chrome or Microsoft Edge"
-          description={error ?? BROWSER_REFUSED}
-          action={
-            <Button asChild variant="outline">
-              <Link href="/portal/applications">Back to Applied Jobs</Link>
-            </Button>
-          }
-        />
-      </div>
-    );
+    return <BrowserPanel refused={error ?? BROWSER_REFUSED} />;
   }
 
   if (step === "load_failed") {
@@ -212,12 +234,17 @@ export default function AssessmentPage() {
 
   if (step === "consent" && state) {
     return (
-      <AssessmentConsentScreen
-        terms={state.consent}
-        busy={busy}
-        error={error}
-        onAccept={(voiceAgreed) => void accept(voiceAgreed)}
-      />
+      <div className="space-y-6">
+        <BrowserPanel />
+        <AssessmentConsentScreen
+          // New words start with both boxes empty.
+          key={`${state.consent.consent_version}/${state.consent.voice_version}`}
+          terms={state.consent}
+          busy={busy}
+          error={error}
+          onAccept={(voiceAgreed) => void accept(state.consent, voiceAgreed)}
+        />
+      </div>
     );
   }
 
@@ -240,5 +267,5 @@ export default function AssessmentPage() {
     return <RetentionPeriodStep linkId={linkId} data={periods} onDone={() => setStep("assessment")} />;
   }
 
-  return <InterviewGate linkId={linkId} />;
+  return <InterviewGate linkId={linkId} voiceAgreed={voiceTicked} />;
 }

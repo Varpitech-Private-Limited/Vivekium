@@ -129,6 +129,7 @@ def case_from_row(row: Mapping[str, Any]) -> dict[str, Any] | None:
     said = " ".join(filter(None, (clean(answer.get("main")), clean(answer.get("extra")))))
     words = len(said.split())
     extra: dict[str, str] = {"length_band": "short" if words < 40 else "medium" if words < 120 else "long"}
+    # Only an answer given before 2027-01-01 says how it was made.
     if answer.get("input") in ("typed", "voice"):
         extra["modality"] = "spoken" if answer["input"] == "voice" else "typed"
     return {

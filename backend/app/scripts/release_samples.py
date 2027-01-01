@@ -91,12 +91,12 @@ async def _report_narrative() -> Written:
     asked = (
         Asked("Q1", "SQL", "A nightly query doubles its rows. What do you check first?",
               "I check the join before removing any duplicates, because a repeated key upstream "
-              "is the usual cause.", "Typed", "Must-have"),
+              "is the usual cause.", "Must-have"),
         Asked("Q2", "SQL", "What did you find the last time?",
               "The customer key repeated after a migration, so I fixed the source table.",
-              "Typed", "Follow-up", parent="Q1"),
+              "Follow-up", parent="Q1"),
         Asked("Q3", "Data modelling", "How do you keep the history of a customer's address?",
-              "I would overwrite the address with the new one.", "Typed", "Must-have"),
+              "I would overwrite the address with the new one.", "Must-have"),
     )
     specs = analysis.checklist(
         [analysis.Skill("SQL", spec.MUST_HAVE), analysis.Skill("Data modelling", spec.MUST_HAVE)], [], asked,
@@ -108,7 +108,7 @@ async def _report_narrative() -> Written:
         ).payload(),
         "agreed_results": [],
         "resume_study": {"history": [], "resume": vhint_evidence.FromCandidate("Data engineer, four years, SQL.")},
-        "questions": [{"ref": q.ref, "kind": q.kind, "follows": q.parent, "mode": q.mode,
+        "questions": [{"ref": q.ref, "kind": q.kind, "follows": q.parent,
                        "question": q.question, "answer": vhint_evidence.FromCandidate(q.answer)} for q in asked],
     }
     kept = await generation.write_part(None, base, analysis.JOB_REQUIREMENTS, specs, {q.ref: q for q in asked})  # type: ignore[arg-type]

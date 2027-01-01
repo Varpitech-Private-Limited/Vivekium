@@ -1,5 +1,7 @@
 # Transcribe streaming runbook
 
+This describes the old speech routes only. Since release 1 of the voice change the browser makes the text ([../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md), "Speaking an answer"); these routes answer a page opened before it and go in release 2 ([VOICE_RELEASE_2_REMOVAL.md](VOICE_RELEASE_2_REMOVAL.md)).
+
 **Status:** current. Released 2026-12-25 (register W-106, W-107, [evidence](../verification/AI_INTERVIEW_RELEASE_2026-12-25.md)). **Reviewed:** 2026-12-25 against the owner's AI interview specification of 2026-12-24 and [../architecture/AI_INTERVIEW_DESIGN.md](../architecture/AI_INTERVIEW_DESIGN.md) section 7. The account facts below were checked with the operator profile on 2026-12-24 and 25; the record is [AI_INTERVIEW_RELEASE_2026-12-25.md](../verification/AI_INTERVIEW_RELEASE_2026-12-25.md). Account, region and profile: [DEPLOY_AWS.md](DEPLOY_AWS.md). Other alarms: [ALARM_RUNBOOK.md](ALARM_RUNBOOK.md).
 
 ## What runs
