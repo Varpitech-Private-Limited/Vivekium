@@ -24,7 +24,7 @@ const readJob = async ({ params }: Params) =>
 export async function generateMetadata(route: Params): Promise<Metadata> {
   const job = await readJob(route);
   // Next marks a 404 noindex by itself.
-  if (job.state === "missing") return { title: "This job is not available" };
+  if (job.state === "missing") return { title: (await mayBeSignedIn()) ? "Apply" : "This job is not available" };
   const robots = { index: true, follow: true };
   if (job.state !== "found") return { title: "Apply", robots };
   const title = job.data.company_name ? `${job.data.title} at ${job.data.company_name}` : job.data.title;

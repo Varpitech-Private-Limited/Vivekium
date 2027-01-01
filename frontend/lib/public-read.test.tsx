@@ -7,6 +7,7 @@ vi.mock("next/navigation", () => ({ notFound }));
 vi.mock("@/app/(public)/employers/[slug]/employer-profile", () => ({ EmployerProfile: () => null }));
 
 import EmployerPage, { generateMetadata as employerMetadata } from "@/app/(public)/employers/[slug]/page";
+import { forgetPublicReads } from "@/lib/public-read";
 import ApplyLayout, { generateMetadata as jobMetadata } from "@/app/apply/[job_uuid]/layout";
 
 const fetched = vi.fn();
@@ -17,6 +18,7 @@ const layout = () => ApplyLayout({ ...job, children: "the page" });
 const LIVE = "app.vivekium.com";
 
 beforeEach(() => {
+  forgetPublicReads();
   vi.stubGlobal("fetch", fetched);
   vi.stubEnv("BACKEND_INTERNAL_URL", "");
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -60,6 +62,7 @@ describe("a link that opens nothing", () => {
     expect(await jobMetadata(job)).toEqual({ title: "This job is not available" });
     expect(await employerMetadata(employer)).toEqual({ title: "Employer page not found" });
     await expect(EmployerPage(employer)).rejects.toThrow("404");
+    forgetPublicReads();
     answer(422, { detail: [{ type: "uuid_parsing" }] });
     await expect(layout()).rejects.toThrow("404");
   });
@@ -68,6 +71,20 @@ describe("a link that opens nothing", () => {
     answer(404, { detail: "This job posting has expired" });
     request.cookies = new Set(["__Host-pr_session"]);
     expect(await layout()).toBe("the page");
+    expect(await jobMetadata(job)).toEqual({ title: "Apply" });
+  });
+
+  it("drops the name of a job closed since, a minute later at most", async () => {
+    vi.useFakeTimers();
+    answer(200, { title: "Data Engineer", company_name: null });
+    await jobMetadata(job);
+    await layout();
+    expect(fetched).toHaveBeenCalledTimes(1);
+    answer(404, { detail: "This job posting has expired" });
+    vi.setSystemTime(Date.now() + 60_001);
+    expect(await jobMetadata(job)).toEqual({ title: "This job is not available" });
+    await expect(layout()).rejects.toThrow("404");
+    expect(fetched).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -91,11 +108,11 @@ describe("an API that cannot be read never breaks the page", () => {
     expect(console.warn).toHaveBeenCalled();
   });
 
-  it("waits a second and a half at most", async () => {
+  it("waits less than a second", async () => {
     vi.useFakeTimers();
     fetched.mockReturnValue(new Promise(() => undefined));
     const shown = jobMetadata(job);
-    await vi.advanceTimersByTimeAsync(1_500);
+    await vi.advanceTimersByTimeAsync(800);
     expect((await shown).title).toBe("Apply");
   });
 

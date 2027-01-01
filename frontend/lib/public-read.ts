@@ -5,8 +5,10 @@ import { SESSION_COOKIES } from "@/lib/session-cookies";
 import { APP_URL, SITE_URL } from "@/lib/site";
 
 /** A page waits this long for its name, then shows its ordinary title. */
-const WAIT_MS = 1_500;
-const CACHE_SECONDS = 300;
+const WAIT_MS = 800;
+/** How long a closed job or a hidden employer can keep its name. */
+const KEEP_MS = 60_000;
+const KEPT_AT_MOST = 500;
 const PUBLIC_HOSTS = [SITE_URL, APP_URL].map((url) => new URL(url).host);
 
 /** Where this server reaches the API, when it is told (the local stack). */
@@ -32,29 +34,49 @@ export type PublicRead<T> = { state: "found"; data: T } | { state: "missing" } |
 const UNREAD = { state: "unread" } as const;
 
 /**
+ * Answers this server has, "missing" included. Not Next's fetch cache: that one
+ * keeps only a 200, so a job closed since would keep its title and its page.
+ */
+const kept = new Map<string, { until: number; read: Promise<PublicRead<unknown>> }>();
+
+async function ask(url: string): Promise<PublicRead<unknown>> {
+  const response = await fetch(url, { cache: "no-store" });
+  // 422: the address is cut short or mistyped and names nothing. The body
+  // must be the API's own, so a proxy's error page is never a missing job.
+  if (response.status === 404 || response.status === 422) {
+    if ("detail" in ((await response.json()) as object)) return { state: "missing" };
+  }
+  if (!response.ok) throw new Error(`the API answered ${response.status}`);
+  return { state: "found", data: await response.json() };
+}
+
+/** One request for the title, the page and every visitor of the next minute. A failure is not kept. */
+function askOnce(url: string): Promise<PublicRead<unknown>> {
+  const held = kept.get(url);
+  if (held && held.until > Date.now()) return held.read;
+  if (kept.size >= KEPT_AT_MOST) kept.clear();
+  const read = ask(url);
+  kept.set(url, { until: Date.now() + KEEP_MS, read });
+  read.catch(() => kept.delete(url));
+  return read;
+}
+
+/** For tests. */
+export const forgetPublicReads = () => kept.clear();
+
+/**
  * One anonymous read of a public endpoint, for the title, the share card and
  * the 404 of a shared link. Never a reason for the page to fail.
  */
 export async function readPublic<T>(path: string): Promise<PublicRead<T>> {
   const origin = await apiOrigin();
   if (!origin) return UNREAD;
-  const read = async (): Promise<PublicRead<T>> => {
-    // No signal: React shares one fetch between the title and the page only without one.
-    const response = await fetch(`${origin}/api/v1${path}`, { next: { revalidate: CACHE_SECONDS } });
-    // 422: the address is cut short or mistyped and names nothing. The body
-    // must be the API's own, so a proxy's error page is never a missing job.
-    if (response.status === 404 || response.status === 422) {
-      return "detail" in ((await response.json()) as object) ? { state: "missing" } : UNREAD;
-    }
-    if (!response.ok) throw new Error(`the API answered ${response.status}`);
-    return { state: "found", data: (await response.json()) as T };
-  };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(`no answer in ${WAIT_MS} ms`)), WAIT_MS);
   });
   try {
-    return await Promise.race([read(), late]);
+    return (await Promise.race([askOnce(`${origin}/api/v1${path}`), late])) as PublicRead<T>;
   } catch (error) {
     console.warn("public-read: the page keeps its ordinary title", error);
     return UNREAD;

@@ -13,7 +13,7 @@ const FROM_THE_SERVER = [
   "components/company-mark.tsx: `${API_BASE}${logoUrl}`",
 ];
 /** Read by the web server for a shared link's title, and never on the demo host. */
-const BY_THE_WEB_SERVER = ["lib/public-read.ts: `${origin}/api/v1${path}`"];
+const BY_THE_WEB_SERVER = ["lib/public-read.ts: url"];
 /** Answered by this site itself, never by the API. */
 const NOT_THE_API = ["/demo/slots"];
 

@@ -29,10 +29,11 @@ export function isChunkLoadFailure(raw: unknown): boolean {
  * Reloads the page if `error` is a chunk failure, once per address in a row: a
  * second failure at the same address stays on screen, whatever time has passed.
  * With session storage off there is nothing to count with, so it never reloads
- * by itself. "Try again" always can.
+ * by itself. Offline it does not either: the browser would put its own error
+ * page where "Try again" is. "Try again" always can.
  */
 export function reloadOnChunkFailure(error: unknown): void {
-  if (!isChunkLoadFailure(error)) return;
+  if (!isChunkLoadFailure(error) || navigator.onLine === false) return;
   const path = window.location.pathname;
   try {
     if (window.sessionStorage.getItem(RELOADED_PATH) === path) return;

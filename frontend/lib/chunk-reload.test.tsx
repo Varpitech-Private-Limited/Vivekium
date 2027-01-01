@@ -39,6 +39,13 @@ describe.each([
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it("stays on its own screen while the browser is offline", () => {
+    vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(false);
+    render(screenFor(chunkError));
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
   it("then Try again loads the page again", () => {
     window.sessionStorage.setItem("pickready:chunk-reload", "/org/jobs");
     render(screenFor(chunkError));
