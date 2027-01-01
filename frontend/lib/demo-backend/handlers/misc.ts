@@ -70,3 +70,4 @@ route("GET", "/companies/logos/:id", ({ params }) => {
 /** Typing on a sign-in or apply form wakes the server. There is none to wake here. */
 route("GET", "/api/health/wake", () => ({ status: "ok" }));
 route("POST", "/telemetry/landing-view", () => reply(204));
+route("POST", "/telemetry/client-error", () => reply(204));

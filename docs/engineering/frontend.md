@@ -16,6 +16,8 @@ Design authority: [../../DESIGN.md](../../DESIGN.md) and [../../PRODUCT.md](../.
 - A shared job or employer link gets its title, share card and 404 on the server, from one anonymous read of the public endpoint (`lib/public-read.ts`): `BACKEND_INTERNAL_URL` when set, else `app.vivekium.com` on the live hosts, never from the demo host. It waits 1.5 seconds at most; an API that is slow or fails leaves the ordinary title and a working page. Only fields the public page shows may be used. A browser with a session never gets that 404 for a job, because a candidate may still open one the public cannot.
 - A JavaScript chunk that fails to load is handled in one place, `lib/chunk-reload.ts`: the error screens (`RouteError`, `app/global-error.tsx`) reload the page once per address, and after that "Try again" loads it again, because rendering again cannot bring back a failed module. With session storage off nothing reloads by itself. The interview writes its draft to this browser as the page goes away.
 
+- A page that fails in a browser writes one line to the API's log, `telemetry.client_error kind= route= error_name=` (`lib/report-error.ts`, `POST /telemetry/client-error`, 30 an hour per address, nothing stored, no alarm). The route is the pattern, built only from the fixed words in `ROUTE_WORDS`; a new public or signed-in page adds its words there. Never send the message, the stack, the address or a cookie. The demo sends nothing.
+
 ## Permissions in the UI
 
 - Ask `can(...)` (`lib/permissions.ts`, `lib/use-permissions.ts`), never the role. Import `CAP.x`, not a string literal.

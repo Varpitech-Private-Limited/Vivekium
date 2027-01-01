@@ -18,6 +18,8 @@ from app.services import rate_limit
 LANDING_VIEW_LIMIT = 30
 LANDING_VIEW_WINDOW_SECONDS = 60 * 60
 _LANDING_BUCKET = "telemetry_landing"
+CLIENT_ERROR_LIMIT = 30
+CLIENT_ERROR_WINDOW_SECONDS = 60 * 60
 
 
 def public_client_key(client_host: str | None) -> str:
@@ -35,5 +37,15 @@ async def landing_view_allowed(client_host: str | None) -> bool:
         public_client_key(client_host),
         limit=LANDING_VIEW_LIMIT,
         window=LANDING_VIEW_WINDOW_SECONDS,
+    )
+    return decision.allowed
+
+
+async def client_error_allowed(client_host: str | None) -> bool:
+    decision = await rate_limit.check(
+        "telemetry_client_error",
+        public_client_key(client_host),
+        limit=CLIENT_ERROR_LIMIT,
+        window=CLIENT_ERROR_WINDOW_SECONDS,
     )
     return decision.allowed

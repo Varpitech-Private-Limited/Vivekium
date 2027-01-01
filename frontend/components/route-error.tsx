@@ -6,6 +6,7 @@ import { AlertCircle, ArrowLeft, RotateCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { isChunkLoadFailure, reloadOnChunkFailure } from "@/lib/chunk-reload";
+import { reportError } from "@/lib/report-error";
 import { cn } from "@/lib/utils";
 
 /**
@@ -70,7 +71,10 @@ export function RouteError({
     }
   }, [error, surface]);
 
-  React.useEffect(() => reloadOnChunkFailure(error), [error]);
+  React.useEffect(() => {
+    reportError("render", error);
+    reloadOnChunkFailure(error);
+  }, [error]);
 
   return (
     <div
