@@ -16,7 +16,6 @@ import * as React from "react";
 import { Eye, EyeOff, MailCheck } from "lucide-react";
 
 import { apiPost } from "@/lib/api";
-import { firebaseAuth } from "@/lib/firebase";
 import { friendlyAuthError } from "@/lib/firebase-session";
 import { useAuth } from "@/lib/auth-context";
 import {
@@ -155,6 +154,7 @@ export function ChangePasswordCard() {
       // Firebase's own tokens for this identity were revoked by the server, so
       // the browser's Firebase sign-in is stale; the ReadyPick session is fresh.
       try {
+        const { firebaseAuth } = await import("@/lib/firebase");
         await firebaseAuth.signOut();
       } catch {
         /* already signed out of Firebase */

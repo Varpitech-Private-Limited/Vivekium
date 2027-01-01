@@ -16,13 +16,12 @@
 
 import * as React from "react";
 import { Eye, EyeOff, Loader2, MailCheck } from "lucide-react";
-import { signInWithEmailAndPassword } from "@/lib/firebase-auth";
 import { useRouter } from "next/navigation";
 
 import { ApiError, apiGet, apiPost } from "@/lib/api";
 import { demoModeEnabled } from "@/lib/demo-mode";
 import { apiErrorMessage } from "@/lib/validation-errors";
-import { firebaseAuth } from "@/lib/firebase";
+import { loadFirebase } from "@/lib/firebase-lazy";
 import { friendlyAuthError } from "@/lib/firebase-session";
 import { useAuth } from "@/lib/auth-context";
 import { openOrderCheckout } from "@/lib/razorpay";
@@ -305,6 +304,7 @@ export function CompanyRegisterFlow() {
       }
       run(async () => {
         try {
+          const { firebaseAuth, signInWithEmailAndPassword } = await loadFirebase();
           const credential = await signInWithEmailAndPassword(firebaseAuth, email, password);
           finish(
             await apiPost<AuthSession>(`${BASE}/activate`, {

@@ -2,15 +2,8 @@
 
 import * as React from "react";
 import { Check, Eye, EyeOff } from "lucide-react";
-import {
-  createUserWithEmailAndPassword,
-  isNewFirebaseUser,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  updateProfile,
-} from "@/lib/firebase-auth";
 
-import { createCandidateGoogleProvider, firebaseAuth } from "@/lib/firebase";
+import { loadedFirebase, loadFirebase, useFirebaseOnIntent } from "@/lib/firebase-lazy";
 import { firebaseAttempt, useCandidateSignUp, useInvitation } from "@/lib/candidate-sign-up";
 import {
   friendlyAuthError,
@@ -37,6 +30,7 @@ const passwordRules = (password: string) => ({
 
 export function ApplyAuth({ onAuthed }: { onAuthed: () => void }) {
   const { setSession } = useAuth();
+  useFirebaseOnIntent(true);
   const [mode, setMode] = React.useState<Mode>("signin");
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
@@ -60,7 +54,7 @@ export function ApplyAuth({ onAuthed }: { onAuthed: () => void }) {
           (context) => context.role === "candidate"
         );
         if (!candidate) {
-          await firebaseAuth.signOut();
+          await (await loadFirebase()).firebaseAuth.signOut();
           throw new Error(
             "That account does not have a candidate profile. Use a different email."
           );
@@ -70,7 +64,7 @@ export function ApplyAuth({ onAuthed }: { onAuthed: () => void }) {
         session = result;
       }
       if (session.user.role !== "candidate") {
-        await firebaseAuth.signOut();
+        await (await loadFirebase()).firebaseAuth.signOut();
         throw new Error(
           "That account is a company account. Use a candidate account to apply."
         );
@@ -102,6 +96,9 @@ export function ApplyAuth({ onAuthed }: { onAuthed: () => void }) {
   const google = () => {
     // The popup must open on the click itself or the browser blocks it.
     run(async () => {
+      // Loaded by now unless the click came first; the await is the fallback.
+      const { createCandidateGoogleProvider, firebaseAuth, isNewFirebaseUser, signInWithPopup } =
+        loadedFirebase() ?? (await loadFirebase());
       const credential = await signInWithPopup(
         firebaseAuth,
         createCandidateGoogleProvider()
@@ -129,6 +126,8 @@ export function ApplyAuth({ onAuthed }: { onAuthed: () => void }) {
       return;
     }
     run(async () => {
+      const { createUserWithEmailAndPassword, firebaseAuth, signInWithEmailAndPassword, updateProfile } =
+        await loadFirebase();
       const credential =
         mode === "register"
           ? await createUserWithEmailAndPassword(

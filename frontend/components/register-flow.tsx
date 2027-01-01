@@ -2,19 +2,13 @@
 
 import * as React from "react";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
-import {
-  createUserWithEmailAndPassword,
-  isNewFirebaseUser,
-  signInWithPopup,
-  updateProfile,
-} from "@/lib/firebase-auth";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { ApiError, apiPost } from "@/lib/api";
 import { firebaseAttempt, useCandidateSignUp, useInvitation } from "@/lib/candidate-sign-up";
 import { isDemoRuntime } from "@/lib/demo-backend/runtime";
 import { demoModeEnabled } from "@/lib/demo-mode";
-import { createCandidateGoogleProvider, firebaseAuth } from "@/lib/firebase";
+import { loadedFirebase, loadFirebase, useFirebaseOnIntent } from "@/lib/firebase-lazy";
 import {
   friendlyAuthError,
   isAlreadyHaveAccount,
@@ -54,6 +48,7 @@ export function RegisterFlow() {
   // From the router, not the address bar: the server renders this link too.
   const nextPath = safeNextPath(useSearchParams().get("next"));
   const { setSession } = useAuth();
+  useFirebaseOnIntent(true);
   const [name, setName] = React.useState("");
   const invitation = useInvitation(nextPath);
   const [typedEmail, setEmail] = React.useState("");
@@ -170,6 +165,7 @@ export function RegisterFlow() {
           return;
         }
       }
+      const { createUserWithEmailAndPassword, firebaseAuth, updateProfile } = await loadFirebase();
       const credential = await createUserWithEmailAndPassword(
         firebaseAuth,
         email.trim(),
@@ -186,6 +182,9 @@ export function RegisterFlow() {
   const registerGoogle = () => {
     // The popup must open on the click itself or the browser blocks it.
     run(async () => {
+      // Loaded by now unless the click came first; the await is the fallback.
+      const { createCandidateGoogleProvider, firebaseAuth, isNewFirebaseUser, signInWithPopup } =
+        loadedFirebase() ?? (await loadFirebase());
       const credential = await signInWithPopup(
         firebaseAuth,
         createCandidateGoogleProvider()
