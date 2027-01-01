@@ -11,7 +11,6 @@ only they used. `tests/test_login_otp_removed.py` keeps them gone.
 """
 import re
 import uuid
-from datetime import datetime, timezone
 
 import jwt as pyjwt
 from starlette.concurrency import run_in_threadpool
@@ -208,7 +207,8 @@ async def _finalize_single(
     # continue an account it is already bound to, never claim an unlinked one by
     # typing its email. Invitees and BD users arrive with a server-created,
     # verified identity, so the legitimate first login is unaffected.
-    if user.firebase_uid != identity.uid and not identity.email_verified:
+    proof = login_context.proof_of(identity)
+    if user.firebase_uid != identity.uid and not candidate_identity.proves_address(user, proof):
         await record_auth_event(
             session, action=AUTH_LOGIN_REFUSED, actor_user_id=user.id,
             tenant_id=user.tenant_id,
@@ -235,10 +235,12 @@ async def _finalize_single(
             detail="This sign-in cannot be linked to a demo workspace.",
         )
 
+    # The account's email never follows the identity's. An identity that now
+    # carries another address still opens the account it is bound to, and
+    # proves nothing about the account's own address.
+    await login_context.record_proof(user, proof, rebinds=True)
     user.firebase_uid = identity.uid
     user.auth_providers = sorted(set((user.auth_providers or []) + [identity.provider]))
-    if identity.email_verified:
-        user.email_verified_at = user.email_verified_at or datetime.now(timezone.utc)
     # Invited staff/candidates activate on first proven login, mirroring
     # `login_context.select_context` (proving identifier ownership is what
     # flips invited -> active).
@@ -270,9 +272,7 @@ async def _finalize_single(
             status_code=409, detail="This sign-in could not be linked to an account"
         ) from exc
     audience = audience_for_role(user.role)
-    await _issue_session(
-        response, user, audience, proof=login_context.proof_of(identity)
-    )
+    await _issue_session(response, user, audience, proof=proof)
     return SessionOut(
         user=await _user_out(session, user),
         capabilities=await _capabilities(session, user),

@@ -306,6 +306,8 @@ async def test_the_wrong_account_is_blocked_and_told_which_one_is_right() -> Non
     assert out.redirect_to is None
     assert out.invited_email_masked == "as***@example.com"
     assert out.signed_in_email == "ravi@example.com"
+    # The way out for a person whose account uses another address.
+    assert "ask the hiring team to change the email on the invitation" in out.message
 
 
 @pytest.mark.asyncio

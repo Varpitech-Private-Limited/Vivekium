@@ -184,9 +184,11 @@ cannot reach the questions by guessing a URL. The assessment itself:
   `assessment_invitations.address_replaced`). The application sits on the
   candidate record that carries the corrected address, because a candidate
   reaches an application only through their own record: the company's own
-  record is corrected in place, and otherwise the company's applications and
-  the resumes it uploaded move to its record with that address. A record
-  shared with another company is never edited. Tests:
+  record is corrected in place only when this application is the only one on it
+  and was not moved there by an earlier correction. Otherwise this application
+  alone moves, with its resume and mail, to the record with that address, or to
+  one with the person's own name and phone. The record it leaves keeps no wrong
+  address. Nobody else's record is ever edited. Tests:
   `tests/test_corrected_email.py`.
 - **Sending uses no credits.** A credit is used only when a report is ready.
 - **Applied and Sourced candidates can be sent it**, once a matching run has

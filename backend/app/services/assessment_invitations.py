@@ -59,7 +59,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import text, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.candidate import Candidate, JobCandidateLink
@@ -515,34 +515,47 @@ async def address_replaced(
     return not assessment_invite.emails_match(invited_email, address)
 
 
+async def _came_from(
+    session: AsyncSession, *, tenant_id: uuid.UUID, link_id: uuid.UUID, candidate_id: uuid.UUID
+) -> uuid.UUID | None:
+    """The record an earlier correction moved this application from, when it now
+    sits on a record that was there before it: somebody else's, perhaps."""
+    came_from = (
+        await session.execute(
+            text(
+                "SELECT metadata_json->>'from' FROM audit_log WHERE tenant_id = :t "
+                "AND target_type = 'job_candidate_link' AND target_id = :l AND action = :a "
+                "AND metadata_json->>'to' = :c ORDER BY at DESC LIMIT 1"
+            ),
+            {"t": tenant_id, "l": str(link_id), "c": str(candidate_id),
+             "a": candidate_identity.ACTION_LINK_REHOMED},
+        )
+    ).scalar_one_or_none()
+    return uuid.UUID(came_from) if came_from else None
+
+
 async def _change_address(
     session: AsyncSession, *, tenant_id: uuid.UUID, link_id: uuid.UUID, candidate_id: uuid.UUID,
-    ours: bool, address: str,
+    ours: bool, address: str, actor_user_id: uuid.UUID,
 ) -> str:
     """Put the corrected address on the application, which nobody has signed in
     to. Returns where it is kept, for the audit entry.
 
     The application must sit on the record that carries the address, because
-    signing in with an address opens that record. So a record this company owns
-    is corrected in place, unless another record already carries the address;
-    otherwise this company's applications, resumes and messages move from the
-    old record to the one with the address (made when there is none). The old
-    record keeps its address and whatever other companies hold on it, and
-    whoever signs in with that address finds nothing of this company there."""
+    signing in with an address opens that record. A record is corrected in place
+    only when it is this company's, holds this application and no other, and was
+    made for it; anything else on it may be about another person. Otherwise this
+    application alone moves, with its resume, its mail and its job's threads, to the record that
+    has the address, or to one with this person's own name and phone.
+
+    The record it leaves is deleted when nothing is on it. When it joined a
+    record that was there before, the one it leaves stays without an address, so
+    that a second correction finds the person's own name again, and an erasure
+    takes it with the record joined (`erasure.left_behind`)."""
+    earlier = await session.get(Candidate, candidate_id)
+    if earlier is None:
+        raise InvitationRefused(409, NOT_OURS_DETAIL)
     target = await candidate_identity.find_canonical_by_email(session, address)
-    if ours and (target is None or target.id == candidate_id):
-        changed = await session.execute(
-            update(Candidate)
-            .where(
-                Candidate.id == candidate_id, Candidate.tenant_id == tenant_id,
-                Candidate.user_id.is_(None),
-            )
-            .values(email=address)
-        )
-        if changed.rowcount != 1:  # type: ignore[attr-defined]
-            # Never send to the old address under the pretence of a correction.
-            raise InvitationRefused(409, NOT_OURS_DETAIL)
-        return "candidate"
     if target is not None and target.id == candidate_id:
         # Back to the record's own address, after a correction kept on the
         # application (rows written before 2027-01-01).
@@ -553,23 +566,71 @@ async def _change_address(
         )
         return "application"
 
-    if target is None:
-        earlier = await session.get(Candidate, candidate_id)
+    async def applications(record_id: uuid.UUID) -> int:
+        return await session.scalar(
+            select(func.count()).select_from(JobCandidateLink)
+            .where(JobCandidateLink.candidate_id == record_id)
+        ) or 0
+
+    async def readdress(record_id: uuid.UUID, to: str | None) -> None:
+        changed = await session.execute(
+            update(Candidate)
+            .where(
+                Candidate.id == record_id, Candidate.tenant_id == tenant_id,
+                Candidate.user_id.is_(None),
+            )
+            .values(email=to)
+        )
+        if changed.rowcount != 1:  # type: ignore[attr-defined]
+            # Never send to the old address under the pretence of a correction.
+            raise InvitationRefused(409, NOT_OURS_DETAIL)
+
+    came_from = await _came_from(
+        session, tenant_id=tenant_id, link_id=link_id, candidate_id=candidate_id
+    )
+    origin = await session.get(Candidate, came_from) if came_from else None
+    alone = await applications(candidate_id) == 1
+    if ours and came_from is None and alone and target is None:
+        await readdress(candidate_id, address)
+        return "candidate"
+
+    joined = target is not None
+    if target is None and origin is not None and origin.tenant_id == tenant_id and (
+        origin.user_id is None and await applications(origin.id) == 0
+    ):
+        await readdress(origin.id, address)
+        target = origin
+    elif target is None:
+        person = origin or earlier
         target = Candidate(
-            tenant_id=tenant_id, email=address,
-            full_name=earlier.full_name if earlier else None,
-            phone=earlier.phone if earlier else None,
+            tenant_id=tenant_id, email=address, full_name=person.full_name, phone=person.phone,
         )
         session.add(target)
         await session.flush()
     moved, resumes = await candidate_identity.move_company_rows(
-        session, tenant_id=tenant_id, source_id=candidate_id, target_id=target.id
+        session, tenant_id=tenant_id, source_id=candidate_id, target_id=target.id,
+        links=(JobCandidateLink.id == link_id,), everything=came_from is None and not joined,
     )
     if link_id not in moved:
         raise InvitationRefused(409, TAKEN_DETAIL)
     if target.main_profile_id is None and resumes:
         target.main_profile_id = max(resumes, key=lambda row: row.created_at).id
     await session.flush()
+    if joined:
+        await audit(
+            session,
+            tenant_id=tenant_id,
+            actor_user_id=actor_user_id,
+            action=candidate_identity.ACTION_LINK_REHOMED,
+            target_type="job_candidate_link",
+            target_id=link_id,
+            metadata={"from": str(came_from or candidate_id), "to": str(target.id), "link": str(link_id)},
+        )
+    if ours and alone and came_from is None:
+        if joined:
+            await readdress(candidate_id, None)
+        else:
+            await candidate_identity.discard_emptied(session, candidate_id)
     return "application"
 
 
@@ -694,6 +755,7 @@ async def resend_invitation(
             link_id=link_id,
             candidate_id=row["candidate_id"],
             ours=str(row["candidate_tenant_id"] or "") == str(tenant_id),
+            actor_user_id=actor_user_id,
             address=address,
         )
     stuck_before = now - job_candidates.EMAIL_STUCK_AFTER

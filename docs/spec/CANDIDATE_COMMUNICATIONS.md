@@ -46,7 +46,7 @@ candidate record is the `candidates` row whose `user_id` is theirs.
 | Question | Answer | Where |
 |---|---|---|
 | Which record is this request's? | The row with `candidates.user_id = users.id`. Nothing else, ever. | `services/candidate_identity.resolve_candidate_id`, `require_candidate` |
-| When is an email address matched? | At SIGN-IN only, and only when Firebase reports the address verified. | `candidate_identity.link_on_sign_in` |
+| When is an email address matched? | At SIGN-IN only, and only when Firebase reports the address verified and it is the account's own (`proves_address`). An identity that now carries another address still opens the account it is bound to, and links and moves nothing. | `candidate_identity.link_on_sign_in` |
 | Which record does a verified sign-in link? | The OLDEST unlinked record with that address, compared case-insensitively. Audited `candidate_linked`. | same |
 | What does an unverified sign-in get? | A record of its own. It links nothing, because it proved nothing about the address. | same |
 | How many records may one user own? | One. `uq_candidates_user_id` (unique where set), migration 0120. | database |
@@ -61,17 +61,27 @@ somebody else's address the record a recruiter sourced for that somebody.
 record of a person it has no application from, so its upload makes a second,
 unlinked record for the same address. `candidate_identity.move_company_rows`
 moves what that ONE company holds (applications, the resumes they use, message
-threads; with them the mail and updates of those applications) to the account's
+threads, mail, updates and the search text cut from them) to the account's
 record, each application audited `candidate_link_rehomed`:
 
 - at every VERIFIED sign-in, for every company;
 - when the holder of a company's signed invitation opens it, for that company
   only, whether or not Firebase verified the address, and also when the person
   was signed in all along;
-- when a verified applicant applies to a job that holds a `sourced` link, which
+- when an applicant whose open session proves the address (never the mark an
+  earlier sign-in left) applies to a job that holds a `sourced` link, which
   then moves `sourced -> applied` through `hiring_pipeline.apply_transition`.
 
-A job the account is already on keeps both applications. Twenty-odd tables
+A record nobody signs in to is deleted at the move once nothing of any company
+is on it. One another company still uses stays. What an earlier move left
+behind is erased with the account (`erasure.left_behind`).
+
+**One person, two applications on one job.** Opening a valid invitation never
+answers "gone" to its rightful holder. When the person also applied on their
+own, and that application was never invited, the invited one is kept with the
+answers they gave and the other is removed (`candidate_applications_joined`).
+When their own went further, it is the one that opens. Signing in alone joins
+nothing: a job the account is already on keeps both. Twenty-odd tables
 reference `candidates.id`, so a bulk merge on live data is erasure-grade risk.
 
 **What a company sees.** A record a company uploaded is shown to that company

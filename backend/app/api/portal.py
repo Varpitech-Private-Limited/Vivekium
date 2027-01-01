@@ -67,6 +67,7 @@ from app.schemas.portal import (
     UpdatesSummaryOut,
 )
 from app.services import account_deletion
+from app.services import auth_sessions
 from app.services import intelligence_events
 from app.services import object_storage
 from app.services import profile_autofill
@@ -2163,13 +2164,17 @@ async def apply_to_job(
         # connects the two records; an unverified applicant gets a link of
         # their own and the sourced entry is left exactly where it was.
         account = await session.get(User, user.user_id)
+        opened = (
+            await auth_sessions.record(user.session_id, user.user_id)
+            if user.session_id else None
+        )
         dup = await candidate_identity.rehome_sourced_link(
             session,
             applicant=candidate,
             job_id=job.id,
-            verified_email=(
-                account is not None and account.email_verified_at is not None
-            ),
+            # This sign-in's own proof, never the mark an earlier one left.
+            verified_email=account is not None
+            and candidate_identity.proves_address(account, (opened or {}).get("proof")),
         )
     # Gate 5: a SOURCED row is not an application, so this is not a duplicate.
     #
