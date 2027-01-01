@@ -13,11 +13,9 @@
 // any other failure is retried at the next interval and said on screen.
 //
 // IN THIS BROWSER, BECAUSE A RELOAD MUST NOT EMPTY THE BOX. The server hands
-// its draft back in `InterviewOut.draft`, but local storage is written sooner
-// and also remembers how the words were written (typed, by voice, or both),
-// which the server's copy does not. Keyed by application and by turn, so two
-// open assessments cannot overwrite each other and a follow-up never inherits
-// the previous turn's text.
+// its draft back in `InterviewOut.draft`, but local storage is written sooner.
+// Keyed by application and by turn, so two open assessments cannot overwrite
+// each other and a follow-up never inherits the previous turn's text.
 
 import * as React from "react";
 
@@ -26,14 +24,11 @@ import type {
   AnswerPayload,
   AutosaveState,
   DraftBody,
-  InputSource,
 } from "@/lib/assessment/contracts";
 
-/** The interview's answer box: its text and how that text was written.
- *  `input` is null while the box is empty and untouched. */
+/** The interview's answer box. */
 export interface ChatDraft {
   text: string;
-  input: InputSource | null;
 }
 
 /** How long after the last change the local copy is written. Short enough

@@ -1,18 +1,18 @@
 // What the Conversation notes record in the demo and how they say it. The
 // product's rules and its own sentences (backend/app/services/proctoring:
-// ingestion.py, behaviour.py, phrasing.py, report.py); proctoring.test.ts reads
+// ingestion.py, phrasing.py, report.py); proctoring.test.ts reads
 // that file, so a sentence changed on one side alone fails.
 //
 // A NOTE IS ONLY A NOTE (owner, 2026-12-28): time away from the screen, paste
-// attempts, a second device and a whole answer appearing at once. A note never
-// warns the candidate, never ends the conversation and never changes a grade. Fast typing is fine and is not noted. No camera.
-import type { AnswerBehaviour } from "@/lib/assessment/contracts";
+// attempts and a second device. A note never warns the candidate, never ends the
+// conversation and never changes a grade. How the words were made, spoken or
+// typed, is not noted (owner, 2027-01-01). No camera.
 import type { ConversationNotesOut } from "@/lib/proctoring/api";
 import type { ClientEventType } from "@/lib/proctoring/catalog";
 import type { VHintReport } from "@/lib/vhint-report";
 
 /** Events only the server records. */
-type ServerEventType = "SECOND_DEVICE_DETECTED" | "WHOLE_ANSWER_AT_ONCE" | "MONITORING_INTERRUPTED" | "ABUSIVE_INPUT" | "PROMPT_INJECTION_ATTEMPT";
+type ServerEventType = "SECOND_DEVICE_DETECTED" | "MONITORING_INTERRUPTED" | "ABUSIVE_INPUT" | "PROMPT_INJECTION_ATTEMPT";
 export type EventType = ClientEventType | ServerEventType;
 
 export interface MonitoringEvent {
@@ -25,7 +25,7 @@ export interface MonitoringEvent {
   note?: "repeat";
 }
 
-type Group = "screen" | "answers" | "system" | "not_shown";
+type Group = "screen" | "system" | "not_shown";
 type Kind = { group: Group; finding?: string; activity?: string };
 
 export const EVENTS: Record<EventType, Kind> = {
@@ -38,7 +38,6 @@ export const EVENTS: Record<EventType, Kind> = {
     activity: "Open on a second device or window",
   },
   MULTIPLE_DISPLAYS_DETECTED: { group: "screen", finding: "A second screen was connected to the computer.", activity: "A second screen was connected" },
-  WHOLE_ANSWER_AT_ONCE: { group: "answers", finding: "A whole answer appeared at once{repeated}.", activity: "A whole answer appeared at once" },
   MONITORING_INTERRUPTED: { group: "system", finding: "The page stopped reporting for {seconds}, so that stretch was not checked.", activity: "The page stopped reporting" },
   INTEGRITY_CHECK_WARNING: {
     group: "system",
@@ -94,21 +93,6 @@ export function isShown({ type, durationMs, action }: MonitoringEvent): boolean 
   return true;
 }
 
-/** Whether a whole typed answer appeared at once (`behaviour.evaluate`): an
- *  answer longer than a hundred and fifty characters whose typed keys cover
- *  less than eighty-five in a hundred of it, or no key for ninety seconds and
- *  then a hundred characters within twenty. */
-export function wholeAnswerAtOnce({ keydown_offsets_ms, backspace_offsets_ms }: AnswerBehaviour, length: number): boolean {
-  const keys = [...keydown_offsets_ms].sort((a, b) => a - b);
-  const typed = keys.length - backspace_offsets_ms.length;
-  if (length > 150 && typed < length * 0.85) return true;
-  if (!keys.length) return false;
-  const gaps = keys.map((at, index) => at - (keys[index - 1] ?? 0));
-  const start = gaps.indexOf(Math.max(...gaps));
-  const after = keys.length - start - backspace_offsets_ms.filter((at) => at >= keys[start]).length;
-  return gaps[start] >= 90_000 && after >= 100 && keys[keys.length - 1] - keys[start] <= 20_000;
-}
-
 // ── The notes ───────────────────────────────────────────────────────────────
 
 const NO_ISSUES = "Nothing was noted.";
@@ -119,8 +103,7 @@ const fill = (sentence: string, times: number, ms: number) =>
   sentence
     .replace("{times}", countWord(times))
     .replace("{seconds}", secondsPhrase(ms))
-    .replace("{in_total}", times > 1 ? " in total" : "")
-    .replace("{repeated}", times > 1 ? `, ${countWord(times)}` : "");
+    .replace("{in_total}", times > 1 ? " in total" : "");
 
 const clock = (at: string) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }).format(new Date(at));
 
@@ -143,15 +126,13 @@ export function conversationNotes(recorded: MonitoringEvent[]): Notes {
   }
   const said = [...found].map(([type, { times, ms }]) => ({ group: EVENTS[type].group, text: fill(EVENTS[type].finding!, times, ms) }));
   gaps.push(...said.filter((row) => row.group === "system").map((row) => row.text));
-  const of = (group: Group) => said.filter((row) => row.group === group).map((row) => row.text);
-  const findings = { screen_browser: of("screen"), answer_patterns: of("answers") };
-  const facts = [...findings.screen_browser, ...findings.answer_patterns];
-  const summary = [...facts.slice(0, 2), ...gaps.slice(0, 2)];
+  const screen = said.filter((row) => row.group === "screen").map((row) => row.text);
+  const summary = [...screen.slice(0, 2), ...gaps.slice(0, 2)];
   return {
     summary: summary.length ? summary.join(" ") : "Nothing was noted during this conversation.",
     findings: {
-      screen_browser: findings.screen_browser.length ? findings.screen_browser : [NO_ISSUES],
-      answer_patterns: findings.answer_patterns.length ? findings.answer_patterns : [NO_ISSUES],
+      screen_browser: screen.length ? screen : [NO_ISSUES],
+      answer_patterns: [],
     },
     activity_log: events.map((event) => ({
       time: clock(event.at),
@@ -167,16 +148,12 @@ export function conversationNotes(recorded: MonitoringEvent[]): Notes {
 /** The Conversation notes section of the report (`vhint/reading.proctoring_words`). */
 export function proctoringSection(recorded: MonitoringEvent[]): VHintReport["proctoring"] {
   const notes = conversationNotes(recorded);
-  const checks: [string, string[]][] = [
-    ["Screen and browser", notes.findings.screen_browser],
-    ["Answer patterns", notes.findings.answer_patterns],
-  ];
-  const flagged = checks.some(([, lines]) => lines.some((line) => line !== NO_ISSUES));
+  const flagged = notes.findings.screen_browser.some((line) => line !== NO_ISSUES);
   return {
     status: flagged ? "Flagged for review" : "No flags observed",
     summary: `Conversation completed. ${notes.summary}`,
     checks: [
-      ...checks.map(([label, lines]) => ({ label, status: lines.join(" ") })),
+      { label: "Screen and browser", status: notes.findings.screen_browser.join(" ") },
       { label: "Monitoring", status: notes.monitoring_was_incomplete ? "Incomplete for part of the session." : "Complete for the whole session." },
     ],
     events: notes.activity_log.map((row) => ({ at: row.time, label: row.what_happened, detail: `${row.how_long}. ${row.what_the_system_did}` })),

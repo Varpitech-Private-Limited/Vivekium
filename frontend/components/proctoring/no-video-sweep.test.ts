@@ -31,9 +31,8 @@ const ROOTS = [
   "lib/proctoring",
 ];
 
-/** The microphone files of lane chat-ui: they open audio, never video, and
- *  their own tests say so. */
-const MIC_FILES = ["components/assessment/voice-answer.tsx", "components/assessment/mic-button.tsx"];
+/** The microphone button: the browser listens, never watches. */
+const MIC_FILES = ["components/assessment/mic-button.tsx"];
 
 /** Chat files whose comments and strings lane chat-ui rewrites in the same
  *  release; exempt from the wording check only. */

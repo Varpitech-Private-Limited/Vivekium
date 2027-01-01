@@ -9,10 +9,10 @@
 // A session already consented to goes straight on, so a reload never re-asks
 // a settled question.
 //
-// THE BROWSER FIRST. Only desktop Chrome and Microsoft Edge may sit the
-// interview, and a phone is told so before it is shown any terms. The server
-// refuses the same browsers at the consent route, and its sentence is shown
-// when it does.
+// THE BROWSER FIRST. Only desktop Google Chrome, or Safari on a Mac, may sit
+// the interview: the panel above the terms says so, and any other browser gets
+// the same panel as its refusal. The server refuses the same browsers at the
+// consent route, and its sentence is shown when it does.
 //
 // The server enforces every gate this page renders: a hand-crafted request
 // that skips a step meets the same refusal the screens prevent.
@@ -21,6 +21,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 
+import { BrowserPanel } from "@/components/assessment/browser-panel";
 import { AssessmentConsentScreen } from "@/components/assessment/assessment-consent-screen";
 import { JoinStayStep, type JoinStay } from "@/components/assessment/join-stay-step";
 import { RetentionPeriodStep } from "@/components/assessment/retention-period-step";
@@ -177,19 +178,7 @@ export default function AssessmentPage() {
   }
 
   if (step === "unsupported_browser") {
-    return (
-      <div className="mx-auto max-w-2xl" data-testid="unsupported-browser">
-        <ErrorState
-          title="Open this interview in Chrome or Microsoft Edge"
-          description={error ?? BROWSER_REFUSED}
-          action={
-            <Button asChild variant="outline">
-              <Link href="/portal/applications">Back to Applied Jobs</Link>
-            </Button>
-          }
-        />
-      </div>
-    );
+    return <BrowserPanel refused={error ?? BROWSER_REFUSED} />;
   }
 
   if (step === "load_failed") {
@@ -212,12 +201,15 @@ export default function AssessmentPage() {
 
   if (step === "consent" && state) {
     return (
-      <AssessmentConsentScreen
-        terms={state.consent}
-        busy={busy}
-        error={error}
-        onAccept={(voiceAgreed) => void accept(voiceAgreed)}
-      />
+      <div className="space-y-6">
+        <BrowserPanel />
+        <AssessmentConsentScreen
+          terms={state.consent}
+          busy={busy}
+          error={error}
+          onAccept={(voiceAgreed) => void accept(voiceAgreed)}
+        />
+      </div>
     );
   }
 

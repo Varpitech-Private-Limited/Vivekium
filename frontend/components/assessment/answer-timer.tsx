@@ -3,7 +3,8 @@
 // The time for one answer (Final Build Document section 5, "Speak or type").
 //
 // The question opens when the candidate presses Ready. Then there is time to
-// think, then time to speak or to type; the face shows whichever is running.
+// think, then time to answer, the same for speaking and typing; the face shows
+// whichever is running.
 // THE SERVER KEEPS THE TIME: `elapsedSeconds` is the server's count since
 // Ready when the response was written, and the browser adds only the distance
 // from that response arriving to now. When the answer time ends, `onExpire`
@@ -16,8 +17,6 @@ import { Timer } from "lucide-react";
 import { formatClock, TICK_MS } from "@/components/assessment/turn-timer";
 import type { TurnTiming } from "@/lib/assessment/contracts";
 
-export type AnswerMode = "speak" | "type";
-
 export interface AnswerPhase {
   phase: "think" | "answer" | "over";
   /** Milliseconds left in the phase shown. */
@@ -25,21 +24,19 @@ export interface AnswerPhase {
 }
 
 /** Which phase is running `elapsedMs` after Ready, and how long it has left. */
-export function answerPhase(timing: TurnTiming, mode: AnswerMode, elapsedMs: number): AnswerPhase {
+export function answerPhase(timing: TurnTiming, elapsedMs: number): AnswerPhase {
   const think = timing.think * 1000;
-  const answer = (mode === "speak" ? timing.speak : timing.type) * 1000;
+  const answer = timing.type * 1000;
   if (elapsedMs < think) return { phase: "think", leftMs: think - elapsedMs };
   if (elapsedMs < think + answer) return { phase: "answer", leftMs: think + answer - elapsedMs };
   return { phase: "over", leftMs: 0 };
 }
 
 export const THINK_LABEL = "Time to think";
-export const SPEAK_LABEL = "Time to speak";
-export const TYPE_LABEL = "Time to type";
+export const ANSWER_LABEL = "Time to answer";
 
 export function AnswerTimer({
   timing,
-  mode,
   elapsedSeconds,
   receivedAtMs,
   paused,
@@ -47,7 +44,6 @@ export function AnswerTimer({
   now = Date.now,
 }: {
   timing: TurnTiming;
-  mode: AnswerMode;
   elapsedSeconds: number;
   receivedAtMs: number;
   paused: boolean;
@@ -60,8 +56,8 @@ export function AnswerTimer({
 
   const read = React.useCallback(() => {
     const at = paused && pausedSince.current !== null ? Math.max(pausedSince.current, receivedAtMs) : now();
-    return answerPhase(timing, mode, elapsedSeconds * 1000 + Math.max(0, at - receivedAtMs));
-  }, [timing, mode, elapsedSeconds, receivedAtMs, paused, now]);
+    return answerPhase(timing, elapsedSeconds * 1000 + Math.max(0, at - receivedAtMs));
+  }, [timing, elapsedSeconds, receivedAtMs, paused, now]);
 
   const [state, setState] = React.useState(read);
   const fired = React.useRef(false);
@@ -81,7 +77,7 @@ export function AnswerTimer({
     onExpireRef.current();
   }, [state.phase, paused]);
 
-  const label = state.phase === "think" ? THINK_LABEL : mode === "speak" ? SPEAK_LABEL : TYPE_LABEL;
+  const label = state.phase === "think" ? THINK_LABEL : ANSWER_LABEL;
   return (
     <div
       className="inline-flex items-center gap-2 border border-border bg-surface px-3 py-1.5 text-sm"

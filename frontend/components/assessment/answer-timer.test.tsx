@@ -9,15 +9,13 @@ import { CoverageProgressList, progressLine } from "./coverage-progress";
 
 afterEach(cleanup);
 
-const PAST = { think: 30, speak: 120, type: 180 };
+const PAST = { think: 30, type: 180 };
 
 describe("the time for one answer", () => {
-  it("runs think, then speak or type, then ends", () => {
-    expect(answerPhase(PAST, "type", 10_000)).toEqual({ phase: "think", leftMs: 20_000 });
-    expect(answerPhase(PAST, "type", 40_000)).toEqual({ phase: "answer", leftMs: 170_000 });
-    expect(answerPhase(PAST, "speak", 40_000)).toEqual({ phase: "answer", leftMs: 110_000 });
-    expect(answerPhase(PAST, "speak", 150_000).phase).toBe("over");
-    expect(answerPhase(PAST, "type", 150_000).phase).toBe("answer");
+  it("runs think, then one time to answer, then ends", () => {
+    expect(answerPhase(PAST, 10_000)).toEqual({ phase: "think", leftMs: 20_000 });
+    expect(answerPhase(PAST, 40_000)).toEqual({ phase: "answer", leftMs: 170_000 });
+    expect(answerPhase(PAST, 210_000).phase).toBe("over");
   });
 });
 

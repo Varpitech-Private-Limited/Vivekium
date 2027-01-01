@@ -14,7 +14,7 @@ One conversation with Vivekium AI on one server clock of 90 minutes, plus any ex
 - Jobs that write or review code (never Leadership or CXO) are shown 10 to 20 lines of invented code and asked what it does, where it fails or what to change. The report says: "Code reading and reasoning was checked. Code writing was not tested."
 - Never asked: age, religion, caste, health, marriage, children, pregnancy, politics, home town, or confidential details of an employer. A code screen refuses such a question (`style.NEVER_ASK`).
 - Answers are final. No going back. English only.
-- Flow: invite, sign in, browser check (desktop Chrome or Edge), terms and consent, Join and Stay (its own step, first), system check (no camera), fullscreen, conversation, finish.
+- Flow: invite, sign in, browser check (desktop Chrome, or Safari on a Mac), terms and consent, Join and Stay (its own step, first), system check (no camera), fullscreen, conversation, finish.
 
 ## 2. One engine
 
@@ -95,7 +95,7 @@ The employer allows extra time before the start (`PUT /api/v2/pipeline/applicati
 - Detection: `conversation_guardrails.inspect_answer` (deterministic) flags; `answer_classification.classify` (model) confirms. Only a confirmed violation is labelled. Every answer is screened; every turn on one question is screened together (the main answer, every stored follow-up answer and the new one), so an attempt split across turns is held, before the agent reads anything.
 - The screen fails closed, as before: an attempt that cannot be located or removed, or a whole that cannot be screened, holds the question (`needs_review = "not_assessed"`, only the marker kept). Each detected attempt logs `interview.injection_attempt ...` with no answer text.
 - Injected text is neutralised before any model sees it (writer, agent, classifier, grader). The stored message keeps the original for the transcript, credential-redacted.
-- Voice text never feeds the "whole answer appeared at once" note: `respond` carries `input`, and only `typed` answers reach `proctoring_behaviour`.
+- Spoken and typed words are not told apart: `respond` carries no `input`, and no note judges how an answer was written.
 
 ### 4.6 Models
 
@@ -108,12 +108,12 @@ All under `/api/v2`. Candidate routes need the candidate's own link (others are 
 | Route | Body | Returns |
 |---|---|---|
 | `GET /assessments/conversations/links/{link_id}/consent` | | `ConsentStateOut {consented, consent: {text, statements, checkbox_label, consent_version, privacy_policy_version, terms_version}}` |
-| `POST /assessments/conversations/links/{link_id}/consent` | `{agreed: true}` | `ConsentStateOut`; 422 without the tick; 422 `unsupported_browser` for phones and browsers other than desktop Chrome or Edge |
+| `POST /assessments/conversations/links/{link_id}/consent` | `{agreed: true}` | `ConsentStateOut`; 422 without the tick; 422 `unsupported_browser` for phones and browsers other than desktop Chrome or Safari on a Mac |
 | `GET /assessments/conversations/links/{link_id}/readiness` | | `ReadinessOut {state: "preparing"|"waiting_projects"|"waiting_company"|"ready"|"in_progress"|"finished"|"failed", message}` |
 | `POST /assessments/conversations/links/{link_id}/start` | | `InterviewOut`; 409 `{detail}` when not ready or no consent |
-| `POST /assessments/conversations/{conversation_id}/respond` | `{turn_seq, answer, input: "typed"|"voice"|"mixed", behaviour?}` | `InterviewOut`; 409 on a stale `turn_seq` |
+| `POST /assessments/conversations/{conversation_id}/respond` | `{turn_seq, answer, behaviour?}` | `InterviewOut`; 409 on a stale `turn_seq` |
 | `PUT /assessments/conversations/{conversation_id}/draft` | `{turn_seq, answer}` | 204 |
-| `POST /assessments/conversations/{conversation_id}/voice/stream` | | `VoiceStreamOut {url, expires_at, max_seconds, language_code: "en-IN", sample_rate: 16000}`; 429 `{detail: "Voice is busy. Type your answer or try the mic again shortly"}` past a cap, 503 with the same detail when the caps cannot be counted; 404 if not the candidate's own interview or voice is off; 409 unless the interview could take an answer now (AI interview format, started, not finished, proctoring running, clock not out or paused) |
+| `POST /assessments/conversations/links/{link_id}/voice-failures` | `{code, browser}` | 204 |
 | `POST /assessments/conversations/{conversation_id}/voice/limit` | `{reason: "aws_limit"|"stream_error", code?: str}` | 204 (logged as `voice_stream_limit_hit`, alarmed) |
 
 ```
@@ -160,37 +160,14 @@ Proctoring (`/api/v2/proctoring/...`): `config` returns the rewritten `candidate
 
 ## 7. Voice
 
-Owner decisions of 2026-12-25 (register W-107): Sarvam AI `saaras:v4` realtime streaming is the primary provider, through a serverless relay, so the Sarvam key never leaves the backend. Amazon Transcribe streaming is the fallback only, never primary.
+Owner decisions of 2027-01-01: the candidate's own browser changes the voice into text, and no speech service is paid for or called. This replaces the Sarvam relay and Amazon Transcribe (W-107); their server code, settings and infrastructure go in the next release, and nothing in the frontend calls them.
 
-### 7.1 Sarvam through the serverless relay (primary)
-
-Sarvam has no short-lived token, and a Lambda function URL cannot hold a WebSocket. So the relay works like this:
-
-1. `POST /assessments/conversations/{id}/voice/stream` returns `{provider: "sarvam", session_id, events_url, events_token, audio_url, max_seconds, sample_rate: 16000}`. It writes a session record in `app/core/kv.py` holding the conversation, the candidate, the turn and the expiry, and a single-use events token. A candidate has one open session per conversation: a new grant replaces the previous one, which is then refused everywhere.
-2. The browser opens `GET events_url` with `fetch`, sending `events_token` in the `X-Voice-Token` header (never in a URL, so no access log holds it), and reads NDJSON lines. The `voice-relay` function serves it: the same backend image, its own Lambda function URL in `RESPONSE_STREAM` mode, behind CloudFront at `/api/voice-relay/*`. It claims the session record once, then opens `wss://api.sarvam.ai/speech-to-text-realtime/ws` with the key in the `api-subscription-key` header (`SARVAM_API_KEY`, an SSM SecureString read at cold start). Parameters: `model=saaras:v4`, `mode=codemix`, `language_code=auto` (measured 2026-12-25: both return Indian English and Telugu-English exactly as spoken, Telugu words in Telugu script and English words in Latin; `te-IN verbatim` writes English in Telugu script), `sample_rate=16000`, `encoding=linear16`.
-3. The browser posts 250 ms PCM chunks to `POST audio_url` (`/assessments/conversations/{id}/voice/sessions/{session_id}/audio`, octet-stream, whole PCM16 samples, at least 10 ms and at most 16 KB, header `X-Chunk-Seq`; the last post has no body and `X-Chunk-End: 1`). The API stores each chunk in kv with a 120 s TTL. The relay reads them in order and forwards them to Sarvam.
-4. Lines sent to the browser: `{"type":"partial","text"}`, `{"type":"final","text"}`, `{"type":"ping"}` every 5 s, `{"type":"end","reason"}` with reason `end` (the client's end post), `max_length`, `no_audio` or `superseded` (a newer grant replaced the session), and `{"type":"error","fallback":true|false,"reason"}`.
-5. The relay stops at `{"end"}`, after 20 s with no audio, at `max_seconds`, or on a fatal Sarvam error. It then sends `{"event":"end"}` to Sarvam and closes the socket.
-6. Audio exists only in kv for at most 120 s and in relay memory.
-7. With `VOICE_UNCERTAIN_SPANS` on (default off), a final whose recogniser `confidence` is below 0.6 is also kept, text only, under `voice:uncertain:{conversation}:{turn}` (two hours, at most twenty segments); the browser line never carries the confidence. The field name is read defensively and is not verified against the live provider: a final without one is never uncertain. Transcribe runs in the browser, so its confidences are not seen. The engine takes the segments once, keeps those still in the answer as sent (`answer_json.uncertain_spans`, `extra_uncertain_spans`; dropped when the question is held) and the grader reads them as data under `uncertain_speech_spans`, leniently (with `CRITERION_RUBRICS` on; the old grader prompt does not read them). No model rewrites the transcript. It is never logged and never written to S3 or a table.
-
-### 7.2 Fallback to Amazon Transcribe
-
-On a relay error with `fallback: true`, an events stream that does not open within 5 s or stops pinging, or an HTTP 5xx or network failure, the client asks `POST voice/stream {"provider": "transcribe"}` for a presigned Transcribe URL. It continues that mic session on Transcribe and keeps the text already shown; it never falls back after the candidate turned the mic off. The server records each fallback (`voice_provider_fallback` log line, alarmed): the relay logs the failures it saw, and the browser reports the ones only it saw as `voice/limit {"reason": "sarvam_error"}`. The server also picks Transcribe on its own while Sarvam has no key or is in its cool-down: five minutes after three different candidates hit a provider-side failure (connect, auth, quota or provider internal) within five minutes. Failures a candidate can cause never count.
-
-Both providers share the per-interview caps of 7.3. A client's `{"provider": "transcribe"}` is honoured only as a fallback from this turn's Sarvam session: when the relay itself saw the session fail (it records the failure for the conversation and turn), the mic session counts once and the turn is `transcribe`; when only the browser saw it, within 10 s of the Sarvam grant, the URL counts in full and the turn is `transcribe_fallback`. Any other request gets the server's own choice. The account and tenant windows bound Transcribe URLs only. `was_issued_for_turn` is true for a grant from either provider; `was_spoken_for_turn` (an answer is `voice`) is true only when the relay forwarded audio for the turn or a trusted Transcribe grant exists, so an unused stream or a browser-only fallback makes the answer `mixed` and its typing is checked. The relay events route is limited per address before any token is claimed (20 a minute) and the audio route per candidate (8 a second).
-
-### 7.3 Amazon Transcribe details
-
-- Amazon Transcribe streaming, `en-IN`, `ap-south-1`, PCM 16 kHz mono, over a WebSocket URL presigned by the backend (`voice_stream.issue_transcribe(conversation_id, tenant_id, turn_seq)`, `botocore.auth.SigV4QueryAuth`, 5 s expiry for the handshake, runtime role credentials).
-- Issued only when the candidate's own interview could take an answer (AI interview format, started, not finished, proctoring running, clock neither out nor paused); otherwise 409. The caps bound the URLs issued, not the sockets opened with them: 20 across the account in any ten minutes and 10 of those for one tenant (checked first; a refusal charges nothing), then per interview one outstanding inside its 5 s, 3 per turn, 4 in all, 6 a minute, 90 minutes of issued stream time. The counters are in `app/core/kv.py` and fail closed (503 with the busy sentence). Each grant logs `voice_transcribe_grant` with a hash of the conversation id.
-- The server decides whether an answer was spoken: `await voice_stream.was_issued_for_turn(conversation_id, turn_seq)`.
-- Residual risk, accepted: a URL can be replayed within its 5 s, and a granted socket runs until AWS's own session limit. Bounded by the TTL, the caps, the 25 concurrent stream quota, the Transcribe budget alert and Sarvam as primary.
-- Browser opens a stream only while the mic is on; closes it on mic off, on send, after 20 s of silence and at 300 s.
-- Live partial results appear in the box; finals are appended. Mic off leaves the text in the box to edit; nothing sends itself. Speaking again appends.
-- Audio never touches disk, S3, logs or a table. No model rewrites the transcript.
-- `LimitExceededException` or a refused stream: "Voice is busy. Type your answer or try the mic again shortly"; the text stays; the client posts `voice/limit`. Any other failure: a plain sentence, text kept, typing continues, clock runs.
-- Infra: `transcribe:StartStreamTranscriptionWebSocket` on the API function's role, CSP `connect-src wss://transcribestreaming.ap-south-1.amazonaws.com:8443` (also allowed in the demo policy only if the demo streams; the demo simulates voice), a log metric and alarm on `voice_stream_limit_hit`, a Budgets alert on Amazon Transcribe spend.
+- **The recogniser** (`frontend/lib/assessment/recogniser.ts`) wraps the Web Speech API and holds no React. Language `en-IN`, `continuous` and `interimResults` on, a new recognition object for every session. It recognises on the computer only when `available()` says the language is already there, and never downloads a pack; otherwise the browser uses Google's or Apple's service. `voice_terms` become `phrases` only on the computer, with one retry without them.
+- **Sessions end by themselves** (silence, a time limit). `end` starts the next one; four in a row without a word stop the mic with `no-speech` or `network`. Three or more words repeated across the join are dropped.
+- **The words** (`lib/assessment/spoken-words.ts`) go to the caret, or to the end if the box was not touched. What the candidate types, before or during, is never overwritten, and the longest answer allowed stops the mic.
+- **The browser gate** is one rule in `frontend/lib/proctoring/browser.ts` and `backend/app/services/browser_policy.py`.
+- **Failures** are one sentence each in `components/assessment/mic-button.tsx`, reported once as `{code, browser}` to `POST /assessments/conversations/links/{link_id}/voice-failures` (204).
+- **Not proven:** no automated browser recognises speech, so the microphone itself is checked by a person with [../verification/VOICE_MIC_TEST_SHEET.md](../verification/VOICE_MIC_TEST_SHEET.md).
 
 ## 8. Assessments already in progress
 

@@ -44,7 +44,6 @@ describe("loading primitives", () => {
 // Every other failure goes through the primitives above.
 const RED_ALLOWED = new Set([
   "components/ai-activity/ai-activity-indicator.tsx",
-  "components/assessment/voice-answer.tsx",
   "components/confirm-button.tsx",
   "components/pipeline-status.tsx",
   "components/projects-section.tsx",

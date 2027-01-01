@@ -16,7 +16,6 @@ flowchart TB
     Browser["Next.js web application (web function behind CloudFront)"]
     API["FastAPI application (api function behind CloudFront)"]
     Lambda["Queue workers: worker and worker-long functions"]
-    Relay["Voice relay: voice-relay function"]
     DB[("Aurora PostgreSQL + pgvector")]
     Cache[("DynamoDB short-lived store")]
     S3[("Private S3 buckets, SSE-S3")]
@@ -25,14 +24,11 @@ flowchart TB
     Tavily["Tavily search"]
     Razorpay["Razorpay"]
     SMTP["Google Workspace SMTP relay"]
-    Transcribe["Amazon Transcribe streaming (fallback)"]
-    Sarvam["Sarvam AI realtime speech to text (primary)"]
+    Speech["The browser's own speech to text: on the computer, or Google (Chrome) or Apple (Safari)"]
 
     Browser -->|HTTPS, secure session cookies| API
     Browser -->|sign-in| Firebase
-    Browser -->|voice events, NDJSON stream| Relay
-    Relay -->|audio, WebSocket| Sarvam
-    Browser -->|voice fallback, presigned WebSocket| Transcribe
+    Browser -->|voice, never to Vivekium| Speech
     API -->|verify identity| Firebase
     API --> DB
     API --> Cache
@@ -62,7 +58,7 @@ Four authenticated workspaces plus public token and link workflows: Company and 
 | Files | Private S3, one object per upload (the sha256 is stored beside it, never the key), SSE-S3 (AES256) |
 | Payments | Razorpay Orders (C-11 plans); subscription webhooks for the retired monthly plans; webhooks deduplicated |
 | Email | Google Workspace SMTP relay, Amazon SES failover; company mailboxes by Gmail API and Microsoft Graph; see section 14 |
-| Speech | Amazon Transcribe streaming, `en-IN`, `ap-south-1`: the browser streams on a URL the API presigns; no audio is stored and no transcription job runs (W-106, [../operations/TRANSCRIBE_STREAMING.md](../operations/TRANSCRIBE_STREAMING.md)) |
+| Speech | The candidate's browser changes speech into text (Web Speech API, `en-IN`); Vivekium receives only the text (owner, 2027-01-01, [AI_INTERVIEW_DESIGN.md](AI_INTERVIEW_DESIGN.md) section 7). The old relay and Transcribe resources are still deployed, unused, until the next release removes them |
 | Web research | Tavily |
 | Containers and IaC | Docker, Docker Compose for local, Terraform in `infra/`, GitHub Actions |
 

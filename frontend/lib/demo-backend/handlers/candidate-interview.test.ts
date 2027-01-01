@@ -78,7 +78,7 @@ async function begin(level?: string): Promise<Out> {
 }
 
 const respond = (out: Out, answer: string, turn = out.turn_seq) =>
-  call("POST", `/api/v2/assessments/conversations/${out.conversation_id}/respond`, { turn_seq: turn, answer, input: "typed" });
+  call("POST", `/api/v2/assessments/conversations/${out.conversation_id}/respond`, { turn_seq: turn, answer });
 
 /** Past the one wait for a question written live, when there is one. */
 async function pass(out: Out): Promise<Out> {
@@ -240,11 +240,10 @@ describe("one turn at a time", () => {
     expect((await respond(out, "   ")).status).toBe(422);
   });
 
-  it("offers no voice: the stream is refused and the mic stays hidden", async () => {
+  it("offers no voice, and takes the page's report that voice failed", async () => {
     const out = await begin();
-    expect(out.voice_input_available).toBe(false);
-    expect((await call("POST", `/api/v2/assessments/conversations/${out.conversation_id}/voice/stream`)).status).toBe(404);
-    expect((await call("POST", `/api/v2/assessments/conversations/${out.conversation_id}/voice/limit`, { reason: "aws_limit" })).status).toBe(204);
+    expect(out).toMatchObject({ voice_input_available: false, voice_terms: [] });
+    expect((await call("POST", `${LINKS}/voice-failures`, { code: "network", browser: "chrome" })).status).toBe(204);
   });
 });
 
@@ -348,6 +347,9 @@ describe("the end", () => {
       ["POST", `/api/v2/assessments/conversations/conv-${LINK}/recording/segments`],
       ["POST", `/api/v2/report-access/me/links/${LINK}/withdraw`],
       ["POST", `/api/v2/assessments/conversations/conv-${LINK}/voice/begin`],
+      ["POST", `/api/v2/assessments/conversations/conv-${LINK}/voice/stream`],
+      ["POST", `/api/v2/assessments/conversations/conv-${LINK}/voice/limit`],
+      ["GET", `/api/v2/assessments/conversations/conv-${LINK}/voice-review`],
       ["POST", `/api/v2/assessments/videos/recordings/rec-1/retry`],
       ["GET", `/api/v1/videos/links/${LINK}`],
       ["POST", `/api/v1/videos/links/${LINK}/preview`],

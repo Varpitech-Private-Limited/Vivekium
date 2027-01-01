@@ -100,7 +100,7 @@ function answers(given: Record<string, unknown>) {
 }
 
 const AGREE = "I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to the collection and AI analysis of my answers.";
-const VOICE = "I agree that, if I speak, my voice will be changed into text and then deleted automatically. The text will be used as my answer for this job.";
+const VOICE = "I agree that my browser may change my voice into text.";
 
 function consentState(consented: boolean) {
   return {
@@ -214,30 +214,41 @@ describe("the assessment page", () => {
   });
 
   describe("the browser check", () => {
-    it("refuses a phone before the terms, in plain words", async () => {
+    it("refuses a phone before the terms, in plain words, and gives the link to take along", async () => {
+      const writeText = vi.fn(async () => undefined);
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
       vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ANDROID);
       answers({ [CONSENT]: consentState(false) });
       render(<AssessmentPage />);
       await screen.findByTestId("unsupported-browser");
       expect(
         screen.getByText(
-          "This interview works only in Chrome or Microsoft Edge on a desktop or laptop computer. Open this link there to continue."
+          "This interview works only in Google Chrome on a desktop or laptop computer, or in Safari on a Mac. Open this link there to continue."
         )
       ).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "Take this assessment in Google Chrome" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+      await screen.findByText("Link copied");
+      expect(writeText).toHaveBeenCalledWith(window.location.href);
+      writeText.mockRejectedValueOnce(new DOMException("", "NotAllowedError"));
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+      await screen.findByText("The link could not be copied. Select it and copy it yourself.");
+      expect(screen.getByText(window.location.href)).toBeTruthy();
       expect(apiGet).not.toHaveBeenCalled();
     });
 
     it("shows the server's sentence when the server refuses the browser", async () => {
       answers({ [CONSENT]: consentState(false) });
       apiPost.mockRejectedValue(
-        new ApiError(422, { detail: { code: "unsupported_browser" } }, "Use Chrome or Edge on a computer.")
+        new ApiError(422, { detail: { code: "unsupported_browser" } }, "Use Google Chrome, or Safari on a Mac.")
       );
       render(<AssessmentPage />);
       await screen.findByText("Consent text from the server.");
       fireEvent.click(screen.getByRole("checkbox", { name: AGREE }));
       fireEvent.click(screen.getByRole("button", { name: "Continue" }));
       await screen.findByTestId("unsupported-browser");
-      expect(screen.getByText("Use Chrome or Edge on a computer.")).toBeTruthy();
+      expect(screen.getByText("Use Google Chrome, or Safari on a Mac.")).toBeTruthy();
     });
   });
 
@@ -287,6 +298,9 @@ describe("the assessment page", () => {
     answers({ [CONSENT]: consentState(false) });
     render(<AssessmentPage />);
     await screen.findByText("Consent text from the server.");
+    // Which browser, and what Safari needs, before anything is agreed to.
+    expect(screen.getByTestId("browser-panel").textContent).toMatch(/Google Chrome.*Safari.*Siri or Dictation/);
+    expect(screen.queryByRole("button", { name: "Copy link" })).toBeNull();
     // One tick is the whole consent, beside the separate voice tick (owner,
     // 2026-12-30), and it is the only thing read so far.
     expect(screen.getAllByRole("checkbox")).toHaveLength(2);

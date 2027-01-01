@@ -9,7 +9,7 @@
 //
 // READY, THEN THE TIME FOR THE ANSWER (Final Build Document section 5). A new
 // question arrives hidden; Ready opens it and starts its time to think and
-// to speak or type (`turn_timing`). When that time ends, what is in the box is
+// to answer (`turn_timing`). When that time ends, what is in the box is
 // sent; the server keeps the same window.
 //
 // ANSWERS ARE FINAL, AND THE SERVER NAMES THE TURN. Every submission carries
@@ -23,15 +23,17 @@
 // to the server as the candidate works and kept in this browser, so a reload
 // puts back the chat, the draft and the clock.
 //
-// VOICE IS ONLY A WAY TO FILL THE BOX. Spoken words appear in the box live and
-// stay there to correct; nothing sends by itself. Each answer says how it was
-// written (`input`), and keystroke timings come only from keys actually
-// pressed, so words added by voice never feed the typing rules.
+// VOICE IS ONLY A WAY TO FILL THE BOX. The browser turns speech into text, and
+// the words appear live where the candidate left the caret (`spoken-words`).
+// They can type, correct and clear while the mic is on; nothing sends by
+// itself, and the server is not told which words were spoken. The words are put
+// in by this component, with no clipboard event, so the lockdown sees no paste.
 //
 // Rendered INSIDE `components/proctoring/proctoring-shell`, which hands this
 // component the `ProctoringBridge` through `useProctoring()`.
 
 import * as React from "react";
+import { flushSync } from "react-dom";
 import Link from "next/link";
 import { ArrowLeft, ArrowUp, CheckCircle2, Loader2, Trash2 } from "lucide-react";
 
@@ -45,7 +47,6 @@ import { SessionClock } from "@/components/assessment/turn-timer";
 import { AnswerTimer } from "@/components/assessment/answer-timer";
 import { CoverageProgressList } from "@/components/assessment/coverage-progress";
 import { ResumeCode } from "@/components/assessment/resume-code";
-import { VoiceReview } from "@/components/assessment/voice-review";
 import { useProctoring } from "@/components/proctoring/proctoring-context";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -61,13 +62,13 @@ import {
 } from "@/lib/assessment/autosave";
 import type {
   AnswerBehaviour,
-  InputSource,
   InterviewOut,
   PauseReason,
   ProctoringFieldHooks,
   RespondBody,
 } from "@/lib/assessment/contracts";
-import { fieldEventProps, isSubmitShortcut } from "@/lib/assessment/field-events";
+import { fieldEventProps } from "@/lib/assessment/field-events";
+import { addWords, caretAfter, editMarks, marksAt } from "@/lib/assessment/spoken-words";
 import { pollFailure, useVisibleInterval } from "@/lib/visible-poll";
 
 /** How often a waiting interview asks whether its next question is ready. */
@@ -90,33 +91,19 @@ export const READY_HINT =
 export const EXPIRY_UNREACHABLE =
   "Time is up and this page could not reach us. We will use the last draft we received from you. Reload the page to carry on.";
 
+export const BOX_FULL = "Your answer is as long as it can be, so the mic turned off.";
+
 const PAUSE_LABELS: Record<PauseReason, string> = {
   generation: PREPARING,
   warning: "Paused while you read the warning",
 };
 
-const EMPTY: ChatDraft = { text: "", input: null };
+const EMPTY: ChatDraft = { text: "" };
 
-/** How the box was written once `next` has been added to it. */
-function withSource(previous: InputSource | null, next: "typed" | "voice", text: string): ChatDraft {
-  if (text.trim() === "") return { text, input: null };
-  const input = previous === null || previous === next ? next : "mixed";
-  return { text, input };
-}
-
-const INPUT_SOURCES: readonly InputSource[] = ["typed", "voice", "mixed"];
-
-/** A draft kept by this browser, or the server's copy. A source this browser
- *  did not record (the server's copy, an older draft, anything unexpected) is
- *  `typed`: the server accepts `voice` or `mixed` only for a turn it issued
- *  a stream for, so a claim the screen cannot back is never made. */
+/** A draft kept by this browser, or else the server's copy. */
 function restoredDraft(local: Partial<ChatDraft> | null, server: string | null): ChatDraft {
-  if (typeof local?.text === "string" && local.text.trim() !== "") {
-    const input = INPUT_SOURCES.find((source) => source === local.input) ?? "typed";
-    return { text: local.text, input };
-  }
-  if (server && server.trim() !== "") return { text: server, input: "typed" };
-  return EMPTY;
+  if (typeof local?.text === "string" && local.text.trim() !== "") return { text: local.text };
+  return server && server.trim() !== "" ? { text: server } : EMPTY;
 }
 
 const START_PATH = (linkId: string) =>
@@ -146,6 +133,11 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
 
   const endRef = React.useRef<HTMLDivElement | null>(null);
   const micRef = React.useRef<MicButtonHandle | null>(null);
+  const boxRef = React.useRef<HTMLTextAreaElement | null>(null);
+  // Whether the candidate has been in the box on this question, so its caret
+  // is theirs and spoken words go there; before that they go to the end.
+  const boxUsed = React.useRef(false);
+  const marks = React.useRef(marksAt(0));
   const carried = React.useRef<{ turnKey: string; behaviour: AnswerBehaviour | null } | null>(null);
   const endedFor = React.useRef<string | null>(null);
   const sendingRef = React.useRef(false);
@@ -248,6 +240,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
     setMicNotice(null);
     setMicActive(false);
     setExpiryNotice(null);
+    boxUsed.current = false;
     if (turnKey === null) {
       setDraft(null);
       setFieldHooks(null);
@@ -291,8 +284,8 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
     if (!current || currentKey === null || !open || sendingRef.current) return;
     // When the time for the answer ends, the box is sent as it is.
     if (!timeUp && box.text.trim() === "") return;
-    // The stream closes on send; results still on their way are dropped so
-    // they never land in the next question's box.
+    // The mic turns off on send; words still on their way are dropped so they
+    // never land in the next question's box.
     micRef.current?.abort();
 
     const previous = carried.current?.turnKey === currentKey ? carried.current : null;
@@ -301,7 +294,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
     carried.current = { turnKey: currentKey, behaviour };
 
     const answer = box.text.trim();
-    const body: RespondBody = { turn_seq: current.turn_seq, answer, input: box.input ?? "typed" };
+    const body: RespondBody = { turn_seq: current.turn_seq, answer };
     if (behaviour) body.behaviour = behaviour;
 
     sendingRef.current = true;
@@ -388,17 +381,39 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
     }
   };
 
-  const onTyped = (text: string) =>
-    setDraft(withSource(draftRef.current?.input ?? null, "typed", text));
-  const onSpoken = React.useCallback(
-    (text: string) => {
-      // Words that arrive after the turn stopped being answerable are dropped.
-      if (!view.current.answerable) return;
-      setDraft(withSource(draftRef.current?.input ?? null, "voice", text.slice(0, MAX_ANSWER)));
-    },
-    [setDraft]
-  );
-  const getText = React.useCallback(() => draftRef.current?.text ?? "", []);
+  const onTyped = (next: string) => {
+    marks.current = editMarks(draftRef.current?.text ?? "", next, marks.current);
+    setDraft({ text: next });
+  };
+
+  const onMicActive = (on: boolean) => {
+    const length = draftRef.current?.text.length ?? 0;
+    if (on) marks.current = marksAt(boxUsed.current ? (boxRef.current?.selectionEnd ?? length) : length);
+    setMicActive(on);
+  };
+
+  const onSpoken = (words: string, settled: boolean) => {
+    // Words that arrive after the turn stopped being answerable are dropped.
+    if (!view.current.answerable) return;
+    const before = draftRef.current?.text ?? "";
+    const was = marks.current;
+    const next = addWords(before, was, words, settled, MAX_ANSWER);
+    marks.current = next.marks;
+    const box = boxRef.current;
+    if (next.text !== before && box) {
+      const [from, to] = [box.selectionStart, box.selectionEnd];
+      const grew = next.text.length - before.length;
+      // At once, so a key pressed now is added to these words, not to the old
+      // ones; and the caret is put back, because a new value moves it.
+      flushSync(() => setDraft({ text: next.text }));
+      box.setSelectionRange(caretAfter(from, was, grew), caretAfter(to, was, grew));
+      if (next.marks.next === next.text.length) box.scrollTop = box.scrollHeight;
+    }
+    if (next.full) {
+      micRef.current?.abort();
+      setMicNotice(BOX_FULL);
+    }
+  };
 
   const events = React.useMemo(
     () => (fieldHooks ? fieldEventProps(fieldHooks, () => void send()) : null),
@@ -511,9 +526,6 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                 <p className="mt-1 max-w-sm text-pretty text-sm">
                   Your answers were saved and your report is being compiled.
                 </p>
-                <div className="mt-5 w-full text-left">
-                  <VoiceReview conversationId={interview.conversation_id} />
-                </div>
                 <Button className="mt-5" variant="outline" asChild>
                   <Link href="/portal/applications">Back to Applied Jobs</Link>
                 </Button>
@@ -537,7 +549,6 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                 <AnswerTimer
                   key={turnKey}
                   timing={interview.turn_timing}
-                  mode={micActive || draft.input === "voice" ? "speak" : "type"}
                   elapsedSeconds={interview.turn_elapsed_seconds ?? 0}
                   receivedAtMs={receivedAt}
                   paused={clockPaused}
@@ -559,24 +570,18 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
               </label>
               <Textarea
                 id="interview-answer"
+                ref={boxRef}
                 rows={5}
                 value={text}
                 disabled={inputDisabled}
-                readOnly={micActive}
                 maxLength={MAX_ANSWER}
                 placeholder={micActive ? "Listening. Your words appear here." : "Type your answer"}
                 className="min-h-32 resize-y border-0 bg-transparent p-0 text-body leading-7 shadow-none focus-visible:ring-0"
                 onChange={(event) => onTyped(event.target.value)}
                 {...events}
-                onKeyDown={(event) => {
-                  // Keys pressed while the mic fills the box type nothing, so
-                  // they are not recorded as typing. The send shortcut works.
-                  if (!micActive) {
-                    events.onKeyDown(event);
-                  } else if (isSubmitShortcut(event)) {
-                    event.preventDefault();
-                    void send();
-                  }
+                onFocus={() => {
+                  boxUsed.current = true;
+                  events.onFocus();
                 }}
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -594,11 +599,11 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                     <MicButton
                       key={turnKey}
                       ref={micRef}
-                      conversationId={interview.conversation_id}
+                      linkId={linkId}
+                      terms={interview.voice_terms ?? []}
                       disabled={inputDisabled}
-                      getText={getText}
-                      onText={onSpoken}
-                      onActiveChange={setMicActive}
+                      onWords={onSpoken}
+                      onActiveChange={onMicActive}
                       onNotice={setMicNotice}
                     />
                   ) : null}
@@ -607,8 +612,8 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                     variant="ghost"
                     size="sm"
                     className="rounded-full"
-                    disabled={inputDisabled || micActive || text === ""}
-                    onClick={() => setDraft(EMPTY)}
+                    disabled={inputDisabled || text === ""}
+                    onClick={() => onTyped("")}
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                     Clear
