@@ -100,7 +100,7 @@ def test_the_sweep_actually_finds_redis_clients() -> None:
     through (since 2026-09-24 they share it rather than each building their
     own, so the floor moved from five to four with that reason; to three on
     2026-12-03, when the erasure purge moved to DynamoDB, task 3.4(a); to two on
-    2027-01-01, when the finished `scripts/validate_stack.py` was deleted). The
+    2027-01-01, when a finished one-off check of the live stack was deleted). The
     rate limits and the web-search breaker left Redis in task 3.4(c); the
     sweep in `test_rate_limit.py` keeps them off it.
     """
