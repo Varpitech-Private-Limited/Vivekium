@@ -11,7 +11,7 @@
 import * as React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
-import { apiGet } from "@/lib/api";
+import { fetchAllJobs } from "@/lib/all-jobs";
 import type { Job } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -51,7 +51,8 @@ export function useVisibleJobs(): {
   const [error, setError] = React.useState<string | null>(null);
   React.useEffect(() => {
     let active = true;
-    apiGet<Job[]>("/jobs?include_archived=true")
+    const leaving = new AbortController();
+    fetchAllJobs(leaving.signal)
       .then(
         (list) =>
           active &&
@@ -65,6 +66,7 @@ export function useVisibleJobs(): {
       .finally(() => active && setLoading(false));
     return () => {
       active = false;
+      leaving.abort();
     };
   }, []);
   return { jobs, loading, error };
