@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { backoffDelay } from "@/lib/visible-poll";
 import { isDemoRuntime } from "@/lib/demo-backend/runtime";
+import { signInPath, withNext } from "@/lib/next-destination";
 import { installInteractionTracking, markInteraction } from "@/lib/user-activity";
 import type { Capability, Role, User } from "@/lib/types";
 
@@ -180,10 +181,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         !isPublicPath(window.location.pathname) &&
         !onNotFoundPage()
       ) {
-        const next = encodeURIComponent(
-          window.location.pathname + window.location.search
-        );
-        window.location.replace(`/login?next=${next}`);
+        const { pathname: page, search } = window.location;
+        window.location.replace(withNext(signInPath(page), page + search));
       }
     } finally {
       setLoading(false);
@@ -325,7 +324,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setCapabilities([]);
     if (typeof window !== "undefined") {
-      window.location.href = "/login";
+      window.location.href = signInPath(window.location.pathname);
     }
   }, []);
 

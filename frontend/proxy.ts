@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { signInPath } from "@/lib/next-destination";
 import { APP_URL, SITE_URL } from "@/lib/site";
 
 // Cookie-presence gate only, the JWT is verified server-side by the backend;
@@ -341,9 +342,7 @@ export function proxy(request: NextRequest) {
 
   // The signed-in areas require an auth cookie.
   if (!hasSession(request)) {
-    // A company page sends a signed-out visitor to the COMPANY sign-in page,
-    // because a company account cannot sign in on the candidate one.
-    return signInFirst(request, under(pathname, ["/org"]) ? "/company/login" : "/login");
+    return signInFirst(request, signInPath(pathname));
   }
 
   // Somebody else's portal would render its menu around a page of refusals.

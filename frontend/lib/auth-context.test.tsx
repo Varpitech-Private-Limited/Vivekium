@@ -102,14 +102,19 @@ describe("first /auth/me", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
-  it("still sends a definite 401 to /login", async () => {
+  it.each([
+    ["/org/jobs", "?job=j1", "/company/login?next=%2Forg%2Fjobs%3Fjob%3Dj1"],
+    ["/portal/updates", "", "/login?next=%2Fportal%2Fupdates"],
+    ["/admin/billing", "", "/login?next=%2Fadmin%2Fbilling"],
+  ])("sends a definite 401 on %s to the sign-in page of that account", async (pathname, search, expected) => {
+    Object.assign(window.location, { pathname, search });
     api.apiGet.mockRejectedValue(new ApiError(401, null));
     render(
       <AuthProvider>
         <Probe />
       </AuthProvider>,
     );
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/login?next=%2Forg%2Fjobs"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(expected));
   });
 
   it("leaves the 404 page alone on a 401", async () => {
@@ -153,7 +158,7 @@ describe("logout", () => {
     });
     api.apiPost.mockResolvedValue(undefined);
     fireEvent.click(screen.getByRole("button", { name: "sign out" }));
-    await waitFor(() => expect(window.location.href).toBe("/login"));
+    await waitFor(() => expect(window.location.href).toBe("/company/login"));
     expect(firebase.loads).toHaveBeenCalled();
     expect(api.apiPost).toHaveBeenCalledWith("/auth/logout");
     expect(screen.getByText("out")).toBeTruthy();
@@ -169,7 +174,7 @@ describe("logout", () => {
     expect(firebase.signOut).not.toHaveBeenCalled();
     await act(async () => serverAnswers());
     await waitFor(() => expect(firebase.signOut).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(window.location.href).toBe("/login"));
+    await waitFor(() => expect(window.location.href).toBe("/company/login"));
   });
 
   it("asks twice, then says so and stays when the server never answers", async () => {

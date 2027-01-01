@@ -14,6 +14,7 @@ import {
 
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
+import { signInPath, withNext } from "@/lib/next-destination";
 import { BrandLoader, Logo } from "@/components/brand";
 import { MAIN_CONTENT_ID, SkipToContent } from "@/components/page-primitives";
 import { WorkspaceContentBoundary } from "@/components/workspace-boundary";
@@ -320,17 +321,14 @@ export function AppShell({
 
   React.useEffect(() => {
     if (!loading && !user) {
-      // Remember where they were. This used to be a bare `/login`, which is
-      // what made an emailed assessment link land the candidate on the jobs
-      // board after signing in: they had been sent to the right page, the
-      // shell bounced them, and the destination was thrown away on the way
-      // out. `finish()` in the login flow only honours a same-origin path, so
-      // this cannot be turned into an open redirect.
+      // Remember where they were, so an emailed assessment link still opens the
+      // assessment after signing in. `finish()` in the login flow only honours a
+      // same-origin path, so this cannot be turned into an open redirect.
       const here =
         typeof window === "undefined"
           ? pathname
           : window.location.pathname + window.location.search;
-      router.replace(`/login?next=${encodeURIComponent(here)}`);
+      router.replace(withNext(signInPath(pathname), here));
     }
   }, [loading, user, router, pathname]);
 

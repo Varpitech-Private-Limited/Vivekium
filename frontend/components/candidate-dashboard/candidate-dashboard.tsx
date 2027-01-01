@@ -196,8 +196,6 @@ export function CandidateDashboard() {
     system_id: row.reference_code ?? "",
     progress_state: row.progress_state,
   });
-  // The searched name stays in the address, so the reset above leaves it alone.
-  const shown = React.useMemo(() => ({ ...filters, search }), [filters, search]);
   const filtered = Boolean(filters.aiMatch || filters.sourceType);
 
   return (
@@ -269,7 +267,7 @@ export function CandidateDashboard() {
               key={job.id}
               jobId={job.id}
               reloadKey={reloadKey}
-              filters={shown}
+              filters={{ ...filters, search }}
               canOpenReport={canReadReports}
               onOpenTranscript={can(CAP.viewDetailedAnalysis) ? setTranscriptRow : undefined}
               onOpenEvidence={canReadReports ? (row) => setEvidenceRow(panelRow(row)) : undefined}

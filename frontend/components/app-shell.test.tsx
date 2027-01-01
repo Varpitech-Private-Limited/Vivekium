@@ -6,10 +6,10 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { Briefcase, FileText, Users } from "lucide-react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const place = vi.hoisted(() => ({ path: "/org/hiring-team" }));
+const place = vi.hoisted(() => ({ path: "/org/hiring-team", replace: vi.fn() }));
 vi.mock("next/navigation", () => ({
   usePathname: () => place.path,
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ replace: place.replace, push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
 const session = vi.hoisted(() => ({
@@ -71,6 +71,23 @@ describe("AppShell while the session is checked", () => {
     expect(screen.getByRole("status", { name: "Loading" }).querySelector(".vk-loader-mark")).toBeTruthy();
     expect(screen.queryByText("content")).toBeNull();
     Object.assign(session, signedIn);
+  });
+});
+
+describe("AppShell without a session", () => {
+  it.each([
+    ["/org/jobs", "/company/login?next=%2Forg%2Fjobs"],
+    ["/portal/updates", "/login?next=%2Fportal%2Fupdates"],
+    ["/bd/customers", "/login?next=%2Fbd%2Fcustomers"],
+  ])("sends %s to the sign-in page of that account, and back after it", (path, expected) => {
+    const signedIn = { ...session };
+    place.path = path;
+    window.history.replaceState(null, "", path);
+    Object.assign(session, { user: null, loading: false });
+    render(<AppShell title="Workspace" nav={NAV}><p>content</p></AppShell>);
+    expect(place.replace).toHaveBeenCalledWith(expected);
+    Object.assign(session, signedIn);
+    place.path = "/org/hiring-team";
   });
 });
 
