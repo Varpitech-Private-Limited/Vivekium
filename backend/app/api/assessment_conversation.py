@@ -72,10 +72,6 @@ NOT_INVITED_DETAIL = (
     "This assessment is not open to you yet. The hiring team invites "
     "candidates individually, and you will be emailed if they invite you."
 )
-UNSUPPORTED_BROWSER_DETAIL = {
-    "code": "unsupported_browser",
-    "message": browser_policy.UNSUPPORTED_BROWSER_DETAIL,
-}
 
 
 # ── The assessment invitation link (2026-08-11) ──────────────────────────────
@@ -355,7 +351,7 @@ def _require_supported_browser(request: Request) -> None:
     if not browser_policy.is_supported_browser(
         headers.get("user-agent"), headers.get("sec-ch-ua"), headers.get("sec-ch-ua-mobile")
     ):
-        raise HTTPException(status_code=422, detail=UNSUPPORTED_BROWSER_DETAIL)
+        raise HTTPException(status_code=422, detail=browser_policy.UNSUPPORTED_BROWSER_DETAIL)
 
 
 async def _committed(call: Awaitable[T]) -> T | JSONResponse:

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import pytest
 
-from app.api.assessment_conversation import UNSUPPORTED_BROWSER_DETAIL as API_DETAIL
 from app.services.browser_policy import UNSUPPORTED_BROWSER_DETAIL, is_supported_browser
 
 WIN = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -79,8 +78,8 @@ def test_phones_tablets_and_other_browsers_are_refused(ua, brands, mobile) -> No
 
 
 def test_one_sentence_says_where_to_open_it_and_the_code_stays() -> None:
-    assert UNSUPPORTED_BROWSER_DETAIL == (
-        "This interview works only in Google Chrome on a desktop or laptop computer, "
-        "or in Safari on a Mac. Open this link there to continue."
-    )
-    assert API_DETAIL == {"code": "unsupported_browser", "message": UNSUPPORTED_BROWSER_DETAIL}
+    assert UNSUPPORTED_BROWSER_DETAIL == {
+        "code": "unsupported_browser",
+        "message": "This interview works only in Google Chrome on a desktop or laptop computer, "
+        "or in Safari on a Mac. Open this link there to continue.",
+    }

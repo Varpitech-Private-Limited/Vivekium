@@ -18,10 +18,12 @@ from __future__ import annotations
 
 import re
 
-UNSUPPORTED_BROWSER_DETAIL = (
-    "This interview works only in Google Chrome on a desktop or laptop computer, "
-    "or in Safari on a Mac. Open this link there to continue."
-)
+#: What every route answers (422). The page knows the refusal by its code.
+UNSUPPORTED_BROWSER_DETAIL = {
+    "code": "unsupported_browser",
+    "message": "This interview works only in Google Chrome on a desktop or laptop computer, "
+    "or in Safari on a Mac. Open this link there to continue.",
+}
 
 #: Phones, tablets, and the browsers that add their own name to Chrome's or Safari's User-Agent.
 _REFUSED_UA = re.compile(
