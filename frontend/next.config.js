@@ -110,16 +110,13 @@ const nextConfig = {
   reactStrictMode: true,
 
   // Barrel-file cost. `import { Users } from "lucide-react"` pulls the package's
-  // index, which re-exports well over a thousand modules; the same is true of
-  // framer-motion. In development every one of those modules is compiled
+  // index, which re-exports well over a thousand modules. In development every
+  // one of those modules is compiled
   // and served individually, which is a large part of why a first visit to a
   // page takes seconds. This rewrites each barrel import to the single file it
   // actually needs. Behaviour is identical, only the module graph shrinks.
   experimental: {
-    optimizePackageImports: [
-      "lucide-react",
-      "framer-motion",
-    ],
+    optimizePackageImports: ["lucide-react"],
   },
 
   // Development only; production is prebuilt. The dev server drops a compiled

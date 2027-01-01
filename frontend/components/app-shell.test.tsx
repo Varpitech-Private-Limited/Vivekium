@@ -53,6 +53,31 @@ describe("AppShell", () => {
   });
 });
 
+describe("the navigation pill", () => {
+  const shell = <AppShell title="Company Workspace" nav={NAV}><p>content</p></AppShell>;
+  const pill = () => {
+    const active = screen.getByRole("navigation", { name: "Company Workspace" }).querySelector("a[aria-current]");
+    return [active?.textContent, active?.querySelector<HTMLElement>(".vk-nav-pill")?.style.getPropertyValue("--pill-from")];
+  };
+
+  it("slides from the link that was active before, and not on arrival", () => {
+    // jsdom lays nothing out: 40 px for each link, in the order of the rail.
+    const top = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+      return 40 * NAV.findIndex((item) => item.href === this.getAttribute("href"));
+    });
+    const { rerender } = render(shell);
+    expect(pill()).toEqual(["Hiring Team", "0px"]);
+    place.path = "/org/jobs";
+    rerender(<AppShell title="Company Workspace" nav={NAV}><p>content</p></AppShell>);
+    expect(pill()).toEqual(["Jobs", "-40px"]);
+    place.path = "/org/profile";
+    rerender(<AppShell title="Company Workspace" nav={NAV}><p>content</p></AppShell>);
+    expect(pill()).toEqual(["Company Profile", "80px"]);
+    place.path = "/org/hiring-team";
+    top.mockRestore();
+  });
+});
+
 describe("AppShell on an assessment", () => {
   it("leaves the place of the search to the assessment's own clock", () => {
     place.path = "/portal/assessments/app-1";

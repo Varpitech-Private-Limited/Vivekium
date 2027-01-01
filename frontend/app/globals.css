@@ -432,6 +432,18 @@
   }
 }
 
+/* --- The navigation pill: slides from the link that was active before ----- */
+@layer components {
+  .vk-nav-pill {
+    animation: vk-nav-pill 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes vk-nav-pill {
+    from {
+      transform: translateY(var(--pill-from, 0));
+    }
+  }
+}
+
 /* --- Vivekium AI: the mark turns in 3D while the AI works ---------------- */
 @layer components {
   .vk-ai-mark {
