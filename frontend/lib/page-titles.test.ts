@@ -31,4 +31,17 @@ describe("browser titles", () => {
     );
     expect(without.map(([page]) => page)).toEqual([]);
   });
+
+  it("a titled layout hands the site name on to the titled pages below it", () => {
+    const titled = GROUPS.flatMap((group) =>
+      readdirSync(group, { recursive: true }).map((file) => `${group}/${String(file).replaceAll("\\", "/")}`),
+    ).filter((file) => /\/(layout|page)\.tsx$/.test(file) && TITLE.test(readFileSync(file, "utf-8")));
+    const dropping = titled.filter(
+      (file) =>
+        file.endsWith("/layout.tsx") &&
+        !readFileSync(file, "utf-8").includes("template:") &&
+        titled.some((other) => dirname(other) !== dirname(file) && other.startsWith(`${dirname(file)}/`)),
+    );
+    expect(dropping).toEqual([]);
+  });
 });
