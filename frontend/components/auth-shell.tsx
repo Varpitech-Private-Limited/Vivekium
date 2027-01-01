@@ -63,13 +63,16 @@ export function AuthShell({
             // eslint-disable-next-line @next/next/no-img-element
             <img
               key={layer}
-              src={`/hero-city/${layer}.webp`}
+              src={`/hero-city/${layer}-1680.webp`}
+              srcSet={[1024, 1680, 2400].map((width) => `/hero-city/${layer}-${width}.webp ${width}w`).join(", ")}
+              // The 3:2 drawing covers a box 30vw wide and 62vh high.
+              sizes="max(30vw, 93vh)"
               alt=""
               // Lazy, so a phone, where the drawing is hidden, never fetches it.
               loading="lazy"
               decoding="async"
-              width={3072}
-              height={2048}
+              width={1680}
+              height={1120}
               className="absolute inset-0 h-full w-full object-cover object-[62%_bottom]"
             />
           ))}
