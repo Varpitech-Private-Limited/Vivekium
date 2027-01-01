@@ -138,7 +138,7 @@ async def test_earlier_words_and_not_started_are_asked_again_and_then_speak(cand
         with iw.client(candidate) as http:
             assert (await _start(http, world)).status_code == 409
             shown = iw.ok(http.get(consent))
-            assert shown["accepted"] is False
+            assert shown["consented"] is False
             assert shown["consent"]["voice_checkbox_label"] == OWNER_WORDS
             iw.ok(http.post(consent, json={"agreed": True, "voice_agreed": True}))
             view = iw.ok(await _start(http, world))

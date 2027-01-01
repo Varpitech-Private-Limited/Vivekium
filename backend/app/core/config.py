@@ -788,8 +788,8 @@ class Settings(BaseSettings):
     # versions below are stamped onto every consent row so a dispute is
     # settled by which wording was accepted, with no em dash.
     assessment_consent_version: str = "2027-01-01.1"
-    assessment_privacy_policy_version: str = "2026-12-30"
-    assessment_terms_version: str = "2026-12-30"
+    assessment_privacy_policy_version: str = "2027-01-01"
+    assessment_terms_version: str = "2027-01-01"
     #: The start screen (Final Build Document section 5, "Start screen"), word
     #: for word: paragraphs split by a blank line, shown above the one tick
     #: (`assessment_consent.CHECKBOX_LABEL`). The voice consent is its own

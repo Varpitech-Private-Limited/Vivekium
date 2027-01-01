@@ -119,7 +119,7 @@ No price, refund term or commercial term changes. Removal of inactive profiles i
 
 ## 12. Records the hiring company keeps, 2026-12-29 (owner change document, A5 and A6)
 
-**Legal review:** needed (O-L1). Effective date of both pages 30 December 2026; `assessment_privacy_policy_version` and `assessment_terms_version` `2026-12-30`, and `assessment_consent_version` `2026-12-30.1` (`2027-01-01.1` with the voice words of 2027-01-01, section 8) because it is dated no earlier than the pages it names (`tests/test_legal_versions_match.py`), so an assessment not yet started asks for agreement again.
+**Legal review:** needed (O-L1). Effective date of both pages 30 December 2026; `assessment_privacy_policy_version` and `assessment_terms_version` `2026-12-30`, and `assessment_consent_version` `2026-12-30.1` (since the voice words of 2027-01-01, section 8: both pages `2027-01-01`, consent `2027-01-01.1`) because it is dated no earlier than the pages it names (`tests/test_legal_versions_match.py`), so an assessment not yet started asks for agreement again.
 
 | Place | Change |
 |---|---|

@@ -67,7 +67,7 @@ async def _add(*rows) -> None:
 async def _ended_in_review(world: cw.World, **row) -> None:
     """What the old code left: the interview ended, its review open."""
     await cw.set_conversation(
-        cw.sessions(), world, status="completed", submit_reason="completed", completed_at=NOW, turn_seq=3,
+        cw.sessions(), world, status="completed", submit_reason="candidate", completed_at=NOW, turn_seq=3,
     )
     await _add(VoiceDeletion(
         tenant_id=world.tenant, conversation_id=world.conversation,
@@ -131,7 +131,7 @@ async def test_an_interview_still_running_is_left_alone(world) -> None:
     assert (await _row(world)).deleted_at is None and _gradings(world) == 0
 
 
-async def test_an_interview_of_today_ends_graded_at_once_and_writes_no_voice_row(world, monkeypatch) -> None:
+async def test_a_conversation_with_no_voice_record_gets_none(world) -> None:
     from app.models.assessment import AssessmentConversation
 
     async with cw.sessions()() as s:
