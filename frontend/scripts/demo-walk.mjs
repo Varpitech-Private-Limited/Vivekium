@@ -108,7 +108,7 @@ const DOORS = {
 
 /** The other workspace, which this person's session does not open, and the ways back to the hub. */
 const NOT_THEIRS = { candidate: /^\/(org|company)\b/, company: /^\/(portal|register)\b/ };
-const HUB = /^\/(|demo|login|company\/login|portal\/login)$/;
+const HUB = /^\/(|demo|login|company\/login|portal\/login)(\?|$)/;
 /** What depends on who is signed in. The rest (the public site, the mailbox, the pages an
  *  email opens) is the same for everyone: the first person of each workspace walks it. */
 const WORKSPACE = /^\/(org|portal|apply)\b/;
@@ -718,7 +718,7 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
       const url = new URL(link);
       if (/admin\.vivekium/.test(url.host)) fault("provider side", link);
       if (url.origin !== BASE || /^\/(api|demo)\//.test(url.pathname) || HUB.test(url.pathname) || NOT_THEIRS[person.portal].test(url.pathname) || (!first && !WORKSPACE.test(url.pathname))) continue;
-      if (!theirs && /^\/(org|portal)\b/.test(url.pathname)) continue;
+      if (!theirs && /^\/(org|portal|assessments\/invite)\b/.test(url.pathname)) continue;
       const path = url.pathname + url.search;
       if (!visited.has(path) && !queue.includes(path)) {
         queue.push(path);

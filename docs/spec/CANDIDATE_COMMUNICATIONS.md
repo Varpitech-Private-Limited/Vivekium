@@ -80,6 +80,9 @@ behind is erased with the account (`erasure.left_behind`).
 answers "gone" to its rightful holder. When the person also applied on their
 own, and that application was never invited, the invited one is kept with the
 answers they gave and the other is removed (`candidate_applications_joined`).
+The other is never removed when the invitation has ended (rejected or
+archived), or when it holds anything a person wrote: a remark, an answer about
+keeping records, or any table not known to be written by the system.
 When their own went further, it is the one that opens. Signing in alone joins
 nothing: a job the account is already on keeps both. Twenty-odd tables
 reference `candidates.id`, so a bulk merge on live data is erasure-grade risk.
