@@ -173,7 +173,7 @@ async def test_a_phone_or_another_browser_is_refused_at_consent_and_start(
     monkeypatch.setattr(browser_policy, "is_supported_browser", _policy)
     with iw.client(candidate) as http:
         consent = http.post(
-            f"{iw.BASE}/conversations/links/{world.link}/consent", json={"agreed": True},
+            f"{iw.BASE}/conversations/links/{world.link}/consent", json=cw.agreed(),
             headers={"sec-ch-ua-mobile": "?1"},
         )
         start = http.post(f"{iw.BASE}/conversations/links/{world.link}/start")

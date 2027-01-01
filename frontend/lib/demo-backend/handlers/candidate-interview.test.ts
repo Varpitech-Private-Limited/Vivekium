@@ -58,6 +58,9 @@ async function removeFailed() {
 }
 const left = () => balance(getState().workspaces.find((item) => item.companyId === "co-northwind"));
 
+/** What the start screen posts: the tick and the version of its words. */
+const AGREED = { agreed: true, voice_agreed: false, consent_version: TERMS.consent_version, voice_version: TERMS.voice_version };
+
 const LONG =
   "When I led the payments project we decided to rebuild the data system so that customers got their results faster. I set up testing, planned the release with the team and measured the results each week, because the business needed proof.";
 const words = (count: number) => Array.from({ length: count }, (_, index) => (index === 0 ? "I" : "worked")).join(" ");
@@ -69,7 +72,7 @@ async function begin(level?: string): Promise<Out> {
       seedCycles(draft);
     });
   }
-  await call("POST", `${LINKS}/consent`, { agreed: true });
+  await call("POST", `${LINKS}/consent`, AGREED);
   await removeFailed();
   await call("GET", `${LINKS}/readiness`);
   vi.advanceTimersByTime(5_000);
@@ -160,9 +163,21 @@ describe("before the clock", () => {
     expect((await call("POST", `${LINKS}/consent`, { agreed: false })).status).toBe(422);
   });
 
+  it("refuses a tick for other words and records nothing, as the server does", async () => {
+    for (const other of [{ consent_version: "2026-12-30.1" }, { consent_version: undefined }, { voice_agreed: true, voice_version: 2 }]) {
+      const refused = await call<{ detail: { code: string } }>("POST", `${LINKS}/consent`, { ...AGREED, ...other });
+      expect(refused.status).toBe(409);
+      expect(refused.body.detail.code).toBe("consent_changed");
+    }
+    expect((await call<{ consented: boolean }>("GET", `${LINKS}/consent`)).body.consented).toBe(false);
+    expect((await call<{ consented: boolean }>("POST", `${LINKS}/consent`, { ...AGREED, voice_agreed: true })).body.consented).toBe(true);
+    // Past the consent, a page that is behind is never asked again.
+    expect((await call("POST", `${LINKS}/consent`, { agreed: true })).status).toBe(200);
+  });
+
   it("needs the consent, then prepares, then a monitored session", async () => {
     expect((await call("GET", `${LINKS}/readiness`)).status).toBe(409);
-    await call("POST", `${LINKS}/consent`, { agreed: true });
+    await call("POST", `${LINKS}/consent`, AGREED);
     expect((await call<{ state: string }>("GET", `${LINKS}/readiness`)).body.state).toBe("waiting_projects");
     await removeFailed();
     expect((await call<{ state: string }>("GET", `${LINKS}/readiness`)).body.state).toBe("preparing");

@@ -69,9 +69,9 @@ class InvitationResolveOut(BaseModel):
 class ConsentTermsOut(BaseModel):
     """The consent screen, exactly as configured (spec 3.2, 3.3).
 
-    The versions travel with the text so the client shows what the server will
-    stamp; the row written on acceptance re-reads the settings server-side and
-    never trusts these echoes back.
+    The versions travel with the text, and the page sends back the ones it
+    showed: an acceptance of other words is refused. The row written re-reads
+    the settings and never copies these echoes.
     """
 
     text: str
@@ -81,6 +81,7 @@ class ConsentTermsOut(BaseModel):
     checkbox_label: str
     #: The separate voice tick (owner, 2026-12-30), never ticked in advance.
     voice_checkbox_label: str
+    voice_version: int | None
     consent_version: str
     privacy_policy_version: str
     terms_version: str
@@ -117,12 +118,15 @@ class AssessmentConsentIn(BaseModel):
     """The one tick: agreement to the Terms of Service, the Privacy Policy and
     the statements shown beside it.
     The server refuses `agreed: false`. `voice_agreed` is the separate voice
-    tick; without it the candidate types."""
+    tick; without it the candidate types. `consent_version` and `voice_version`
+    are the words the page showed (`assessment_consent.record_consent`)."""
 
     model_config = ConfigDict(extra="forbid")
 
     agreed: bool = False
     voice_agreed: bool = False
+    consent_version: str | None = Field(default=None, max_length=40)
+    voice_version: int | None = None
 
 
 class ConsentStateOut(BaseModel):

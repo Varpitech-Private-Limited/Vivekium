@@ -385,6 +385,17 @@ CHROME_UA = (
 )
 
 
+def agreed(*, voice: bool = False) -> dict[str, Any]:
+    """What the start screen posts: the ticks and the versions of its words."""
+    from app.services.assessment_consent import terms_for
+
+    terms = terms_for()
+    return {
+        "agreed": True, "voice_agreed": voice,
+        "consent_version": terms.consent_version, "voice_version": terms.voice_version,
+    }
+
+
 def client(candidate: Any):
     """An HTTP client carrying the candidate's REAL session cookies, from a
     desktop Chrome. No dependency is overridden: the routes resolve who is

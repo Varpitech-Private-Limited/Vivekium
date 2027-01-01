@@ -1242,6 +1242,8 @@ export interface AssessmentConsentTerms {
   checkbox_label: string;
   /** The separate voice tick, verbatim, never ticked in advance (owner, 2026-12-30); empty or absent, no voice. */
   voice_checkbox_label: string;
+  /** The versions of the words shown, sent back with the tick: the server refuses a tick for other words. */
+  voice_version: number | null;
   consent_version: string;
   privacy_policy_version: string;
   terms_version: string;

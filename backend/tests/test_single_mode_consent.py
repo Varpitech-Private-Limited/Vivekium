@@ -66,7 +66,7 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
             )
             accepted = http.post(
                 f"{cw.BASE}/conversations/links/{world.link}/consent",
-                json={"agreed": True},
+                json=cw.agreed(),
             )
             started = http.post(f"{iw.BASE}/conversations/links/{world.link}/start")
 
@@ -79,7 +79,7 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
         assert body["consent"]["checkbox_label"] == CHECKBOX_LABEL
         assert "mode" not in body and "modes" not in body
         assert set(body["consent"]) == {
-            "text", "statements", "checkbox_label", "voice_checkbox_label", "consent_version",
+            "text", "statements", "checkbox_label", "voice_checkbox_label", "voice_version", "consent_version",
             "privacy_policy_version", "terms_version",
         }
         assert unticked.status_code == 422
@@ -120,7 +120,7 @@ async def test_everything_the_row_records_as_given_was_stated_on_the_screen(cand
         with iw.client(candidate) as http:
             url = f"{cw.BASE}/conversations/links/{world.link}/consent"
             shown = http.get(url).json()["consent"]
-            assert http.post(url, json={"agreed": True}).status_code == 200
+            assert http.post(url, json=cw.agreed()).status_code == 200
         [row] = await cw.committed(
             factory, "SELECT * FROM assessment_consents WHERE conversation_id = :c", c=str(world.conversation)
         )

@@ -35,7 +35,7 @@ import {
 import { BrandLoader } from "@/components/brand";
 import { ErrorState } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
-import { apiGet, apiPost } from "@/lib/api";
+import { ApiError, apiGet, apiPost } from "@/lib/api";
 import { BROWSER_REFUSED, isSupportedBrowser, isUnsupportedBrowserError } from "@/lib/proctoring/browser";
 import type { AssessmentConsentState, RetentionPeriods } from "@/lib/types";
 
@@ -51,6 +51,16 @@ type Step =
   | "retention_check"
   | "retention"
   | "assessment";
+
+/** The sentence when the words changed after the page loaded them. */
+const CONSENT_CHANGED = "These terms have changed. Please read them again and tick the box.";
+
+/** A 409 from the consent route: the ticked words are not the ones in force. */
+function isConsentChangedError(error: unknown): boolean {
+  return (
+    error instanceof ApiError && error.status === 409 && JSON.stringify(error.detail ?? null).includes("consent_changed")
+  );
+}
 
 export default function AssessmentPage() {
   const { link_id: linkId } = useParams<{ link_id: string }>();
@@ -87,13 +97,18 @@ export default function AssessmentPage() {
   }, [linkId]);
 
   const accept = React.useCallback(
-    async (voiceAgreed: boolean) => {
+    async (shown: AssessmentConsentState["consent"], voiceAgreed: boolean) => {
       setBusy(true);
       setError(null);
       try {
         const updated = await apiPost<AssessmentConsentState>(
           `/api/v2/assessments/conversations/links/${linkId}/consent`,
-          { agreed: true, voice_agreed: voiceAgreed }
+          {
+            agreed: true,
+            voice_agreed: voiceAgreed,
+            consent_version: shown.consent_version,
+            voice_version: shown.voice_version,
+          }
         );
         setState(updated);
         if (updated.consented) {
@@ -104,6 +119,21 @@ export default function AssessmentPage() {
         if (isUnsupportedBrowserError(acceptError)) {
           setError(acceptError instanceof Error ? acceptError.message : BROWSER_REFUSED);
           setStep("unsupported_browser");
+          return;
+        }
+        if (isConsentChangedError(acceptError)) {
+          // Nothing was recorded. Show the words in force and ask again.
+          try {
+            const fresh = await apiGet<AssessmentConsentState>(
+              `/api/v2/assessments/conversations/links/${linkId}/consent`
+            );
+            setState(fresh);
+            if (fresh.consented) setStep("project_check");
+            else setError(CONSENT_CHANGED);
+          } catch {
+            setError("The terms have changed and could not be loaded. Please reload this page.");
+            setStep("load_failed");
+          }
           return;
         }
         setError(
@@ -204,10 +234,12 @@ export default function AssessmentPage() {
       <div className="space-y-6">
         <BrowserPanel />
         <AssessmentConsentScreen
+          // New words start with both boxes empty.
+          key={`${state.consent.consent_version}/${state.consent.voice_version}`}
           terms={state.consent}
           busy={busy}
           error={error}
-          onAccept={(voiceAgreed) => void accept(voiceAgreed)}
+          onAccept={(voiceAgreed) => void accept(state.consent, voiceAgreed)}
         />
       </div>
     );

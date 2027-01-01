@@ -703,12 +703,13 @@ def drive(
         "read_consent", "GET", f"{ASSESS}/conversations/links/{state.link}/consent"
     )
     _expect("read_consent", status, body, 200)
-    # One agreement to the Terms and the Privacy Policy (owner, 2026-12-21, W-60).
+    # One agreement to the Terms and the Privacy Policy (owner, 2026-12-21, W-60),
+    # for the version of the words just read.
     status, body = client.call(
         "accept_consent",
         "POST",
         f"{ASSESS}/conversations/links/{state.link}/consent",
-        json={"agreed": True},
+        json={"agreed": True, "consent_version": body["consent"]["consent_version"]},
     )
     _expect("accept_consent", status, body, 200)
     gate("proctoring_opened", state)

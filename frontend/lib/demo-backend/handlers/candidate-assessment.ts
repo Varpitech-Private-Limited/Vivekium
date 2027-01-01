@@ -108,6 +108,7 @@ export const TERMS = {
   checkbox_label: "I agree, and the answers will be my own.",
   voice_checkbox_label:
     "I agree to use my voice on these terms. If you speak, your browser changes your voice into text. Depending on your device, this happens on your computer or through the speech service of Google (Chrome) or Apple (Safari), under their terms. Vivekium receives and stores only the text.",
+  voice_version: 3,
   consent_version: "2027-01-01.1",
   privacy_policy_version: "2027-01-01",
   terms_version: "2027-01-01",
@@ -135,14 +136,19 @@ route("GET", CONSENT, ({ params }) =>
   }),
 );
 route("POST", CONSENT, ({ params, body }) => {
-  if ((body as { agreed?: unknown } | undefined)?.agreed !== true) {
+  const sent = (body ?? {}) as { agreed?: unknown; voice_agreed?: unknown; consent_version?: unknown; voice_version?: unknown };
+  if (sent.agreed !== true) {
     throw refuse(422, "Please read the terms to the end and tick the box to agree before you begin.");
   }
   return change((draft) => {
     const application = myApplication(draft, params.id);
     invited(draft, application);
     restartIfOlder(application);
-    if (!application.assessment.consentedAt) agreeToAssessment(draft, application.id, [TERMS.text, ...TERMS.statements], true);
+    if (application.assessment.consentedAt) return consentState(application);
+    if (sent.consent_version !== TERMS.consent_version || (sent.voice_agreed === true && sent.voice_version !== TERMS.voice_version)) {
+      throw refuse(409, { code: "consent_changed", message: "These terms have changed. Please reload this page, read them again and tick the box." });
+    }
+    agreeToAssessment(draft, application.id, [TERMS.text, ...TERMS.statements], true);
     return consentState(application);
   });
 });

@@ -38,6 +38,7 @@ function terms(overrides: Partial<AssessmentConsentTerms> = {}): AssessmentConse
     statements: [],
     checkbox_label: LABEL,
     voice_checkbox_label: VOICE,
+    voice_version: 3,
     consent_version: "2026-12-30",
     privacy_policy_version: "2026-12-28",
     terms_version: "2026-12-28.2",

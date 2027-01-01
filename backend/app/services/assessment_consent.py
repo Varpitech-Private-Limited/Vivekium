@@ -61,6 +61,14 @@ AGREEMENT_REQUIRED_DETAIL = (
     "before you begin."
 )
 
+#: The words on the candidate's screen are not the ones in force: nothing is
+#: recorded, and the page loads them again. The sentence also serves a page
+#: opened before the page could do that by itself.
+CONSENT_CHANGED_DETAIL = {
+    "code": "consent_changed",
+    "message": "These terms have changed. Please reload this page, read them again and tick the box.",
+}
+
 
 #: The one tick under the start screen (Final Build Document section 5). Exactly this.
 CHECKBOX_LABEL = "I agree, and the answers will be my own."
@@ -91,6 +99,8 @@ class ConsentTerms:
     checkbox_label: str
     #: The separate voice tick, never ticked in advance.
     voice_checkbox_label: str
+    #: The version of the voice tick's words; None when it is not shown.
+    voice_version: int | None
     consent_version: str
     privacy_policy_version: str
     terms_version: str
@@ -109,6 +119,7 @@ def terms_for() -> ConsentTerms:
         statements=tuple(line.strip() for line in text.splitlines() if line.strip()),
         checkbox_label=CHECKBOX_LABEL,
         voice_checkbox_label=VOICE_CHECKBOX_LABEL,
+        voice_version=consent_catalog.ITEMS_BY_KEY[consent_catalog.ASSESSMENT_AUDIO_KEY].version,
         consent_version=settings.assessment_consent_version,
         privacy_policy_version=settings.assessment_privacy_policy_version,
         terms_version=settings.assessment_terms_version,
@@ -138,6 +149,7 @@ def shown_terms(
         statements=(),
         checkbox_label="",
         voice_checkbox_label="",
+        voice_version=None,
         consent_version=consent.consent_version,
         privacy_policy_version=consent.privacy_policy_version,
         terms_version=consent.terms_version,
@@ -207,6 +219,8 @@ async def record_consent(
     candidate_id: uuid.UUID,
     agreed: bool,
     voice_agreed: bool = False,
+    consent_version: str | None = None,
+    voice_version: int | None = None,
 ) -> AssessmentConsent:
     """Record the candidate's acceptance of the CURRENT terms.
 
@@ -229,6 +243,11 @@ async def record_consent(
     stamped with the same moment (`voice_agreed`); only the first acceptance
     carries it, as the screen is shown once.
 
+    THE TICK IS FOR THE WORDS ON THE SCREEN. The page sends back the version it
+    showed, and with the voice tick that tick's version. A missing or different
+    one is a 409 (`CONSENT_CHANGED_DETAIL`) and nothing is recorded. A consent
+    already in force, or an interview already started, returns before that.
+
     Only acceptance is recorded. A decline collects nothing and stores
     nothing; the caller simply does not start the assessment.
 
@@ -246,6 +265,12 @@ async def record_consent(
     ):
         return existing
     terms = terms_for()
+    if consent_version != terms.consent_version or (voice_agreed and voice_version != terms.voice_version):
+        logger.info(
+            "consent.words_changed conversation_id=%s shown=%s voice_shown=%s",
+            conversation.id, consent_version, voice_version,
+        )
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CONSENT_CHANGED_DETAIL)
     consent = existing or AssessmentConsent(
         tenant_id=conversation.tenant_id,
         candidate_id=candidate_id,

@@ -67,7 +67,7 @@ async def test_the_voice_tick_saves_its_time_with_the_consent(candidate) -> None
             shown = http.get(f"{cw.BASE}/conversations/links/{world.link}/consent").json()
             accepted = http.post(
                 f"{cw.BASE}/conversations/links/{world.link}/consent",
-                json={"agreed": True, "voice_agreed": True},
+                json=cw.agreed(voice=True),
             )
         assert shown["consent"]["voice_checkbox_label"] == OWNER_WORDS
         assert accepted.status_code == 200, accepted.text
@@ -140,7 +140,7 @@ async def test_earlier_words_and_not_started_are_asked_again_and_then_speak(cand
             shown = iw.ok(http.get(consent))
             assert shown["consented"] is False
             assert shown["consent"]["voice_checkbox_label"] == OWNER_WORDS
-            iw.ok(http.post(consent, json={"agreed": True, "voice_agreed": True}))
+            iw.ok(http.post(consent, json=cw.agreed(voice=True)))
             view = iw.ok(await _start(http, world))
         assert view["voice_input_available"] is True
         assert view["voice_terms"] == ["Payments reconciliation", "Postgres tuning"]
@@ -170,6 +170,83 @@ async def test_earlier_words_in_the_middle_go_on_by_typing_and_are_never_stopped
             assert again["voice_input_available"] is False and again["voice_terms"] == []
             answered = iw.ok(tab.respond(iw.FULL))
             assert answered["question_number"] == 2 and answered["voice_input_available"] is False
+    finally:
+        await cw.cleanup(factory, world)
+
+
+STALE = {
+    "other words": {"consent_version": "2026-12-30.1"},
+    "no version, a page opened before the deploy": {"consent_version": None},
+    "other voice words": {"voice_version": 2},
+    "no voice version": {"voice_version": None},
+}
+
+
+@pytest.mark.parametrize("sent", STALE.values(), ids=STALE)
+async def test_a_tick_for_other_words_is_refused_and_records_nothing(candidate, sent) -> None:
+    factory = cw.sessions()
+    world = await cw.seed(factory, candidate_id=candidate.candidate_id, consented=False)
+    consent = f"{cw.BASE}/conversations/links/{world.link}/consent"
+    try:
+        with cw.client(candidate) as http:
+            refused = http.post(consent, json={**cw.agreed(voice=True), **sent})
+            shown = http.get(consent).json()
+            rows = [
+                *await cw.committed(
+                    factory, "SELECT id FROM assessment_consents WHERE conversation_id = :c", c=str(world.conversation),
+                ),
+                *await cw.committed(
+                    factory, "SELECT id FROM candidate_consent_events WHERE candidate_id = :c",
+                    c=str(candidate.candidate_id),
+                ),
+            ]
+            # The page reads the words again and sends the versions it got.
+            again = http.post(consent, json={
+                "agreed": True, "voice_agreed": True,
+                "consent_version": shown["consent"]["consent_version"],
+                "voice_version": shown["consent"]["voice_version"],
+            })
+        assert refused.status_code == 409
+        assert refused.json()["detail"] == assessment_consent.CONSENT_CHANGED_DETAIL
+        assert shown["consented"] is False and rows == []
+        assert again.status_code == 200 and again.json()["consented"] is True
+        assert await _voice_agreed(factory, world) is True
+    finally:
+        await cw.cleanup(factory, world)
+
+
+async def test_without_the_voice_tick_its_version_is_not_asked_for(candidate) -> None:
+    factory = cw.sessions()
+    world = await cw.seed(factory, candidate_id=candidate.candidate_id, consented=False)
+    try:
+        with cw.client(candidate) as http:
+            accepted = http.post(
+                f"{cw.BASE}/conversations/links/{world.link}/consent", json={**cw.agreed(), "voice_version": None},
+            )
+        assert accepted.status_code == 200 and accepted.json()["consented"] is True
+    finally:
+        await cw.cleanup(factory, world)
+
+
+@pytest.mark.parametrize("running", [True, False], ids=["running", "already agreed"])
+async def test_a_candidate_past_consent_is_never_asked_by_a_stale_page(candidate, monkeypatch, running) -> None:
+    iw.script_agent(monkeypatch)
+    factory = cw.sessions()
+    world = await iw.seed(factory, candidate_id=candidate.candidate_id)
+    consent = f"{cw.BASE}/conversations/links/{world.link}/consent"
+    version = "SELECT consent_version FROM assessment_consents WHERE conversation_id = :c"
+    try:
+        with iw.client(candidate) as http:
+            iw.ok(http.post(consent, json=cw.agreed()))
+            if running:
+                iw.ok(iw.Tab(http, world).start())
+                await iw.run(
+                    factory, "UPDATE assessment_consents SET consent_version = '2026-12-30.1' WHERE conversation_id = :c",
+                    c=str(world.conversation),
+                )
+            before = await cw.committed(factory, version, c=str(world.conversation))
+            assert iw.ok(http.post(consent, json={"agreed": True, "consent_version": "old"}))["consented"] is True
+        assert await cw.committed(factory, version, c=str(world.conversation)) == before
     finally:
         await cw.cleanup(factory, world)
 

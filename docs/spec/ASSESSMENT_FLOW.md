@@ -107,6 +107,7 @@ The start screen of the Final Build Document (section 5), word for word (`assess
 - It says "Please keep 90 minutes free", that the candidate may speak or type and who changes the voice into text, and that leaving the screen and pasting text are noted. It names the Terms of Service and Privacy Policy under the checkboxes.
 - **Before the terms** the candidate reads which browser the assessment needs, with the link to copy (`frontend/components/assessment/browser-panel.tsx`); any other browser sees the same panel as the refusal, and the server refuses it too.
 - The server refuses the start without the first tick (422). The row stores the consent, terms and privacy versions.
+- **The tick is for the words on the screen.** The page sends back the `consent_version` it showed and, with the voice tick, its `voice_version`. If either is missing or is not the one in force, the server answers 409 `consent_changed` and records nothing; the page loads the words again, empties both boxes and says "These terms have changed. Please read them again and tick the box." A candidate whose consent is already in force, or whose interview has started, is never asked.
 - **The voice tick** (`voice_agreed` on `POST .../consent`) is optional. Given, it is recorded in the consent catalogue (`assessment_audio`, version 3, the verbatim words, `candidate_consent_events.recorded_at` equal to this assessment's `assessment_consents.consented_at`), which the candidate's privacy page and the employer's candidate page show; `assessment_consent.voice_agreed` reads that act for this assessment only, so a tick for another job never carries over. Not given, the candidate types and continues (section 5). Only the first acceptance carries it, as the screen is shown once.
 - **The company never hears or downloads the voice**, and Vivekium never receives it. No route serves audio to anyone (`tests/test_voice_consent.py`).
 - **New words are a new agreement.** A candidate who agreed to earlier words and has not started is asked again, and the start is refused until then. One in the middle is never stopped: the interview goes on under the consent it was started with, and, not having agreed to the new words about the voice, they type the rest.
@@ -129,7 +130,7 @@ All under `/api/v2/assessments/conversations/`, for the candidate who owns the a
 
 | Route | Does |
 |---|---|
-| `GET` and `POST links/{link_id}/consent` | The terms and the tick; 422 without the tick, or `unsupported_browser` |
+| `GET` and `POST links/{link_id}/consent` | The terms and the tick, with the versions shown; 422 without the tick, or `unsupported_browser`; 409 `consent_changed` when those words are no longer in force |
 | `GET links/{link_id}/readiness` | Section 3 |
 | `POST links/{link_id}/start` | Starts or returns the interview; 409 when not ready or without consent |
 | `POST {conversation_id}/ready` | Ready: the question on screen opens and its time starts |

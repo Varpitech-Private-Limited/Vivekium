@@ -600,6 +600,7 @@ def _consent_state(
             statements=list(terms.statements),
             checkbox_label=terms.checkbox_label,
             voice_checkbox_label=terms.voice_checkbox_label,
+            voice_version=terms.voice_version,
             consent_version=terms.consent_version,
             privacy_policy_version=terms.privacy_policy_version,
             terms_version=terms.terms_version,
@@ -631,7 +632,8 @@ async def accept_assessment_consent(
 ) -> ConsentStateOut:
     """Record the candidate's acceptance. Only acceptance is recorded; a
     decline stores nothing. Idempotent. The server requires the tick, and a
-    phone or a browser other than desktop Chrome or Safari on a Mac is refused first."""
+    phone or a browser other than desktop Chrome or Safari on a Mac is refused first.
+    So is a tick for words that are no longer the ones in force."""
     link, _job, conversation = await _candidate_conversation(session, user, link_id, request)
     consent = await assessment_consent.record_consent(
         session,
@@ -639,6 +641,8 @@ async def accept_assessment_consent(
         candidate_id=link.candidate_id,
         agreed=body.agreed,
         voice_agreed=body.voice_agreed,
+        consent_version=body.consent_version,
+        voice_version=body.voice_version,
     )
     return _consent_state(consent, conversation)
 

@@ -85,7 +85,7 @@ async def test_an_old_tick_is_asked_again_and_the_row_is_updated_in_place(candid
         with cw.client(candidate) as http:
             shown = http.get(url)
             unticked = http.post(url, json={"agreed": False})
-            accepted = http.post(url, json={"agreed": True})
+            accepted = http.post(url, json=cw.agreed())
         assert shown.status_code == 200, shown.text
         body = shown.json()
         assert body["consented"] is False
@@ -243,7 +243,7 @@ async def test_a_withdrawal_closes_the_consent_and_a_new_tick_never_reopens_vide
         )
         # One client for both ticks: the app's pool lives on the client's loop.
         with cw.client(candidate) as http:
-            assert http.post(url, json={"agreed": True}).status_code == 200
+            assert http.post(url, json=cw.agreed()).status_code == 200
             await in_scope(lambda s: report_access.withdraw(
                 s, link_id=world.link, candidate_id=candidate.candidate_id,
             ))
@@ -254,7 +254,7 @@ async def test_a_withdrawal_closes_the_consent_and_a_new_tick_never_reopens_vide
                 l=str(world.link),
             )
             assert [tuple(row) for row in words] == [("withdrawn", True)]
-            assert http.post(url, json={"agreed": True}).status_code == 200
+            assert http.post(url, json=cw.agreed()).status_code == 200
         shared = await in_scope(lambda s: report_access.load_sharing(s, world.link))
         assert (shared.read, shared.download) == (None, None)
     finally:

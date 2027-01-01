@@ -107,8 +107,8 @@ All under `/api/v2`. Candidate routes need the candidate's own link (others are 
 
 | Route | Body | Returns |
 |---|---|---|
-| `GET /assessments/conversations/links/{link_id}/consent` | | `ConsentStateOut {consented, consent: {text, statements, checkbox_label, consent_version, privacy_policy_version, terms_version}}` |
-| `POST /assessments/conversations/links/{link_id}/consent` | `{agreed: true}` | `ConsentStateOut`; 422 without the tick; 422 `unsupported_browser` for phones and browsers other than desktop Chrome, or Safari on a Mac |
+| `GET /assessments/conversations/links/{link_id}/consent` | | `ConsentStateOut {consented, consent: {text, statements, checkbox_label, voice_checkbox_label, voice_version, consent_version, privacy_policy_version, terms_version}}` |
+| `POST /assessments/conversations/links/{link_id}/consent` | `{agreed: true, voice_agreed, consent_version, voice_version}`, the versions the page showed | `ConsentStateOut`; 422 without the tick; 409 `consent_changed` when the words shown are not the ones in force; 422 `unsupported_browser` for phones and browsers other than desktop Chrome, or Safari on a Mac |
 | `GET /assessments/conversations/links/{link_id}/readiness` | | `ReadinessOut {state: "preparing"|"waiting_projects"|"waiting_company"|"ready"|"in_progress"|"finished"|"failed", message}` |
 | `POST /assessments/conversations/links/{link_id}/start` | | `InterviewOut`; 409 `{detail}` when not ready or no consent |
 | `POST /assessments/conversations/{conversation_id}/respond` | `{turn_seq, answer, behaviour?}` (an `input` sent by a page opened before 2027-01-01 is dropped) | `InterviewOut`; 409 on a stale `turn_seq` |

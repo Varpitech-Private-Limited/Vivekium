@@ -211,7 +211,7 @@ async def test_a_restarted_assessment_is_charged_once_when_its_report_is_ready(c
             refused = tab.start()
             assert refused.status_code == 409, refused.text
             iw.ok(http.post(
-                f"{iw.BASE}/conversations/links/{world.link}/consent", json={"agreed": True}
+                f"{iw.BASE}/conversations/links/{world.link}/consent", json=cw.agreed()
             ))
             view = iw.ok(tab.start())
             while view["status"] == "active":
