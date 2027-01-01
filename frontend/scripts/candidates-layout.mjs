@@ -6,6 +6,7 @@
  * Fails when, at any width:
  *   - a word is broken in the middle;
  *   - a label leaves its own button or chip;
+ *   - a button, chip or heading runs into the next column;
  *   - two controls overlap;
  *   - the page scrolls sideways, or is longer than its own content;
  *   - a table row is taller than one line;
@@ -24,7 +25,7 @@ import { chromium } from "playwright";
 
 const BASE = process.argv[2] ?? "http://demo.localhost:3917";
 const SHOTS = process.argv[3];
-const WIDTHS = [1440, 1366, 1024, 768, 360];
+const WIDTHS = [1440, 1366, 1280, 1180, 1024, 820, 768, 360];
 /** Light only (W-104). */
 const THEMES = ["light"];
 /** One line: a 44 px row and a little room. */
@@ -95,6 +96,16 @@ function inspect({ rowLimit, scope }) {
         found.add(`text cut short with no full text: "${name(cut)}"`);
       }
     }
+  }
+
+  for (const cell of root.querySelectorAll("td, th")) {
+    const next = cell.nextElementSibling;
+    if (!next || clips(cell) || !visible(cell)) continue;
+    const heading = document.createRange();
+    heading.selectNodeContents(cell);
+    const parts = cell.tagName === "TH" ? [heading] : [...cell.querySelectorAll("button, a, [data-chip]")].filter(visible);
+    const over = Math.max(...parts.map((part) => part.getBoundingClientRect().right)) - next.getBoundingClientRect().left;
+    if (over > 1) found.add(`"${name(cell)}" runs into the next column by ${Math.round(over)}px`);
   }
 
   const controls = [...root.querySelectorAll("button, a, input, select, [data-chip]")].filter(visible);
@@ -241,6 +252,10 @@ for (const theme of THEMES) {
 
     await open();
     await check("normal");
+    // The demo writes its data down on the first change; Reset is one.
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page.getByRole("note").getByRole("button", { name: "Reset" }).click();
+    await page.waitForFunction(() => Object.keys(localStorage).some((item) => /^vivekium-demo-v/.test(item)));
     await page.evaluate(stretch, [LONG_NAME, LONG_SKILL, LONG_DEGREE]);
     await open();
     await check("long");
@@ -251,6 +266,7 @@ for (const theme of THEMES) {
       await page.waitForTimeout(300);
       await check("menu", "[role=menu]");
       await page.keyboard.press("Escape");
+      await page.getByRole("menu").waitFor({ state: "detached" });
     }
     const send = page.getByRole("button", { name: "Send assessments" });
     if (await send.count()) {

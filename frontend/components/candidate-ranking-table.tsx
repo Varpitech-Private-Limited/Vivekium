@@ -3,7 +3,8 @@
 // The Candidates list (build document 2026-12-27, section 10). One list for
 // each job, seven columns: Name, AI Match, V-HINT, Join, Compensation, Resume,
 // Action. Ten candidates a page, one line each, Previous and Next at the
-// bottom; on a phone, one card per candidate with the same buttons.
+// bottom; where the columns do not fit, one card per candidate with the same
+// buttons.
 //
 // Two buttons above the list, Send assessments and Compare candidates. Tick
 // boxes appear only after one is pressed, and ticks survive Next.
@@ -79,24 +80,25 @@ type Mode = "send" | "compare" | null;
 const COMPARE_MAX = 10;
 const COMPARE_MIN = 2;
 
-const NARROW = "(max-width: 767px)";
+/** The list's width under which the seven columns run into each other. The
+ *  list's and not the window's: the sidebar takes 190 px when it is open. */
+const TABLE_MIN_WIDTH = 1000;
 
 /** A finished assessment of this application: only then are there Conversation notes to open.
  *  "completed" is a result that may not be read (closed job or no consent), so it is left out. */
 const NOTES_STATES: ReadonlySet<RankedCandidate["progress_state"]> = new Set(["writing", "waiting_credits", "failed", "finished"]);
 const hasNotes = (row: RankedCandidate) => NOTES_STATES.has(row.progress_state) && !row.earlier_report;
 
-/** A phone: one card per candidate instead of the table. */
-function useIsNarrow(): boolean {
-  return React.useSyncExternalStore(
-    (changed) => {
-      const query = window.matchMedia?.(NARROW);
-      query?.addEventListener("change", changed);
-      return () => query?.removeEventListener("change", changed);
-    },
-    () => window.matchMedia?.(NARROW)?.matches ?? false,
-    () => false,
-  );
+/** No room for the table: one card per candidate instead. */
+function useIsNarrow(list: React.RefObject<HTMLElement>): boolean {
+  const [narrow, setNarrow] = React.useState(false);
+  React.useEffect(() => {
+    if (!list.current || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([{ contentRect }]) => setNarrow(contentRect.width < TABLE_MIN_WIDTH));
+    observer.observe(list.current);
+    return () => observer.disconnect();
+  }, [list]);
+  return narrow;
 }
 
 const DASH = "\u2013";
@@ -396,7 +398,8 @@ export function CandidateRankingTable({
   const [correcting, setCorrecting] = React.useState<RankedCandidate | null>(null);
   const [validationRow, setValidationRow] = React.useState<RankedCandidate | null>(null);
   const [teamReviewRow, setTeamReviewRow] = React.useState<RankedCandidate | null>(null);
-  const narrow = useIsNarrow();
+  const listRef = React.useRef<HTMLElement>(null);
+  const narrow = useIsNarrow(listRef);
 
   // A changed filter changes what page 1 means. Done while rendering, so the
   // old page number is never asked of the new filter.
@@ -537,7 +540,7 @@ export function CandidateRankingTable({
       <input
         type="checkbox"
         aria-label={`Tick ${row.full_name}`}
-        className="block h-4 w-4 accent-foreground max-md:h-5 max-md:w-5"
+        className={cn("block accent-foreground", narrow ? "h-5 w-5" : "h-4 w-4")}
         checked={ticked.has(row.link_id)}
         disabled={!tickable(row) || (full && !ticked.has(row.link_id))}
         onChange={() => toggle(row.link_id)}
@@ -545,7 +548,7 @@ export function CandidateRankingTable({
     ) : null;
 
   const name = (row: RankedCandidate) => (
-    <div className="flex min-w-0 items-center gap-1">
+    <div className={cn("flex min-w-0 items-center gap-1", narrow && "[&>button]:size-11")}>
       <span data-candidate-name className="truncate font-medium" title={`${row.full_name}, ${row.reference_code ?? ""}`}>
         {row.full_name}
       </span>
@@ -645,7 +648,7 @@ export function CandidateRankingTable({
   const HEAD = "h-9 border-b border-border bg-secondary px-2 text-left align-middle text-table-head font-semibold uppercase whitespace-nowrap";
 
   return (
-    <section aria-label="Candidate list" className="rounded-2xl border border-border bg-surface shadow-card">
+    <section ref={listRef} aria-label="Candidate list" className="rounded-2xl border border-border bg-surface shadow-card">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
         <p className="text-sm">
           {data && data.total > 0 ? (
@@ -751,7 +754,7 @@ export function CandidateRankingTable({
                 {tick(row)}
                 {name(row)}
               </div>
-              <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+              <dl className="grid max-w-md grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
                 <dt className="font-semibold">AI Match</dt>
                 <dd>{match(row)}</dd>
                 <dt className="font-semibold">V-HINT</dt>
