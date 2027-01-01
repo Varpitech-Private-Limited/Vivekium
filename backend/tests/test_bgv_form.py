@@ -559,6 +559,9 @@ def test_append_enforces_the_last_two_and_fires_auto_maintenance(
             assert sent and sent[-1][1][2] == "bgv_verification"
             assert sent[-1][1][1] == "people@newest.example"
             assert "/verify-employment/" in sent[-1][1][3]["body"]
+            # No attachment and no reply address; the log row comes last.
+            assert sent[-1][1][4] is None and sent[-1][1][5] is None
+            assert uuid.UUID(sent[-1][1][6])
             # Idempotent: a second run opens nothing.
             async with factory() as session:
                 async with session.begin():
