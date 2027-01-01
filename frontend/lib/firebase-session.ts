@@ -4,12 +4,16 @@ import type { User as FirebaseUser } from "firebase/auth";
 
 import { ApiError, apiPost } from "@/lib/api";
 import { ALREADY_HAVE_ACCOUNT, type SignUpDetails } from "@/lib/candidate-account-rules";
+import { isChunkLoadFailure } from "@/lib/chunk-reload";
 import type {
   AuthContextsResponse,
   AuthSession,
   Role,
 } from "@/lib/types";
 import { isContextsResponse } from "@/lib/types";
+
+const CHECK_CONNECTION = "Network error. Check your connection and try again.";
+
 /**
  * Result of trading a Firebase ID token for a ReadyPick session.
  * The backend returns EITHER a finalized single-user session (cookies set)
@@ -148,6 +152,9 @@ export function friendlyAuthError(err: unknown): string | null {
     return "We couldn't complete sign-in. Please try again.";
   }
 
+  // The Firebase SDK is downloaded on demand (lib/firebase-lazy.ts).
+  if (isChunkLoadFailure(err)) return CHECK_CONNECTION;
+
   const code =
     typeof err === "object" && err !== null && "code" in err
       ? String((err as { code: unknown }).code)
@@ -207,7 +214,7 @@ export function friendlyAuthError(err: unknown): string | null {
     case "auth/too-many-requests":
       return "Too many attempts. Please wait a few minutes and try again.";
     case "auth/network-request-failed":
-      return "Network error. Check your connection and try again.";
+      return CHECK_CONNECTION;
     case "auth/account-exists-with-different-credential":
       return "An account already exists with a different sign-in method for this email.";
     case "auth/operation-not-allowed":

@@ -320,11 +320,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       /* ignore */
     }
-    setUser(null);
-    setCapabilities([]);
-    if (typeof window !== "undefined") {
-      window.location.href = signInPath(window.location.pathname);
-    }
+    // The user stays in state: without one, AppShell would send the browser to
+    // sign-in with this page as `next`, and the next person here would open it.
+    // The navigation ends the state.
+    window.location.href = signInPath(window.location.pathname);
   }, []);
 
   return (

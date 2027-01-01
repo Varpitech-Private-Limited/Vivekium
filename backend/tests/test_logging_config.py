@@ -25,3 +25,19 @@ def test_configure_logging_does_not_construct_settings(monkeypatch) -> None:
         "configure_logging constructs Settings again; on Lambda that runs "
         "before the secret bootstrap and dies under the production JWT guard"
     )
+
+
+def test_the_access_line_never_holds_what_somebody_searched_for(capsys, monkeypatch) -> None:
+    import logging
+
+    from app.core.logging import configure_logging
+
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    configure_logging()
+    configure_logging()
+    logging.getLogger("uvicorn.access").info(
+        '%s - "%s %s HTTP/%s" %d', "10.0.0.1:1", "GET", "/api/v1/jobs/7/candidates?search=Asha%20Rao", "1.1", 200
+    )
+    out = "".join(capsys.readouterr())
+    assert "/api/v1/jobs/7/candidates" in out
+    assert "search" not in out and "Asha" not in out
