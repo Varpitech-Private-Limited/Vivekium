@@ -85,7 +85,7 @@ const TEMPLATES: Record<EmailTemplate, Template> = {
       `${d.company} would like you to take the assessment for ${d.role}. It is an AI interview of up to ninety minutes, in text, with questions about the work of this role.`,
       "Find a quiet place. You will read what is recorded, and agree to it, before anything begins.",
     ],
-    action: { label: "Start your conversation", href: `/assessments/invite/${inviteToken(d.application, d.email)}` },
+    action: { label: "Start your conversation", href: `/assessments/invite/${inviteToken(d.application, d.invited)}` },
   }),
   candidate_decision: (d) => ({
     subject: `${d.company} is deciding on ${d.role}`,

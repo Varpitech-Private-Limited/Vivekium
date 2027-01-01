@@ -78,7 +78,7 @@ export function announce(draft: DemoState, application: Application): void {
     toName: candidate.profile.name,
     from: company.name,
     template: STAGE_EMAIL[stage],
-    data: { company: company.name, role: job.title, application: application.id, email: candidate.profile.email, outcome: outcome ?? "" },
+    data: { company: company.name, role: job.title, application: application.id, invited: candidate.profile.email, outcome: outcome ?? "" },
   });
 }
 

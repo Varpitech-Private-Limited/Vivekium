@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { getState, resetDemo, update } from "@/lib/demo-sim/store";
 import type { RankedCandidate } from "@/lib/types";
 import { apiPath, match, type Method } from "../router";
-import { inviteToken } from "@/lib/demo-sim/emails";
+import { announce } from "@/lib/demo-sim/actions";
+import { renderEmail } from "@/lib/demo-sim/emails";
 import { signIn, signOut } from "../session";
 import "./candidate-assessment";
 import "./candidate-misc";
@@ -83,7 +84,9 @@ describe("correcting the candidate's email", () => {
   const link = "app-vani-backend";
   const invite = () =>
     update((draft) => {
-      draft.applications.find((item) => item.id === link)!.assessment.status = "invited";
+      const app = draft.applications.find((item) => item.id === link)!;
+      app.assessment.status = "invited";
+      app.stage = "Action needed";
     });
   const mine = async () => (await rows()).find((row) => row.link_id === link)!;
   const correct = (email: string) => call("POST", `/pipeline/applications/${link}/assessment-email`, { email });
@@ -100,13 +103,14 @@ describe("correcting the candidate's email", () => {
 
   it("the link sent to the old address stops working, and an account ends the correcting", async () => {
     invite();
-    const before = await mine();
-    const old = inviteToken(link, before.email!);
+    const newest = () => renderEmail(getState().emails[0]).action!.href.split("/").pop()!;
+    update((draft) => announce(draft, draft.applications.find((item) => item.id === link)!));
+    const old = newest();
     await correct("right.address@example.com");
     signOut();
     const open = (token: string) => call("GET", `/api/v2/assessments/invitations/${token}`);
     expect(await open(old)).toMatchObject({ state: "replaced", invited_email: null });
-    expect(await open(inviteToken(link, "right.address@example.com"))).toMatchObject({ state: "needs_auth", invited_email: "right.address@example.com" });
+    expect(await open(newest())).toMatchObject({ state: "needs_auth", invited_email: "right.address@example.com" });
     update((draft) => {
       const id = draft.applications.find((item) => item.id === link)!.candidateId;
       draft.personas.push({ id, portal: "candidate", name: "Vani", role: "Candidate", email: "right.address@example.com", organisation: "", about: "", mobile: "+919123456780" });
