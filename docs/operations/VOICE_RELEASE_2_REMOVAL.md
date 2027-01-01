@@ -32,14 +32,14 @@ If the second count is not 0, keep `voice_audio.undeleted_audio_keys`, `assessme
 | `app/services/assessment_conversation/voice_audio.py` | `close_review`, `due_reviews`, `purge_held`, `provider_retention`; then the callers `tasks_interview._close_voice_reviews`, `returns` and `assessment_media_retention._voice_keys` |
 | `app/schemas/assessment_conversation.py` | `TurnTimingOut.speak` and the ignored `input` of `InterviewAnswerIn` |
 | `app/scripts/voice_wer.py` | the file, with its section in [EVALUATION.md](EVALUATION.md) |
-| `app/scripts/gap_report.py`, `app/scripts/review_sheet.py` | the typed or spoken split: new answers read "unknown" |
-| tests | `test_voice_stream.py`, `test_voice_relay.py`, `test_voice_relay_only.py`, `test_voice_wer.py`, `test_voice_review_closed.py`; the relay lines of `test_foundation_terraform.py`, `test_infra_code_contract.py`, `test_websocket_removed.py`, `test_authorization_surface.py`, `test_rbac_conformance.py`, `test_env_example_parity.py`, `test_voice_consent.py` and `test_interview_engine.py`. Add a sweep |
+| `app/scripts/gap_report.py`, `app/scripts/review_sheet.py` | the typed or spoken split, once no report needs answers from before 2027-01-01 |
+| tests | `test_voice_stream.py`, `test_voice_relay.py`, `test_voice_relay_only.py`, `test_voice_wer.py`, `test_voice_review_closed.py`; the relay lines of `test_foundation_terraform.py`, `test_infra_code_contract.py`, `test_websocket_removed.py`, `test_authorization_surface.py`, `test_rbac_conformance.py`, `test_env_example_parity.py`, `test_voice_consent.py` and `test_interview_engine.py`. In `test_server_speech_removed.py` empty `LEGACY_SPEECH` and `LEGACY_ROUTES`, which list every live file and route below exactly |
 
 The tables `voice_answers` and `voice_deletions` stay until the owner approves a drop.
 
 ## Frontend
 
-The browser half leaves the page in release 1. Check that `frontend/lib/assessment/sarvam-relay.ts`, `transcribe-stream.ts`, `frontend/public/pcm-worklet.js` and the Transcribe host in the CSP of `frontend/next.config.js` are gone; delete what is left.
+Nothing: release 1 removed it all (`frontend/components/assessment/voice-sweep.test.ts`).
 
 ## Infrastructure
 
