@@ -115,12 +115,6 @@ module "functions" {
     PLATFORM_SENDER_EMAIL          = "contact@${var.domain}"
     PLATFORM_SECURITY_SENDER_EMAIL = "noreply@${var.domain}"
 
-    # Spoken answers: the api presigns an Amazon Transcribe streaming WebSocket
-    # the browser opens itself; audio never reaches the backend or a bucket.
-    TRANSCRIBE_STREAMING_ENABLED = "true"
-    TRANSCRIBE_REGION            = var.region
-    TRANSCRIBE_LANGUAGE_CODE     = "en-IN"
-
     # Humalligence settings switched on after their live checks (2026-12-26,
     # docs/verification/HUMALLIGENCE_BUILD_2026-12-26.md). Every other
     # Humalligence setting keeps its code default (off). CRITERION_RUBRICS and
@@ -164,26 +158,24 @@ module "edge" {
     aws           = aws
     aws.us_east_1 = aws.us_east_1
   }
-  name_prefix                     = local.name_prefix
-  domain_names                    = local.domain_names
-  unlisted_domain_names           = [local.admin_host]
-  zone_id                         = aws_route53_zone.this.zone_id
-  create_alias_records            = true
-  attach_domain_names             = var.attach_domain_names
-  api_function_url_domain         = module.functions.api_function_url_domain
-  web_function_url_domain         = module.functions.web_function_url_domain
-  api_function_name               = module.functions.functions["api"].name
-  web_function_name               = module.functions.functions["web"].name
-  webhooks_function_url_domain    = module.webhooks.function_url_domain
-  webhooks_function_name          = module.webhooks.function.name
-  voice_relay_function_url_domain = module.functions.voice_relay_function_url_domain
-  voice_relay_function_name       = module.functions.functions["voice-relay"].name
-  web_assets_bucket               = merge(module.storage.buckets["web_assets"], { id = module.storage.web_assets_bucket_id })
-  web_assets_base_policy_json     = module.storage.web_assets_tls_policy_json
-  firebase_auth_host              = var.firebase_auth_host
-  permissions_boundary_arn        = local.workload_boundary_arn
-  alert_email                     = var.alert_email
-  enable_waf                      = var.enable_waf
+  name_prefix                  = local.name_prefix
+  domain_names                 = local.domain_names
+  unlisted_domain_names        = [local.admin_host]
+  zone_id                      = aws_route53_zone.this.zone_id
+  create_alias_records         = true
+  attach_domain_names          = var.attach_domain_names
+  api_function_url_domain      = module.functions.api_function_url_domain
+  web_function_url_domain      = module.functions.web_function_url_domain
+  api_function_name            = module.functions.functions["api"].name
+  web_function_name            = module.functions.functions["web"].name
+  webhooks_function_url_domain = module.webhooks.function_url_domain
+  webhooks_function_name       = module.webhooks.function.name
+  web_assets_bucket            = merge(module.storage.buckets["web_assets"], { id = module.storage.web_assets_bucket_id })
+  web_assets_base_policy_json  = module.storage.web_assets_tls_policy_json
+  firebase_auth_host           = var.firebase_auth_host
+  permissions_boundary_arn     = local.workload_boundary_arn
+  alert_email                  = var.alert_email
+  enable_waf                   = var.enable_waf
 }
 
 module "mail" {

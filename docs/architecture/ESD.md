@@ -58,7 +58,7 @@ Four authenticated workspaces plus public token and link workflows: Company and 
 | Files | Private S3, one object per upload (the sha256 is stored beside it, never the key), SSE-S3 (AES256) |
 | Payments | Razorpay Orders (C-11 plans); subscription webhooks for the retired monthly plans; webhooks deduplicated |
 | Email | Google Workspace SMTP relay, Amazon SES failover; company mailboxes by Gmail API and Microsoft Graph; see section 14 |
-| Speech | The candidate's own browser changes speech into text (Web Speech API, `en-IN`: Google Chrome, or Safari on a Mac); Vivekium receives only the text (owner 2027-01-01, built, not yet released, [AI_INTERVIEW_DESIGN.md](AI_INTERVIEW_DESIGN.md) section 7). The old relay and Transcribe routes stay deployed for pages opened before that release, and go in release 2 ([../operations/VOICE_RELEASE_2_REMOVAL.md](../operations/VOICE_RELEASE_2_REMOVAL.md)) |
+| Speech | The candidate's own browser changes speech into text (Web Speech API, `en-IN`: Google Chrome, or Safari on a Mac); Vivekium receives only the text (owner 2027-01-01, built, not yet released, [AI_INTERVIEW_DESIGN.md](AI_INTERVIEW_DESIGN.md) section 7). The old relay and Transcribe routes are deleted in release 2 ([../operations/VOICE_RELEASE_2_REMOVAL.md](../operations/VOICE_RELEASE_2_REMOVAL.md), built, release pending) |
 | Web research | Tavily |
 | Containers and IaC | Docker, Docker Compose for local, Terraform in `infra/`, GitHub Actions |
 
@@ -208,7 +208,7 @@ Private S3 buckets (`uploads` for application files, `media` for session media, 
 
 ## 24. Deployment
 
-AWS account `646145579297`, `ap-south-1`, one environment composed by `infra/production/`: CloudFront in front of the api and web Lambda functions (function URLs signed by CloudFront), two queue worker functions, a migrate function, a webhooks function, the voice-relay function (the api image, relay routes only, its own narrow role), Aurora PostgreSQL Serverless v2 with IAM sign-in, DynamoDB, S3, SQS, EventBridge Scheduler, SES, CloudWatch alarms and a NAT instance. No load balancer, no standing container, no WAF. Images are built natively for ARM in GitHub Actions and promoted by digest; a release moves the `live` alias after a direct smoke test. Procedures: [../operations/DEPLOY_AWS.md](../operations/DEPLOY_AWS.md), [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md), [../engineering/infrastructure.md](../engineering/infrastructure.md).
+AWS account `646145579297`, `ap-south-1`, one environment composed by `infra/production/`: CloudFront in front of the api and web Lambda functions (function URLs signed by CloudFront), two queue worker functions, a migrate function, a webhooks function, Aurora PostgreSQL Serverless v2 with IAM sign-in, DynamoDB, S3, SQS, EventBridge Scheduler, SES, CloudWatch alarms and a NAT instance. No load balancer, no standing container, no WAF. Images are built natively for ARM in GitHub Actions and promoted by digest; a release moves the `live` alias after a direct smoke test. Procedures: [../operations/DEPLOY_AWS.md](../operations/DEPLOY_AWS.md), [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md), [../engineering/infrastructure.md](../engineering/infrastructure.md).
 
 ## 25. Known gaps
 

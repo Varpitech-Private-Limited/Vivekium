@@ -82,10 +82,6 @@ data "aws_iam_policy_document" "workload_boundary" {
       "sqs:GetQueueUrl",
       "sqs:ReceiveMessage",
       "sqs:SendMessage",
-      "transcribe:GetTranscriptionJob",
-      "transcribe:StartStreamTranscription",
-      "transcribe:StartStreamTranscriptionWebSocket",
-      "transcribe:StartTranscriptionJob",
     ]
     resources = ["*"]
   }

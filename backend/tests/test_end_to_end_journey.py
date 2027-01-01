@@ -32,7 +32,7 @@ directly, the gates are the `hiring.gates` functions the live scorer calls, and
 TWO JOURNEYS, AND THEY ARE NOT DUPLICATES. `tests/test_golden_journey.py`
 (CONTRACT v4 item 1) is the HTTP journey: one candidate over the real routes
 and real sessions, from job creation to the recruiter reading the V-HINT Analysis,
-with only the model, the code sandbox and Transcribe doubled. THIS file keeps
+with only the model and the code sandbox doubled. THIS file keeps
 what that one does not reach: every situation type (the golden journey runs
 one), and the cross-cutting provenance ledger, A2A contracts and gate
 arithmetic asserted row by row. It does not drive the HTTP API; the golden

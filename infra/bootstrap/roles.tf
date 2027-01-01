@@ -186,7 +186,6 @@ data "aws_iam_policy_document" "release_services" {
       "sqs:*",
       "ssm:*",
       "tag:*",
-      "transcribe:*",
     ]
     resources = ["*"]
   }

@@ -7,10 +7,8 @@ back a socket route, the realtime hub or its after-commit publish. A future
 socket (for example a browser stream straight to a speech service) is an owner
 decision first, and then a named exemption here.
 
-Spoken answers were that decision (W-106, W-107). Since 2027-01-01 the browser
-opens no socket at all. The backend files that served the old voice stream are
-exempt by name below until release 2; an exemption that no longer matches
-fails.
+Spoken answers were that decision (W-106, W-107) until 2027-01-01, when the
+browser began to turn speech into text itself. No file is exempt now.
 """
 from __future__ import annotations
 
@@ -40,14 +38,6 @@ BACKEND_GONE = re.compile(
 )
 FRONTEND_GONE = re.compile(r"new WebSocket\b")
 
-#: The old voice stream (W-106, W-107), until release 2. Each names its socket.
-VOICE_BACKEND = {
-    BACKEND / "app" / "core" / "config.py": "the Transcribe streaming settings say what the URL opens",
-    BACKEND / "app" / "schemas" / "assessment_voice.py": "the presigned stream URL the API returns",
-    BACKEND / "app" / "services" / "voice_stream.py": "presigns the Transcribe streaming socket",
-    BACKEND / "app" / "services" / "voice_relay.py": "the Sarvam relay, which a function URL cannot hold as a socket",
-}
-
 
 def test_the_patterns_match_samples() -> None:
     """Matched after the same whitespace flattening the sweep applies."""
@@ -72,18 +62,13 @@ def test_the_sweep_walks_real_trees() -> None:
 
 
 def test_no_socket_or_publish_in_the_backend() -> None:
-    hits = sweep(BACKEND_GONE, roots=BACKEND_ROOTS, exempt=VOICE_BACKEND)
+    hits = sweep(BACKEND_GONE, roots=BACKEND_ROOTS)
     assert not hits, hits
 
 
 def test_no_socket_in_the_frontend() -> None:
     hits = sweep(FRONTEND_GONE, roots=FRONTEND_ROOTS)
     assert not hits, hits
-
-
-@pytest.mark.parametrize("path", VOICE_BACKEND)
-def test_every_voice_exemption_is_still_needed(path) -> None:
-    assert sweep(BACKEND_GONE, roots=(path,)), f"{path} no longer names a socket; drop its exemption"
 
 
 def test_the_module_is_gone_and_no_socket_route_is_mounted() -> None:

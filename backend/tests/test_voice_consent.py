@@ -89,10 +89,7 @@ async def test_the_voice_tick_saves_its_time_with_the_consent(candidate) -> None
         await cw.cleanup(factory, world)
 
 
-async def test_without_the_tick_the_candidate_types_and_no_stream_is_issued(
-    candidate, monkeypatch
-) -> None:
-    monkeypatch.setattr(get_settings(), "transcribe_streaming_enabled", True)
+async def test_without_the_tick_the_candidate_types_whatever_they_ticked_for_another_job(candidate) -> None:
     factory = cw.sessions()
     # The same candidate ticked the voice consent for another job first: that
     # tick does not carry over to this one.
@@ -103,12 +100,6 @@ async def test_without_the_tick_the_candidate_types_and_no_stream_is_issued(
     try:
         assert await _voice_agreed(factory, other) is True
         assert await _voice_agreed(factory, world) is False
-        with cw.client(candidate) as http:
-            refused = http.post(f"{cw.BASE}/conversations/{world.conversation}/voice/stream")
-        assert refused.status_code == 409
-        from app.api.assessment_voice import NOT_AGREED_DETAIL
-
-        assert refused.json()["detail"] == NOT_AGREED_DETAIL
     finally:
         await cw.cleanup(factory, world)
         await cw.cleanup(factory, other)
@@ -252,27 +243,25 @@ async def test_a_candidate_past_consent_is_never_asked_by_a_stale_page(candidate
 
 
 def test_no_route_serves_audio_to_anyone() -> None:
-    """The company must not hear or download the voice at any time. The one
-    route with audio in its path is the candidate's own upload of mic chunks."""
+    """The company must not hear or download the voice at any time. No route
+    has audio in its path: the browser turns speech into text."""
     import importlib
 
     from fastapi import APIRouter
 
     api = pathlib.Path(__file__).resolve().parents[1] / "app" / "api"
-    audio = []
+    audio, seen = [], 0
     for module in sorted(api.glob("*.py")):
         loaded = importlib.import_module(f"app.api.{module.stem}")
         for router in vars(loaded).values():
             if isinstance(router, APIRouter):
+                seen += len(router.routes)
                 audio += [
                     (route.path, tuple(sorted(getattr(route, "methods", ()))))
                     for route in router.routes
                     if "audio" in getattr(route, "path", "").lower()
                 ]
-    assert [path for path, _ in audio] == [
-        "/conversations/{conversation_id}/voice/sessions/{session_id}/audio"
-    ]
-    assert all(methods == ("POST",) for _, methods in audio)
+    assert seen > 100 and audio == []
     for module in api.rglob("*.py"):
         body = module.read_text(encoding="utf-8")
         for marker in ("voice_answers", "VoiceAnswer", "audio/", "undeleted_audio_keys"):

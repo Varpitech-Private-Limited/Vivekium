@@ -59,7 +59,7 @@ All work is queued in SQS and keeps the `background_jobs` ledger as the status o
 | **Mail** | `send_email`, `send_lifecycle_email`, `send_application_confirmation`, `send_assessment_invitation`, `notify_candidate_of_message`, `notify_support_message`, `send_bgv_inquiry`, `send_credit_warning_email`, `send_credit_invoice_email` | Function | Short; capped at the mail send rate |
 | **Data duties** | `cascade_erasure`, `release_held_assessments`, `bgv_auto_maintenance` and the timed jobs of group 4 | Function | Short, retried |
 
-No workload runs in a container. Video processing was the last one, and it went with the session recording (W-106, released 2026-12-25): no new video is recorded, and the media task and its Terraform module are removed. Spoken answers stream through the `voice-relay` function (the api image, relay routes only), which records nothing.
+No workload runs in a container. Video processing was the last one, and it went with the session recording (W-106, released 2026-12-25): no new video is recorded, and the media task and its Terraform module are removed. A spoken answer reaches the api as text: the candidate's browser makes it.
 
 ## 4. Group 4: timed jobs
 
@@ -83,7 +83,6 @@ Trade-off: a silently lost task is found within an hour in working hours and by 
 
 | Workload | Placement | Why | Start, speed, scale | Cost and trade-off |
 |---|---|---|---|---|
-| Voice to text (pages opened before the browser made the text; [release 2 deletes it](../operations/VOICE_RELEASE_2_REMOVAL.md)) | Sarvam AI realtime (`saaras:v4`) through the `voice-relay` function in response streaming mode, with Amazon Transcribe streaming on a URL the API presigns as the fallback (W-106, W-107, released 2026-12-25) | The candidate sees the words while speaking | The relay holds one Sarvam socket per mic session, at most 300 s; Transcribe needs no server work, the API only signs; capped at 25 concurrent streams by the account quota ([../operations/TRANSCRIBE_STREAMING.md](../operations/TRANSCRIBE_STREAMING.md)) | No audio stored, no job, no bucket |
 | Project parsing (ZIP, GitHub) | Own function, more disk and memory, least permissions | Candidate waits at upload (S-30); each run is isolated, which suits untrusted files | Cold start seconds (E); 100 MB projects fit | Large repositories need strict size caps |
 | Resume reading, report PDF | Bulk queue; PDF inside the API | Short | Fine | none |
 | Models and embeddings | OpenAI and Voyage API calls from the functions above (A-32) | Not a compute workload | Rate limits are the limit | New database starts empty, so nothing is re-embedded at launch |

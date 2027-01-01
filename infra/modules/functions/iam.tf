@@ -22,16 +22,6 @@ locals {
     "arn:${local.partition}:bedrock:*::foundation-model/*",
     "arn:${local.partition}:bedrock:${local.region}:${local.account}:inference-profile/*",
   ]
-  # The relay reads its own path, which holds the Sarvam key alone: never the
-  # signing key or another vendor's. The api's read is not recursive, so it
-  # never sees this path, and NoRecursiveParameters stops it asking to.
-  relay_parameter_path = "${var.parameter_path}voice-relay/"
-  # The key-value namespaces the relay process touches (services/voice_relay.py:
-  # its sessions, chunks and cool-down, the turn's used, failed and uncertain
-  # span marks (VOICE_UNCERTAIN_SPANS); and
-  # its events route's rate limit, services/rate_limit.py). Auth sessions,
-  # security codes and every other namespace stay out of its reach.
-  relay_key_prefixes = ["voice-relay:*", "voice:used:*", "voice:failed:*", "voice:uncertain:*", "ratelimit:voice_relay_events:*"]
 }
 
 # All three: write own logs, attach own VPC interface.
@@ -57,7 +47,7 @@ data "aws_iam_policy_document" "base" {
   }
 
   # Each loader reads one level (Recursive=False); a recursive read of
-  # /vivekium/production/ would also return the webhooks' and the relay's.
+  # /vivekium/production/ would also return the webhooks'.
   statement {
     sid       = "NoRecursiveParameters"
     effect    = "Deny"
@@ -137,32 +127,6 @@ data "aws_iam_policy_document" "data" {
   }
 }
 
-# voice-relay only: its own parameter path (the Sarvam key) and its own
-# namespaces of the short-lived store, with the item actions
-# backend/app/core/kv.py uses. No database, bucket, model or queue: the
-# process serves only the relay routes (VOICE_RELAY_ONLY).
-data "aws_iam_policy_document" "relay" {
-  statement {
-    sid     = "OwnParameters"
-    actions = ["ssm:GetParametersByPath"]
-    resources = [
-      "arn:${local.partition}:ssm:${local.region}:${local.account}:parameter${trimsuffix(local.relay_parameter_path, "/")}",
-      "arn:${local.partition}:ssm:${local.region}:${local.account}:parameter${local.relay_parameter_path}",
-    ]
-  }
-
-  statement {
-    sid       = "RelaySessions"
-    actions   = ["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem"]
-    resources = [var.table_arn]
-    condition {
-      test     = "ForAllValues:StringLike"
-      variable = "dynamodb:LeadingKeys"
-      values   = local.relay_key_prefixes
-    }
-  }
-}
-
 # both workers: consume the queues and send mail.
 data "aws_iam_policy_document" "worker" {
   statement {
@@ -221,24 +185,12 @@ data "aws_iam_policy_document" "migrate" {
   }
 }
 
-# api only: presign the browser's Amazon Transcribe streaming WebSocket. The
-# browser opens it with the URL's signature; audio never reaches the backend.
-data "aws_iam_policy_document" "voice_stream" {
-  statement {
-    sid       = "PresignVoiceStream"
-    actions   = ["transcribe:StartStreamTranscriptionWebSocket"]
-    resources = ["*"]
-  }
-}
-
 data "aws_iam_policy_document" "combined" {
   for_each = local.functions
   source_policy_documents = compact([
     data.aws_iam_policy_document.base[each.key].json,
     contains(["api", "worker", "worker-long"], each.key) ? data.aws_iam_policy_document.data.json : "",
-    each.key == "voice-relay" ? data.aws_iam_policy_document.relay.json : "",
     contains(["worker", "worker-long"], each.key) ? data.aws_iam_policy_document.worker.json : "",
-    each.key == "api" ? data.aws_iam_policy_document.voice_stream.json : "",
     each.key == "migrate" ? data.aws_iam_policy_document.migrate.json : "",
   ])
 }

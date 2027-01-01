@@ -6,7 +6,7 @@ WHY THIS EXISTS
 and it had drifted from `app/core/config.Settings` in BOTH directions. Keys
 the product reads were missing (`INBOUND_EMAIL_DOMAIN`,
 `INBOUND_WEBHOOK_SECRET`, `POSTGRES_MIGRATION_ROLE`,
-`SES_CONFIGURATION_SET`, the four `TRANSCRIBE_*`), several of which a deployment
+`SES_CONFIGURATION_SET`), several of which a deployment
 sets, so a laptop could not reproduce the deployed configuration
 without reading the Python. And keys the product no longer read were still
 there (`SENDER_OTP_*` two weeks after the mailbox code went, the Cloud Run

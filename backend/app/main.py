@@ -22,7 +22,6 @@ from app.api import (
     cal_events,
     assessment_conversation,
     assessment_reports,
-    assessment_voice,
     admin,
     auth,
     bd,
@@ -52,7 +51,6 @@ from app.api import (
     telemetry,
     uploads,
     vhint,
-    voice_relay,
 )
 from app.core.config import get_settings
 from app.core.logging import RequestIdMiddleware, configure_logging
@@ -193,26 +191,6 @@ app.add_middleware(trace.TraceDrainMiddleware)
 app.add_middleware(RequestIdMiddleware)
 
 
-class RelayOnlyMiddleware:
-    """VOICE_RELAY_ONLY: the voice-relay function runs this app with no database,
-    bucket, model or queue grant, so it serves only the relay's own routes and
-    `/api/health` (its readiness and release check); every other path is 404."""
-
-    def __init__(self, app, prefix: str) -> None:
-        self.app = app
-        self.prefix = prefix.rstrip("/") + "/"
-
-    async def __call__(self, scope, receive, send) -> None:
-        path = scope.get("path", "")
-        if scope["type"] == "http" and path != "/api/health" and not path.startswith(self.prefix):
-            await JSONResponse({"detail": "Not Found"}, status_code=404)(scope, receive, send)
-            return
-        await self.app(scope, receive, send)
-
-
-if get_settings().voice_relay_only:
-    app.add_middleware(RelayOnlyMiddleware, prefix=get_settings().voice_relay_path)
-
 API_PREFIX = "/api/v1"
 
 @app.exception_handler(BGVIncomplete)
@@ -327,19 +305,9 @@ app.include_router(vhint.router, prefix="/api/v2/vhint", tags=["vhint-v2"])
 # export in the owner console.
 app.include_router(ai_feedback.router, prefix="/api/v2/vhint", tags=["vhint-v2"])
 app.include_router(ai_feedback.admin_router, prefix=f"{API_PREFIX}/admin", tags=["admin"])
-# The candidate's interview (W-106) and its streaming voice routes.
+# The candidate's interview (W-106).
 app.include_router(
     assessment_conversation.router, prefix="/api/v2/assessments", tags=["assessments-v2"]
-)
-# Spoken answers through the Sarvam relay (AI_INTERVIEW_DESIGN 7.1): the audio
-# chunks with the assessment routes, the events stream at its own path, which
-# CloudFront sends to the voice-relay function.
-app.include_router(voice_relay.router, prefix="/api/v2/assessments", tags=["assessments-v2"])
-app.include_router(
-    voice_relay.relay_router, prefix=get_settings().voice_relay_path, tags=["voice-relay"]
-)
-app.include_router(
-    assessment_voice.router, prefix="/api/v2/assessments", tags=["assessments-v2"]
 )
 # Proctoring (proctoring-spec-doc.md). Mounted beside the assessment it
 # monitors, under v2 only: it is new in this release and has no v1 client.

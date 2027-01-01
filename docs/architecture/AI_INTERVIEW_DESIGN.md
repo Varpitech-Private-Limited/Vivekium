@@ -176,7 +176,7 @@ On the server:
 - `turns.view` offers the mic (`voice_input_available`) on `VOICE_INPUT_ENABLED` and `assessment_consent.voice_agreed`, and the terms (`turns.voice_terms`) from `assessment_contract.load_contract_for_conversation`. A contract that cannot be read costs the terms (logged), never the interview.
 - `interview_telemetry.record_voice_failure` stores a failure as a row of `telemetry_events`.
 - `voice_audio` and the sweep `pickready.reconcile_interviews` close what interviews before the release left open. The row lock and `deleted_at` make one caller close a row, and only a row whose review had opened asks for the grading, so an interview is graded and charged once however often the sweep runs.
-- **The old speech routes** (Sarvam through the relay, Transcribe as its fallback) answer only a page opened before the release, for a candidate who agreed to version 2 of the voice words. Nothing in the frontend calls them. Their design is in Git (`git show d600301e:docs/architecture/AI_INTERVIEW_DESIGN.md`, section 7); release 2 deletes them ([../operations/VOICE_RELEASE_2_REMOVAL.md](../operations/VOICE_RELEASE_2_REMOVAL.md)).
+- **No speech service.** The relay, its function and the stream routes are deleted (release 2, built, release pending; the owner's steps: [../operations/VOICE_RELEASE_2_REMOVAL.md](../operations/VOICE_RELEASE_2_REMOVAL.md)). `backend/tests/test_server_speech_removed.py` keeps them out.
 
 ## 8. Assessments already in progress
 

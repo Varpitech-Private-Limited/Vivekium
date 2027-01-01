@@ -361,35 +361,6 @@ class Settings(BaseSettings):
     # message, while "similar to our customers" keeps working.
     tavily_api_key: str = ""
 
-    # Live speech to text for a page opened before the 2027-01-01 deploy
-    # (register W-107); release 2 deletes it. Sarvam AI realtime streaming
-    # through the serverless relay (services/voice_relay.py). The key is a
-    # backend secret only; with no key Sarvam is off and Amazon Transcribe
-    # streaming serves every old mic session. Transcribe is never primary.
-    sarvam_api_key: str = ""
-    voice_primary_provider: Literal["sarvam", "transcribe"] = "sarvam"
-    sarvam_model: str = "saaras:v4"
-    sarvam_language_code: str = "auto"
-    sarvam_mode: str = "codemix"
-    sarvam_stream_url: str = "wss://api.sarvam.ai/speech-to-text-realtime/ws"
-    #: The relay's same-origin path, routed by CloudFront to the voice-relay function.
-    voice_relay_path: str = "/api/voice-relay"
-    #: True on the voice-relay function only: every path but the relay's own and
-    #: `/api/health` (its readiness and release check) answers 404 there, so
-    #: the function that holds no database grant serves no route needing one.
-    voice_relay_only: bool = False
-    #: The owner confirms, once the vendor accounts are set, that each speech
-    #: service keeps no voice: Sarvam's account opt-out from data use and
-    #: retention, and the AWS Organizations AI services opt-out policy for
-    #: Transcribe. Neither has a per-request option. Each deletion record
-    #: states these as they stand (`voice_audio.provider_retention`).
-    sarvam_data_opt_out_confirmed: bool = False
-    aws_ai_opt_out_confirmed: bool = False
-
-    @property
-    def sarvam_enabled(self) -> bool:
-        return bool(self.sarvam_api_key.strip()) and self.voice_primary_provider == "sarvam"
-
     # ── Outbound platform email (register I-60) ─────────────────────────────
     # The primary is the Google Workspace SMTP relay. Amazon SES is the
     # failover: used only when the primary certainly did not accept a message
@@ -752,34 +723,6 @@ class Settings(BaseSettings):
     #: text (Google Chrome or Safari) and sends the text; no speech service is
     #: called or paid for here. Off: the mic is not offered, answers are typed.
     voice_input_enabled: bool = True
-
-    # ── The old speech routes: Amazon Transcribe streaming (W-106) ─────────
-    # Only a page opened before the 2027-01-01 deploy still calls them, and
-    # release 2 deletes them with these settings and Sarvam's above
-    # (docs/operations/VOICE_RELEASE_2_REMOVAL.md).
-    #: The browser streams audio straight to Amazon Transcribe on a WebSocket
-    #: URL the API presigns (`services/voice_stream.py`); audio never reaches
-    #: the backend.
-    transcribe_streaming_enabled: bool = False
-    #: ap-south-1 (Mumbai) streams en-IN; ap-south-2 has no Transcribe endpoint.
-    transcribe_region: str = "ap-south-1"
-    transcribe_language_code: str = "en-IN"
-    #: Lifetime of one presigned stream URL: long enough to open the socket.
-    #: Also the window in which one interview may hold only one URL.
-    voice_stream_url_ttl_seconds: int = 5
-    #: The longest one stream may run; the browser closes it at this bound.
-    voice_stream_max_seconds: int = 300
-    #: Issued stream time per interview; each issue counts `voice_stream_max_seconds`.
-    voice_stream_minutes_per_interview: int = 90
-    #: Stream URLs one interview may be issued in a minute, and for one turn.
-    voice_stream_per_minute: int = 6
-    voice_stream_grants_per_turn: int = 3
-    #: Transcribe is the fallback provider and its stream length is the
-    #: browser's to keep, so its grants are capped per interview and across
-    #: the account (`services/voice_stream.py`, residual risk).
-    voice_stream_grants_per_interview: int = 4
-    voice_stream_account_grants_per_10_minutes: int = 20
-    voice_stream_tenant_grants_per_10_minutes: int = 10
 
     # ── Assessment consent (2026-09-05 spec, one mode since 2026-09-24) ─────
     #
@@ -1145,30 +1088,6 @@ class Settings(BaseSettings):
             raise ValueError(
                 "EMAIL_SMTP_AUTH_MODE=password needs EMAIL_SMTP_USERNAME and EMAIL_SMTP_PASSWORD"
             )
-        return self
-
-    @model_validator(mode="after")
-    def validate_voice_stream(self) -> "Settings":
-        """Refuse a voice streaming bound that cannot work, at boot."""
-        positive = {
-            "VOICE_STREAM_URL_TTL_SECONDS": self.voice_stream_url_ttl_seconds,
-            "VOICE_STREAM_MAX_SECONDS": self.voice_stream_max_seconds,
-            "VOICE_STREAM_MINUTES_PER_INTERVIEW": self.voice_stream_minutes_per_interview,
-            "VOICE_STREAM_PER_MINUTE": self.voice_stream_per_minute,
-            "VOICE_STREAM_GRANTS_PER_TURN": self.voice_stream_grants_per_turn,
-            "VOICE_STREAM_GRANTS_PER_INTERVIEW": self.voice_stream_grants_per_interview,
-            "VOICE_STREAM_ACCOUNT_GRANTS_PER_10_MINUTES": (
-                self.voice_stream_account_grants_per_10_minutes
-            ),
-            "VOICE_STREAM_TENANT_GRANTS_PER_10_MINUTES": (
-                self.voice_stream_tenant_grants_per_10_minutes
-            ),
-        }
-        for name, value in positive.items():
-            if value <= 0:
-                raise ValueError(f"{name} must be positive")
-        if self.transcribe_streaming_enabled and not self.transcribe_region.strip():
-            raise ValueError("TRANSCRIBE_STREAMING_ENABLED needs TRANSCRIBE_REGION")
         return self
 
     @model_validator(mode="after")
