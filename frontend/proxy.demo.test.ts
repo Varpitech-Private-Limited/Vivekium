@@ -35,6 +35,13 @@ describe("the demo host", () => {
     }
   });
 
+  it("keeps an assessment invitation through the hub, and no other destination", () => {
+    const query = (next: string) =>
+      new URL(go(`http://web.internal/login?portal=candidate&next=${encodeURIComponent(next)}`, "demo.vivekium.com").headers.get("location")!).search;
+    expect(query("/assessments/invite/invite-a")).toBe("?next=%2Fassessments%2Finvite%2Finvite-a");
+    expect(query("/org")).toBe("");
+  });
+
   it("has no API", () => {
     for (const path of ["/api/v1/auth/me", "/__/auth/handler"]) {
       expect(go(`http://web.internal${path}`, "demo.vivekium.com").status).toBe(404);

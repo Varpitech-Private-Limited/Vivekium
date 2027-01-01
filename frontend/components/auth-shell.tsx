@@ -4,6 +4,9 @@ import { Logo } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { SITE_URL } from "@/lib/site";
 
+/** The card's heading, which a step that replaces the form moves focus to. */
+export const AUTH_TITLE_ID = "auth-title";
+
 /**
  * The shell every authentication screen sits in: sign in, create account, and
  * accepting a team invitation.
@@ -93,7 +96,7 @@ export function AuthShell({
 
           <div className="space-y-6 lg:space-y-4">
             <div className="space-y-2 text-center">
-              <h1 className="text-[1.875rem] font-semibold leading-tight tracking-tight md:text-[2.375rem]">{title}</h1>
+              <h1 id={AUTH_TITLE_ID} tabIndex={-1} className="text-auth-title-sm outline-none md:text-auth-title">{title}</h1>
               {description ? (
                 <p className="text-pretty text-muted-foreground">{description}</p>
               ) : null}

@@ -5,7 +5,7 @@ import { Loader2 } from "lucide-react";
 
 import type { OpenQuestion } from "@/lib/candidate-sign-up";
 import { MOBILE_REFUSED, canonicalMobile, type SignUpDetails } from "@/lib/candidate-account-rules";
-import { AuthShell, REQUIRED_LABEL } from "@/components/auth-shell";
+import { AUTH_TITLE_ID, AuthShell, REQUIRED_LABEL } from "@/components/auth-shell";
 import { InlineError } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -66,6 +66,11 @@ const MOBILE_TEXT = "Your account is created after you add your mobile number.";
 const CONFIRM_TITLE = "Is this number correct?";
 const CONFIRM_TEXT = "It is different from the mobile number on your resume.";
 
+/** The form was replaced: focus goes to the new heading, so it is read out. */
+function useHeadingFocus(id: string, step: OpenQuestion["step"]) {
+  React.useEffect(() => document.getElementById(id)?.focus(), [id, step]);
+}
+
 /** The questions between a sign-in and a new candidate account. */
 export function CandidateMobileStep({ question, busy, onAnswer, onCorrect, onCancel }: StepProps) {
   const [mobile, setMobile] = React.useState(question.mobile);
@@ -124,6 +129,7 @@ export function CandidateMobileStep({ question, busy, onAnswer, onCorrect, onCan
 /** The step in place of a page's own form. */
 export function CandidateMobilePage({ error, ...step }: StepProps & { error: string | null }) {
   const confirming = step.question.step === "confirm_mobile";
+  useHeadingFocus(AUTH_TITLE_ID, step.question.step);
   return (
     <AuthShell
       title={confirming ? CONFIRM_TITLE : MOBILE_TITLE}
@@ -138,10 +144,11 @@ export function CandidateMobilePage({ error, ...step }: StepProps & { error: str
 /** The same step inside the apply page, which has its own frame. */
 export function CandidateMobileSection(step: StepProps) {
   const confirming = step.question.step === "confirm_mobile";
+  useHeadingFocus("mobile-step", step.question.step);
   return (
     <section aria-labelledby="mobile-step" className="space-y-4">
       <div className="space-y-1">
-        <h2 id="mobile-step" className="text-title-sm">{confirming ? CONFIRM_TITLE : MOBILE_TITLE}</h2>
+        <h2 id="mobile-step" tabIndex={-1} className="text-title-sm outline-none">{confirming ? CONFIRM_TITLE : MOBILE_TITLE}</h2>
         <p>{confirming ? CONFIRM_TEXT : MOBILE_TEXT}</p>
       </div>
       <CandidateMobileStep {...step} />

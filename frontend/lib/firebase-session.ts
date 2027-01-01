@@ -197,8 +197,10 @@ export function friendlyAuthError(err: unknown): string | null {
     case "auth/user-disabled":
       return "This account has been disabled. Contact your administrator.";
 
+    // Firebase keeps a Google sign-in whose sign-up was never finished, and a
+    // password does not open that one.
     case "auth/email-already-in-use":
-      return ALREADY_HAVE_ACCOUNT;
+      return `${ALREADY_HAVE_ACCOUNT} If you used Google, choose Continue with Google.`;
     case "auth/weak-password":
       return "Choose a password with at least 8 characters.";
 

@@ -38,6 +38,8 @@ export const TYPE_ROLES = [
   "site-md",
   "site-lg",
   "card-title",
+  "auth-title",
+  "auth-title-sm",
   "leader-name",
   "subline",
   "price",

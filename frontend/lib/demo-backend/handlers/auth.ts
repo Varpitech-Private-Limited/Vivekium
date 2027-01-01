@@ -1,4 +1,5 @@
 // Session endpoints: who is signed in, sign out, workspaces.
+import { readInviteToken } from "@/lib/demo-sim/emails";
 import { blankProfile } from "@/lib/demo-sim/seed";
 import { getState, update } from "@/lib/demo-sim/store";
 import type { DemoState, Persona } from "@/lib/demo-sim/types";
@@ -45,11 +46,12 @@ route("POST", "/auth/select-context", ({ body }) => {
 
 // ── One candidate, one account (services/candidate_signup.py) ──────────────
 
-/** The application a demo invitation link (`invite-<id>`) opens, and the address it was sent to. */
+/** The application a demo invitation link opens, the address it is for, and whether that address was corrected since. */
 export function invitedApplication(state: DemoState, token: string) {
-  const application = state.applications.find((item) => item.id === token.replace(/^invite-/, ""));
+  const link = readInviteToken(token);
+  const application = state.applications.find((item) => item.id === link.application);
   const person = application && state.candidates.find((item) => item.id === application.candidateId);
-  return application && person ? { application, person, email: person.profile.email } : null;
+  return application && person ? { application, person, email: person.profile.email, replaced: !link.sentTo(person.profile.email) } : null;
 }
 
 /** The mobile a candidate account holds: given at sign-up, or from the sample profile. */
@@ -78,7 +80,7 @@ export function enterCandidate(email: string, name: string, details: SignUpDetai
     if (!name) throw refuse(403, "No candidate workspace is linked to this account");
     if (details.invite) {
       const invited = invitedApplication(state, details.invite);
-      if (!invited) throw refuse(422, "This invitation link no longer works. Open the link in the latest email from the hiring team, or ask them to send it again.");
+      if (!invited || invited.replaced) throw refuse(422, "This invitation link no longer works. Open the link in the latest email from the hiring team, or ask them to send it again.");
       if (invited.email.toLowerCase() !== address) {
         throw refuse(422, "Please use the email address your invitation was sent to. No account was created.");
       }

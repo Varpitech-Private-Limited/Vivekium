@@ -257,6 +257,7 @@ route("GET", "/api/v2/assessments/invitations/:token", ({ params }) => {
   const { application, email: invitedEmail } = invited;
   const context = { invited_email: null as string | null, job_title: job.title, company_name: findCompany(state, job.companyId)?.name ?? null, invited_email_masked: null as string | null, signed_in_email: null as string | null };
   const out = (stateWord: string, message: string, redirect: string | null = null) => ({ ...context, state: stateWord, redirect_to: redirect, message });
+  if (invited.replaced) return out("replaced", "If you are expecting an assessment, please open the latest email from the hiring team.");
   const who = signedIn();
   if (!who || who.portal !== "candidate") {
     context.invited_email = invitedEmail;

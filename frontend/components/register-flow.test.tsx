@@ -73,6 +73,10 @@ afterEach(() => {
   visit("/register");
 });
 
+/** The new question has replaced the form, and its heading holds the focus. */
+const focused = (name: string) =>
+  waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name })));
+
 describe("create account", () => {
   it("shows the background verification message once, with no tick", () => {
     render(<RegisterFlow />);
@@ -145,7 +149,7 @@ describe("create account", () => {
     type("Mobile number", "91234 56789");
     press("Continue");
 
-    await screen.findByRole("heading", { name: "Is this number correct?" });
+    await focused("Is this number correct?");
     expect(screen.getByText("91234 56789")).toBeTruthy();
     press("Correct the number");
     expect((screen.getByLabelText("Mobile number") as HTMLInputElement).value).toBe("91234 56789");
@@ -160,7 +164,7 @@ describe("create account", () => {
     http.apiPost.mockResolvedValueOnce({ step: "confirm_mobile" }).mockResolvedValueOnce(SESSION);
     render(<RegisterFlow />);
     fillForm();
-    await screen.findByRole("heading", { name: "Is this number correct?" });
+    await focused("Is this number correct?");
     press("Yes, continue");
     await waitFor(() => expect(navigation.replace).toHaveBeenCalled());
     expect(exchanges()[1]).toMatchObject({ mobile: "98765 43210", mobile_confirmed: true });
@@ -192,11 +196,11 @@ describe("create account", () => {
     expect(firebaseAuth.signOut).not.toHaveBeenCalled();
   });
 
-  it("an email Firebase already holds gets the same sentence", async () => {
+  it("an email Firebase already holds gets the same sentence, and the way in for a Google sign-in", async () => {
     sdk.createUserWithEmailAndPassword.mockRejectedValue({ code: "auth/email-already-in-use" });
     render(<RegisterFlow />);
     fillForm();
-    expect(await screen.findByText(REFUSAL)).toBeTruthy();
+    expect(await screen.findByText(`${REFUSAL} If you used Google, choose Continue with Google.`)).toBeTruthy();
   });
 });
 

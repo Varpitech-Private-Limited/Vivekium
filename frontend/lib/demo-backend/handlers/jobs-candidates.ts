@@ -209,7 +209,7 @@ function matchOf(s: DemoState, app: Application, candidate: Candidate | undefine
 
 /** Somebody who applied, or who registered, signs in with their address. A resume the team added has no account. */
 const hasAccount = (s: DemoState, candidateId: string) =>
-  candidateId === JOHN || s.applications.some((app) => app.candidateId === candidateId && sourceOf(s, app) === "applied");
+  s.personas.some((item) => item.id === candidateId) || s.applications.some((app) => app.candidateId === candidateId && sourceOf(s, app) === "applied");
 
 function rowOf(s: DemoState, job: Job, app: Application) {
   const candidate = findCandidate(s, app.candidateId);

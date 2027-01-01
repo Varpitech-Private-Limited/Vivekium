@@ -24,6 +24,22 @@ export const TEMPLATE_LABELS: Record<EmailTemplate, string> = {
   account_exists: "Existing account",
 };
 
+/**
+ * The demo's invitation link is for one application and one address, as the
+ * product's signed link is. The tag says which address without showing it.
+ */
+const addressTag = (email: string) =>
+  [...email.trim().toLowerCase()].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) >>> 0, 7).toString(36);
+
+export const inviteToken = (application: string, email?: string) =>
+  `invite-${application}${email ? `.${addressTag(email)}` : ""}`;
+
+/** The application a link names, and whether it was sent to this address. */
+export const readInviteToken = (token: string) => {
+  const [application, tag] = token.replace(/^invite-/, "").split(".");
+  return { application, sentTo: (email: string) => !tag || tag === addressTag(email) };
+};
+
 type Template = (d: Record<string, string>) => RenderedEmail;
 
 const track = (d: Record<string, string>) => ({
@@ -69,7 +85,7 @@ const TEMPLATES: Record<EmailTemplate, Template> = {
       `${d.company} would like you to take the assessment for ${d.role}. It is an AI interview of up to ninety minutes, in text, with questions about the work of this role.`,
       "Find a quiet place. You will read what is recorded, and agree to it, before anything begins.",
     ],
-    action: { label: "Start your conversation", href: `/assessments/invite/invite-${d.application}` },
+    action: { label: "Start your conversation", href: `/assessments/invite/${inviteToken(d.application, d.email)}` },
   }),
   candidate_decision: (d) => ({
     subject: `${d.company} is deciding on ${d.role}`,

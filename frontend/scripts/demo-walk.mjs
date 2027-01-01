@@ -146,6 +146,7 @@ const EXPECTED = [
   ["POST", /^\/(auth\/password-(change|reset)|company-onboarding\/code)\//, [400, 429], "a security code that is wrong, or asked for twice within a minute"],
   ["POST", /^\/jobs\/generate-jd$/, [402], "a company whose credits are used up; the page shows this sentence", "Your credits are used up, so new jobs cannot be created."],
   ["POST", /^\/auth\/firebase\/session$/, [403], "joining by signing in, with an address that has no account yet"],
+  ["POST", /^\/auth\/(firebase|demo)\/session$/, [409], "a second new candidate; the walk types the same number everywhere, and one number holds one account", "You already have a Vivekium account."],
   ...START_REFUSED.map((sentence) => ["GET", /^\/api\/v2\/assessments\/conversations\/links\/[^/]+\/consent$/, [409], "an invitation on a job that is closed, held or past its 30 days; the page says why it cannot start", sentence]),
 ];
 
@@ -271,7 +272,7 @@ async function fill(page) {
       : about.type === "month" ? "2024-05"
       : about.type === "time" ? "10:30"
       : about.type === "datetime-local" ? "2027-01-15T10:30"
-      : about.type === "tel" || /phone|mobile/.test(about.says) ? "+91 90000 00000"
+      : about.type === "tel" || /phone|mobile/.test(about.says) ? "+91 98765 43210"
       : about.type === "number" || about.mode === "numeric" || about.mode === "decimal" ? String(Math.max(1, Number(about.min) || 5))
       : about.type === "password" ? "Sample-pass-2026!"
       : "Sample words for the walk";

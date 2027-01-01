@@ -5,12 +5,14 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { getState, resetDemo, update } from "@/lib/demo-sim/store";
 import type { RankedCandidate } from "@/lib/types";
 import { apiPath, match, type Method } from "../router";
-import { signIn } from "../session";
+import { inviteToken } from "@/lib/demo-sim/emails";
+import { signIn, signOut } from "../session";
+import "./candidate-assessment";
 import "./candidate-misc";
 import "./jobs-candidates";
 
 const call = async (method: Method, url: string, body?: unknown) => {
-  const path = apiPath(`/api/v1${url}`)!;
+  const path = apiPath(url.startsWith("/api/") ? url : `/api/v1${url}`)!;
   const found = match(method, path)!;
   return found.handler({ method, path, params: found.params, query: new URL(url, "http://demo.invalid").searchParams, body, form: null }) as Promise<never>;
 };
@@ -94,6 +96,23 @@ describe("correcting the candidate's email", () => {
     await correct("right.address@example.com");
     expect((await mine()).email).toBe("right.address@example.com");
     expect(getState().emails[0].to).toBe("right.address@example.com");
+  });
+
+  it("the link sent to the old address stops working, and an account ends the correcting", async () => {
+    invite();
+    const before = await mine();
+    const old = inviteToken(link, before.email!);
+    await correct("right.address@example.com");
+    signOut();
+    const open = (token: string) => call("GET", `/api/v2/assessments/invitations/${token}`);
+    expect(await open(old)).toMatchObject({ state: "replaced", invited_email: null });
+    expect(await open(inviteToken(link, "right.address@example.com"))).toMatchObject({ state: "needs_auth", invited_email: "right.address@example.com" });
+    update((draft) => {
+      const id = draft.applications.find((item) => item.id === link)!.candidateId;
+      draft.personas.push({ id, portal: "candidate", name: "Vani", role: "Candidate", email: "right.address@example.com", organisation: "", about: "", mobile: "+919123456780" });
+    });
+    signIn({ portal: "company", personaId: "p-owner" });
+    expect((await mine()).can_correct_email).toBe(false);
   });
 
   it("refuses once the assessment has started", async () => {
