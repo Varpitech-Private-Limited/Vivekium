@@ -297,7 +297,7 @@ export function EmployerProfile({ slug }: { slug: string }) {
                       {band ? <p className="text-sm">{band}</p> : null}
                       <div className="mt-auto pt-2">
                         <Button asChild className="w-full">
-                          <Link href={role.apply_path}>Apply</Link>
+                          <a href={role.apply_path}>Apply</a>
                         </Button>
                       </div>
                     </CardContent>
