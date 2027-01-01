@@ -1,7 +1,6 @@
 """The candidate's side of the interview: invitation, consent, readiness, turns.
 
-The contract of `docs/architecture/AI_INTERVIEW_DESIGN.md` section 5. The
-streaming voice routes are `api/assessment_voice.py` with their own schemas.
+The contract of `docs/architecture/AI_INTERVIEW_DESIGN.md` section 5.
 `AnswerBehaviourIn` stays in `schemas/assessments.py` because proctoring reads
 it too.
 
@@ -14,9 +13,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
 from app.schemas.assessments import AnswerBehaviourIn
 from app.services.assessment_formats import types as question_types
@@ -165,11 +164,17 @@ class CoverageProgressOut(BaseModel):
 
 
 class TurnTimingOut(BaseModel):
-    """Seconds to think, to speak and to type for the turn on screen."""
+    """Seconds to think and to answer (`type`) for the turn on screen."""
 
     think: int
-    speak: int
     type: int
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def speak(self) -> int:
+        """Read only by a page opened before the 2027-01-01 deploy; release 2
+        removes it. One window: speaking has the time typing has."""
+        return self.type
 
 
 class InterviewClockOut(BaseModel):
@@ -208,7 +213,11 @@ class InterviewOut(BaseModel):
     #: The unsent answer saved for the prompt on screen.
     draft: str | None = None
     clock: InterviewClockOut
+    #: Voice is on and the candidate agreed to it.
     voice_input_available: bool
+    #: Skill names the browser's speech service is told to expect. Empty when
+    #: voice is not available.
+    voice_terms: list[str] = []
     #: Plain language, when `status` is terminated. Never a reason code.
     termination_message: str | None = None
 
@@ -217,17 +226,37 @@ class InterviewAnswerIn(BaseModel):
     """One answer, naming the turn it answers.
 
     `turn_seq` is the prompt the candidate was shown. Any other number is a
-    stale or replayed request and is refused with nothing written. `input`
-    says how the text was made; only `typed` answers reach the typing rules.
-    `extra="forbid"` makes an old client's field a 422, not a value ignored.
+    stale or replayed request and is refused with nothing written. Nothing
+    here says how the words were made: spoken and typed answers are one.
+    `extra="forbid"` makes an unknown field a 422, not a value ignored, except
+    `input`, which a page opened before the 2027-01-01 deploy still sends.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     turn_seq: int = Field(ge=1)
     answer: str = Field(max_length=question_types.MAX_TEXT_ANSWER_CHARS)
-    input: Literal["typed", "voice", "mixed"] = "typed"
     behaviour: AnswerBehaviourIn | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _ignore_the_old_input(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "input" in data:
+            return {key: value for key, value in data.items() if key != "input"}
+        return data
+
+
+class VoiceFailureIn(BaseModel):
+    """The browser's speech service failed: its own error code and which
+    browser, nothing else. Never text, never audio."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: Literal[
+        "not-allowed", "service-not-allowed", "audio-capture", "network",
+        "language-not-supported", "no-speech", "aborted", "unsupported", "start-failed",
+    ]
+    browser: Literal["chrome", "safari"]
 
 
 class ReadyIn(BaseModel):

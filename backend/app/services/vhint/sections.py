@@ -98,7 +98,6 @@ NOTES_NOTE = (
 )
 IDENTITY = "Identity: to be checked by the employer at the first meeting"
 _LEFT = frozenset({"FULLSCREEN_EXITED", "WINDOW_FOCUS_LOST"})
-_WHOLE = frozenset({"WHOLE_ANSWER_AT_ONCE"})
 
 
 def _times(count: int) -> str:
@@ -106,7 +105,7 @@ def _times(count: int) -> str:
 
 
 def notes(
-    events: Sequence[tuple[str, int | None, Mapping[str, Any]]], modes: Sequence[str],
+    events: Sequence[tuple[str, int | None, Mapping[str, Any]]],
     minutes: int | None, conduct: str | None = None, extra_time: str | None = None,
 ) -> list[dict[str, str]]:
     """The conversation's facts (section 5, "Fair checks, without a camera").
@@ -115,17 +114,13 @@ def notes(
     pasted = [1 for kind, _, meta in events
               if kind == "BLOCKED_ACTION_ATTEMPTED" and str(meta.get("action")) == "paste"]
     screens = [1 for kind, _, _ in events if kind == "MULTIPLE_DISPLAYS_DETECTED"]
-    whole = [1 for kind, _, _ in events if kind in _WHOLE]
     seconds = sum(ms or 0 for ms in left) // 1000
     rows = [
-        ("Answered by voice", str(sum(1 for m in modes if m == "Voice"))),
-        ("Answered by typing", str(sum(1 for m in modes if m == "Typed"))),
         ("Time taken", f"{minutes} minutes" if minutes is not None else "Not recorded"),
         *((("Extra time", extra_time),) if extra_time else ()),
         ("Left the screen", f"{_times(len(left))}, {seconds} seconds" if left else "None"),
         ("Paste attempts", _times(len(pasted)) if pasted else "None"),
         ("Second screen", _times(len(screens)) if screens else "None noticed"),
-        ("A whole answer appeared at once", _times(len(whole)) if whole else "None noticed"),
         *((("Conduct", conduct),) if conduct else ()),
         ("Identity", "Employer to check"),
     ]
@@ -187,7 +182,7 @@ def join_stay_answers(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]
     so on. A private answer is its topic only, never its words; the page and
     the PDF print the sentence around it. A skipped one says it was skipped."""
     return [
-        {"ref": f"J{item['number']}", "kind": JOIN_STAY_KIND, "mode": "Typed",
+        {"ref": f"J{item['number']}", "kind": JOIN_STAY_KIND,
          "question": str(item["question"]),
          "answer": None if item.get("topic") else str(item["answer"]),
          "private_topic": item.get("topic")}
@@ -201,7 +196,7 @@ def answers(asked: Sequence[Any]) -> list[dict[str, Any]]:
     out = []
     for question in asked:
         out.append({
-            "ref": question.ref, "kind": question.kind, "mode": question.mode,
+            "ref": question.ref, "kind": question.kind,
             "question": question.question, "answer": question.answer or evidence.NO_RESPONSE,
             "private_topic": None,
         })

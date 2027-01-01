@@ -29,7 +29,7 @@ the code and never a provider's mood.
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Sequence
 
@@ -131,6 +131,7 @@ async def seed(
     digest: str = "match",
     consented: bool = True,
     voice_agreed: bool = True,
+    voice_version: int | None = None,
     proctored: bool = True,
     role_classification: str = "NON_STEM",
     open_turn: bool = False,
@@ -145,7 +146,8 @@ async def seed(
     `open_turn` puts the first question on screen `turn_age_seconds` ago,
     which is what the first start does, so a respond test need not start.
     `voice_agreed` adds the voice tick to a seeded consent, stamped as
-    `assessment_consent.record_consent` stamps it.
+    `assessment_consent.record_consent` stamps it; `voice_version` gives it in
+    the words of an earlier version instead of today's.
     """
     from app.models import Job, JobStatus, LinkSource, Tenant
     from app.models.assessment import (
@@ -244,11 +246,19 @@ async def seed(
                     if voice_agreed:
                         from app.services import consent_catalog
 
-                        await consent_catalog.record_items(
-                            s, candidate_id=candidate_id,
-                            keys=(consent_catalog.ASSESSMENT_AUDIO_KEY,),
-                            source=consent_catalog.SOURCE_ASSESSMENT, now=now,
-                        )
+                        key = consent_catalog.ASSESSMENT_AUDIO_KEY
+                        item = consent_catalog.ITEMS_BY_KEY[key]
+                        if voice_version is not None:
+                            consent_catalog.ITEMS_BY_KEY[key] = replace(
+                                item, version=voice_version, text=f"The words of version {voice_version}.",
+                            )
+                        try:
+                            await consent_catalog.record_items(
+                                s, candidate_id=candidate_id, keys=(key,),
+                                source=consent_catalog.SOURCE_ASSESSMENT, now=now,
+                            )
+                        finally:
+                            consent_catalog.ITEMS_BY_KEY[key] = item
                 if proctored:
                     s.add(ProctoringSession(
                         tenant_id=world.tenant, conversation_id=world.conversation,
@@ -368,7 +378,7 @@ def quiet_models(monkeypatch) -> None:
 
 
 #: Desktop Chrome: the only browsers the interview admits are desktop Chrome
-#: and Edge, read from the request (`services/browser_policy`).
+#: and Safari on a Mac, read from the request (`services/browser_policy`).
 CHROME_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"

@@ -9,7 +9,6 @@ and the pointer rule. What is left is pure:
   * what the server makes of a client event (`ingestion.note_for`), with the
     short-lived store replaced by a dictionary; the real store is exercised by
     `test_proctoring_pipeline.py`;
-  * whether a whole answer appeared at once (`behaviour.evaluate`);
   * the second-device rule over a sequence of heartbeats.
 """
 from __future__ import annotations
@@ -20,9 +19,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.schemas.assessments import AnswerBehaviourIn
 from app.schemas.proctoring import EventIn
-from app.services.proctoring import behaviour, ingestion, state
+from app.services.proctoring import ingestion, state
 from app.services.proctoring.config import get_config
 
 CONFIG = get_config()
@@ -136,58 +134,3 @@ async def test_an_old_page_returning_long_after_is_not_a_second_device(store) ->
     await _beat(session, "page-bbbb", NOW + timedelta(seconds=5))
     await _beat(session, "page-aaaa", NOW + timedelta(seconds=CONFIG.heartbeat_gap_seconds + 60))
     assert session.added == []
-
-
-# ── A whole answer appearing at once ─────────────────────────────────────────
-
-
-def _typed(count: int, *, gap_ms: int = 200, backspaces: int = 0) -> AnswerBehaviourIn:
-    offsets = [i * gap_ms for i in range(count)]
-    return AnswerBehaviourIn(keydown_offsets_ms=offsets, backspace_offsets_ms=offsets[:backspaces])
-
-
-def test_fast_typing_is_fine() -> None:
-    """Owner, 2026-12-28. A whole answer typed at a pace no hand keeps for
-    long is still typed, and is not noted."""
-    length = CONFIG.low_ratio_min_length * 3
-    summary = behaviour.summarise(_typed(length, gap_ms=15), length)
-    assert behaviour.evaluate(summary, CONFIG) is None
-
-
-def test_text_that_arrived_without_typing_is_a_whole_answer_at_once() -> None:
-    length = CONFIG.low_ratio_min_length * 4
-    found = behaviour.evaluate(behaviour.summarise(_typed(20), length), CONFIG)
-    assert found is not None and found["rules"] == ["text_without_typing"]
-
-
-def test_a_short_answer_is_never_judged_on_its_ratio() -> None:
-    summary = behaviour.summarise(_typed(5), CONFIG.low_ratio_min_length)
-    assert behaviour.evaluate(summary, CONFIG) is None
-
-
-def test_a_long_gap_then_a_whole_answer_at_once_is_noted() -> None:
-    gap = (CONFIG.quick_answer_gap_seconds + 1) * MS
-    after = [gap + i * 50 for i in range(CONFIG.quick_answer_min_chars)]
-    data = AnswerBehaviourIn(keydown_offsets_ms=[0, *after])
-    found = behaviour.evaluate(behaviour.summarise(data, len(after) + 1), CONFIG)
-    assert found is not None and found["rules"] == ["all_at_once_after_gap"]
-
-
-def test_ordinary_thinking_then_typing_is_not_noted() -> None:
-    gap = (CONFIG.quick_answer_gap_seconds + 1) * MS
-    after = [gap + i * 400 for i in range(CONFIG.quick_answer_min_chars)]
-    data = AnswerBehaviourIn(keydown_offsets_ms=[0, *after])
-    assert behaviour.evaluate(behaviour.summarise(data, len(after) + 1), CONFIG) is None
-
-
-def test_corrections_are_not_counted_as_characters_typed() -> None:
-    summary = behaviour.summarise(_typed(100, backspaces=30), 100)
-    assert (summary.keystrokes, summary.corrections, summary.typed_chars) == (100, 30, 70)
-
-
-def test_the_note_carries_no_raw_offsets() -> None:
-    length = CONFIG.low_ratio_min_length * 4
-    found = behaviour.evaluate(behaviour.summarise(_typed(20), length), CONFIG)
-    assert found is not None
-    for key, value in found.items():
-        assert key == "rules" or not isinstance(value, (list, tuple, dict)), found

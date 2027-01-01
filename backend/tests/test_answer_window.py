@@ -1,4 +1,4 @@
-"""The time for one answer (Final Build Document section 5, "Speak or type")."""
+"""The time for one answer: to think, then to answer by speaking or typing."""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -11,11 +11,11 @@ from app.services.assessment_conversation import answer_window as aw
 
 
 def test_the_times_are_the_build_documents_by_default() -> None:
-    assert aw.timing("past_experience", follow_up=False) == {"think": 30, "speak": 120, "type": 180}
-    assert aw.timing("work_situation", follow_up=False) == {"think": 60, "speak": 180, "type": 270}
-    assert aw.timing("business", follow_up=False) == {"think": 90, "speak": 240, "type": 360}
+    assert aw.timing("past_experience", follow_up=False) == {"think": 30, "type": 180}
+    assert aw.timing("work_situation", follow_up=False) == {"think": 60, "type": 270}
+    assert aw.timing("business", follow_up=False) == {"think": 90, "type": 360}
     # A follow-up has its own time, whatever its question was.
-    assert aw.timing("business", follow_up=True) == {"think": 15, "speak": 90, "type": 135}
+    assert aw.timing("business", follow_up=True) == {"think": 15, "type": 135}
     # A code reading question is a work situation.
     assert aw.timing("code_reading", follow_up=False) == aw.timing("work_situation", follow_up=False)
     assert aw.timing(None, follow_up=False) is None
@@ -23,22 +23,26 @@ def test_the_times_are_the_build_documents_by_default() -> None:
 
 def test_the_times_are_a_setting(monkeypatch) -> None:
     table = dict(get_settings().interview_turn_seconds)
-    table["past_experience"] = {"think": 5, "speak": 10, "type": 20}
+    table["past_experience"] = {"think": 5, "type": 20}
     monkeypatch.setattr(get_settings(), "interview_turn_seconds", table)
-    assert aw.timing("past_experience", follow_up=False) == {"think": 5, "speak": 10, "type": 20}
+    assert aw.timing("past_experience", follow_up=False) == {"think": 5, "type": 20}
 
 
-def test_the_window_follows_the_way_the_answer_was_given() -> None:
-    row = {"think": 30, "speak": 120, "type": 180}
-    assert aw.window_seconds(row, "voice") == 150
-    assert aw.window_seconds(row, "typed") == 210
-    assert aw.window_seconds(row, "mixed") == 210
-    assert aw.whole_window(row) == 210
+def test_one_window_think_time_plus_type_time_however_the_answer_was_made() -> None:
+    row = {"think": 30, "type": 180}
+    assert aw.window_seconds(row) == 210
     grace = get_settings().assessment_submit_grace_seconds
-    assert not aw.over(150 + grace, row, "voice")
-    assert aw.over(151 + grace, row, "voice")
-    assert not aw.over(151 + grace, row, "typed")
-    assert not aw.over(10_000, None, "typed")
+    assert not aw.over(210 + grace, row)
+    assert aw.over(211 + grace, row)
+    assert not aw.over(10_000, None)
+
+
+def test_a_table_that_still_has_a_speaking_time_is_read_without_it(monkeypatch) -> None:
+    """A deployment's INTERVIEW_TURN_SECONDS may carry the old key."""
+    table = dict(get_settings().interview_turn_seconds)
+    table["business"] = {"think": 90, "speak": 240, "type": 360}
+    monkeypatch.setattr(get_settings(), "interview_turn_seconds", table)
+    assert aw.timing("business", follow_up=False) == {"think": 90, "type": 360}
 
 
 def test_a_late_answer_keeps_the_words_saved_in_time() -> None:

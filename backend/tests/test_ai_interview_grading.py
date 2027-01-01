@@ -205,7 +205,7 @@ def test_a_confirmed_violation_is_a_fact_in_conversation_notes(counts) -> None:
     note = interview.Conduct(counts).note()
     assert note.endswith("This does not change any grade.") and not re.search(r"\d", note)
     assert not hasattr(interview.Conduct, "steps")
-    rows = {r["label"]: r["value"] for r in sections.notes([], ["Typed"], 30, note)}
+    rows = {r["label"]: r["value"] for r in sections.notes([], 30, note)}
     assert rows["Conduct"] == note
     assert interview.Conduct({}).note() is None
 

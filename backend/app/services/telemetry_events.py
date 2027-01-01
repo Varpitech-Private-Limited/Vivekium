@@ -48,6 +48,12 @@ inventing a fake emission would poison every metric reading the code:
   decline vs employer withdrawal), so emitting a decision there would
   fabricate a datum the product never captured.
 
+ONE CODE IS OURS, NOT SECTION 5.1's. `EV_VOICE_FAILURE` (2027-01-01) is the
+candidate's browser saying its speech service failed
+(`interview_telemetry.record_voice_failure`). Payload: the conversation, the
+browser's error code and which browser, never text or audio. No metric engine
+reads it; the owner does (docs/operations/ASSESSMENT_RUNBOOK.md).
+
 When those surfaces land, wire their write paths through `emit` and move the
 code from PENDING_EVENT_CODES to WIRED_EVENT_CODES.
 
@@ -85,6 +91,8 @@ EV_SCORECARD_SUB = "EV_SCORECARD_SUB"
 EV_OFFER_EXTENDED = "EV_OFFER_EXTENDED"
 EV_OFFER_DECISION = "EV_OFFER_DECISION"
 EV_ONBOARD_JOIN = "EV_ONBOARD_JOIN"
+# Not section 5.1: an operational event (see the module docstring).
+EV_VOICE_FAILURE = "EV_VOICE_FAILURE"
 
 #: Codes with a live emission point in this codebase (see module docstring).
 WIRED_EVENT_CODES: frozenset[str] = frozenset(
@@ -95,6 +103,7 @@ WIRED_EVENT_CODES: frozenset[str] = frozenset(
         EV_INT_COMPLETED,
         EV_OFFER_EXTENDED,
         EV_ONBOARD_JOIN,
+        EV_VOICE_FAILURE,
     }
 )
 
@@ -119,7 +128,7 @@ STAGE_MILESTONE_EVENTS: dict[str, str] = {
     "joined": EV_ONBOARD_JOIN,
 }
 
-#: The full section 5.1 vocabulary. Anything else is refused by `emit` (logged
+#: The section 5.1 vocabulary and `EV_VOICE_FAILURE`. Anything else is refused by `emit` (logged
 #: and swallowed, per the never-raise contract) so typos cannot mint a
 #: parallel event stream the metric engines never read.
 EVENT_CODES: frozenset[str] = WIRED_EVENT_CODES | PENDING_EVENT_CODES

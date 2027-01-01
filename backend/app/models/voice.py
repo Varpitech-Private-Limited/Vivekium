@@ -115,13 +115,15 @@ VOICE_NOTHING_TO_DELETE = "nothing_to_delete"
 
 class VoiceDeletion(Base, UUIDPKMixin, CreatedAtMixin):
     """The review of one conversation's spoken text, and the record that its
-    voice was deleted (migration 0177, Final Build Document section 5).
+    voice was deleted (migration 0177, Final Build Document section 5). No new
+    row is written since 2027-01-01: the browser makes the words and no voice
+    reaches us. `voice_audio.close_review` closes the rows still open.
 
     `rechecked` lists the transcript lines marked "Heard wrongly", each
     changed into text once more. `files` names every copy that was deleted
     (the browser's held clips, the relay's chunks, any stored object) and
     `provider_retention` what the speech services were configured to keep.
-    Only once `deleted_at` is stamped does the candidate read "Your voice has
+    Only once `deleted_at` was stamped did the candidate read "Your voice has
     been deleted". Holds no audio and no transcript text.
     """
 

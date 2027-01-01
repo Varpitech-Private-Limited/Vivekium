@@ -176,7 +176,6 @@ def _proctoring_section() -> dict:
             _view("WINDOW_FOCUS_LOST", 3, 9_000),
             _view("MULTIPLE_DISPLAYS_DETECTED", 11),
             _view("BLOCKED_ACTION_ATTEMPTED", 22, action="paste"),
-            _view("WHOLE_ANSWER_AT_ONCE", 26),
         ],
     )
     return {**content, "generated_at": GENERATED_AT}

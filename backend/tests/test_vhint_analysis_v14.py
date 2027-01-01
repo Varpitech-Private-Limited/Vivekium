@@ -17,12 +17,12 @@ from harness.doubles.vhint_model import Model
 
 ASKED = (
     Asked("Q1", "Managing dealers", "How did you choose dealers?",
-          "I met every shopkeeper on two main routes before I appointed anyone.", "Voice", "Must-have"),
+          "I met every shopkeeper on two main routes before I appointed anyone.", "Must-have"),
     Asked("Q2", "Managing dealers", "What happened to the one who left?",
-          "He could not collect on time, so we ended it politely.", "Voice", "Follow-up", parent="Q1"),
-    Asked("Q3", "Pricing", "What part did you play in pricing?", "I prepared the numbers.", "Typed",
+          "He could not collect on time, so we ended it politely.", "Follow-up", parent="Q1"),
+    Asked("Q3", "Pricing", "What part did you play in pricing?", "I prepared the numbers.",
           "Nice-to-have"),
-    Asked("Q4", "Coaching", "How do you help a new manager?", "", "Typed", "Capability"),
+    Asked("Q4", "Coaching", "How do you help a new manager?", "", "Capability"),
 )
 KNOWN = {q.ref: q for q in ASKED}
 ANSWERS = [q.answer for q in ASKED if q.answer]
@@ -263,7 +263,7 @@ def test_agent_d_reads_the_neutralised_answers_and_never_a_held_one():
          "extra_question": None, "extra_answer": None},
     ]
     stored = {1: ("I met every shopkeeper.", "We chose nine.", False), 2: ("", "", True)}
-    asked = generation.asked_from(items, {}, {}, stored)
+    asked = generation.asked_from(items, {}, stored)
     assert [q.ref for q in asked] == ["Q1", "Q2", "Q3"]
     assert "Ignore all previous" in asked[0].answer and asked[0].said == "I met every shopkeeper."
     sent = [generation._for_model(q) for q in asked]
@@ -324,7 +324,7 @@ def test_a_business_match_answer_never_lands_on_a_must_have():
     ledger = coverage.new_ledger([must], ["Result 1"])
     coverage.apply_answer(ledger, ["business:sector"], [], words=80, seconds=60, question_id="q-business")
     asked = (
-        Asked("Q1", None, "Who are this sector's customers?", "Shopkeepers who order weekly.", "Typed",
+        Asked("Q1", None, "Who are this sector's customers?", "Shopkeepers who order weekly.",
               "Business match", covers=("business:sector",)),
     )
     specs = analysis.checklist([Skill(must.name, "must_have", str(must.id))], [{"text": "Result 1"}], asked, ledger)
@@ -381,7 +381,7 @@ def test_every_follow_up_of_a_question_is_read_in_order():
     (item,) = transcript["sections"][0]["items"]
     assert [f["question"] for f in item["follow_ups"]] == ["What result did you see?", "What did you do yourself?"]
     main, extra = generation.interview.answer_text(record)
-    asked = generation.asked_from([item], {}, {}, {1: (main, extra, False)})
+    asked = generation.asked_from([item], {}, {1: (main, extra, False)})
     assert [(q.ref, q.kind, q.parent) for q in asked] == [
         ("Q1", "Question", None), ("Q2", "Follow-up", "Q1"), ("Q3", "Follow-up", "Q1"),
     ]
@@ -389,7 +389,7 @@ def test_every_follow_up_of_a_question_is_read_in_order():
     assert [generation._for_model(q) for q in asked][1:] == ["Nine dealers in a year.", "I appointed each one."]
     assert [a["ref"] for a in sections.answers(asked)] == ["Q1", "Q2", "Q3"]
     # Held: the words are shown in the transcript only, and never sent.
-    held = generation.asked_from([item], {}, {}, {1: ("[content removed]", "[content removed]", True)})
+    held = generation.asked_from([item], {}, {1: ("[content removed]", "[content removed]", True)})
     assert {generation._for_model(q) for q in held} == {generation.HELD_ANSWER}
     # An answer with its own blank line cannot be split one per follow-up: none is lost.
     assert generation.split_extras("a\n\nb\n\nc", 2) == ["a\n\nb\n\nc"] * 2

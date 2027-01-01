@@ -21,9 +21,8 @@ from app.models.proctoring import (
     QUALITY_GOOD,
     QUALITY_POOR,
 )
-from app.schemas.assessments import AnswerBehaviourIn
 from app.schemas.proctoring import DeviceContextIn, SessionCreateIn, SystemCheckIn
-from app.services.proctoring import behaviour, phrasing
+from app.services.proctoring import phrasing
 from app.services.proctoring.config import client_config, get_config
 
 from tests.test_proctoring_pipeline import (  # reuse one harness, not two
@@ -256,69 +255,3 @@ async def test_the_config_route_serves_the_same_numbers_the_server_enforces() ->
     assert out.config == client_config()
     assert out.candidate_rules == phrasing.candidate_rules()
     assert "max_warnings" not in type(out).model_fields
-
-
-# ══════════════════════════════════════════════════════════════════════════
-# A WHOLE ANSWER AT ONCE (changed on 2026-12-28: the typing baseline and the
-# fast-typing attempt were removed, "fast typing is fine")
-# ══════════════════════════════════════════════════════════════════════════
-
-
-@pytest.mark.asyncio
-async def test_ordinary_typing_is_never_noted_and_never_raises() -> None:
-    """The signature the assessment API calls, on a live request."""
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        from app.core.db import superadmin_scope
-        from app.models.assessment import AssessmentConversation
-
-        offsets = [i * 15 for i in range(400)]
-        answer = AnswerBehaviourIn(keydown_offsets_ms=offsets, focus_ms=offsets[-1])
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    conversation = await s.get(AssessmentConversation, fx.conv_id)
-                    noted = await behaviour.record_answer_behaviour(
-                        s, ps, conversation, None, answer, len(offsets)
-                    )
-                    assert noted is False
-                    assert await _events(s, fx) == []
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_a_whole_answer_at_once_is_a_note_and_never_a_warning() -> None:
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        from app.core.db import superadmin_scope
-        from app.models.assessment import AssessmentConversation
-
-        length = CONFIG.low_ratio_min_length * 4
-        pasted = AnswerBehaviourIn(
-            keydown_offsets_ms=[i * 150 for i in range(20)], focus_ms=3_000
-        )
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    ps = await _load(s, fx)
-                    conversation = await s.get(AssessmentConversation, fx.conv_id)
-                    assert await behaviour.record_answer_behaviour(
-                        s, ps, conversation, None, pasted, length
-                    )
-                    rows = await _events(s, fx)
-                    assert [(r.event_type, r.warning_issued) for r in rows] == [
-                        ("WHOLE_ANSWER_AT_ONCE", False)
-                    ]
-                    for value in rows[0].metadata_json.values():
-                        assert not isinstance(value, dict)
-                    assert ps.warnings_used == 0 and ps.outcome == OUTCOME_ACTIVE
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()

@@ -6,8 +6,9 @@ which stops only while a question is being written or during a permitted
 break. There is no fixed number of questions: the coverage ledger, in code,
 decides the follow-ups, the next question, the close and the three gates. A
 model writes the questions, reads each answer for the sub-parameters it
-touched, and screens each answer. Spoken answers come from Sarvam through the
-relay, with Amazon Transcribe as the fallback, and are sent as text. Contract:
+touched, and screens each answer. Every answer arrives as text: a candidate who
+speaks has their own browser write the words in the answer box, and the server
+never hears or learns it. Contract:
 docs/architecture/AI_INTERVIEW_DESIGN.md.
 
     coverage    the ledger, the gates and the time control

@@ -14,9 +14,14 @@ THE VOICE CONSENT IS ITS OWN TICK (owner, 2026-12-30), never ticked in
 advance: the words of `consent_catalog.ASSESSMENT_AUDIO_KEY`. Ticked, it is
 recorded in the consent catalogue with its version and verbatim words, stamped
 with the moment of this assessment's consent, so `voice_agreed` can tell it
-from the same tick given for another job. Not ticked, the candidate types: no
-voice stream is issued and the mic is not offered. No video
-is recorded (owner, 2026-12-28). Rows keep `assessment_mode = 'conversational'`,
+from the same tick given for another job. Not ticked, the candidate types: the
+mic is not offered. No video is recorded (owner, 2026-12-28).
+
+A NEW WORDING IS A NEW AGREEMENT. A candidate who agreed to earlier words and
+has not started is asked again (`is_current`). One in the middle of an
+interview is never stopped: it goes on under the consent it was started with,
+and, as nobody showed them the new words about the voice, they type the rest
+(`voice_agreed`). Rows keep `assessment_mode = 'conversational'`,
 the one mode, so the column and its CHECK read every row ever written.
 Withdrawal is through Vivekium support, as the terms say; there is no withdraw
 control in the candidate interface.
@@ -122,9 +127,8 @@ def shown_terms(
         or consent.consent_version == current.consent_version
     ):
         return current
-    # A restarted assessment (`restart.reset_if_older`) has no start, so only
-    # a future version bump in the middle of an interview reaches here.
-    logger.error(
+    # An interview that was running when the wording changed (2027-01-01).
+    logger.warning(
         "consent.wording_not_held version=%s conversation_id=%s",
         consent.consent_version, conversation.id,
     )
@@ -269,11 +273,19 @@ async def record_consent(
     return consent
 
 
-async def voice_agreed(session: AsyncSession, conversation: AssessmentConversation) -> bool:
-    """Whether the candidate ticked the voice consent for THIS assessment and
-    it still stands. Without it no voice stream is issued and the mic is not
-    offered; the candidate types."""
+#: The voice words that named the two speech services' use of the audio. Only
+#: a page opened under them may use the old stream routes (until release 2).
+SERVER_SPEECH_VERSION = 2
+
+
+async def voice_agreed(
+    session: AsyncSession, conversation: AssessmentConversation, *, version: int | None = None,
+) -> bool:
+    """Whether the candidate ticked the voice consent for THIS assessment in
+    the words in force now (or those of `version`) and it still stands.
+    Without it the mic is not offered; the candidate types."""
     consent = await find_consent(session, conversation.id)
     return consent is not None and await consent_catalog.accepted_at(
-        session, consent.candidate_id, consent_catalog.ASSESSMENT_AUDIO_KEY, consent.consented_at
+        session, consent.candidate_id, consent_catalog.ASSESSMENT_AUDIO_KEY, consent.consented_at,
+        version=version or consent_catalog.ITEMS_BY_KEY[consent_catalog.ASSESSMENT_AUDIO_KEY].version,
     )

@@ -2,7 +2,7 @@
 
 **Status:** current in code from 2026-12-28 (owner, build document section 5, "Fair checks, without a camera", and section 1 items 6 and 10); not yet released. The file keeps its name because the register links to it. What it replaced: [../history/removal-proctoring-warnings-2026-12-28.md](../history/removal-proctoring-warnings-2026-12-28.md); the second-voice check (W-129): [../history/removal-second-voice-2026-12-28.md](../history/removal-second-voice-2026-12-28.md). Earlier: released W-106 on 2026-12-25 ([evidence](../verification/AI_INTERVIEW_RELEASE_2026-12-25.md)): no camera, no recording, no device pause.
 
-Current behaviour in one paragraph: the notes record facts only, on desktop Chrome or Edge: how many times and for how many seconds the candidate left the screen, paste attempts, a second device, and a whole answer appearing at once. A note never warns the candidate, never ends the conversation and never changes a grade. Fast typing is fine and is not noted. There is no camera and no recording; the microphone is used only for voice answers, which are streamed to text and never stored.
+Current behaviour in one paragraph: the notes record facts only, on desktop Chrome or Safari on a Mac: how many times and for how many seconds the candidate left the screen, paste attempts and a second device. A note never warns the candidate, never ends the conversation and never changes a grade. How an answer was made, typed or spoken, fast or slow, is not noted (owner, 2027-01-01: [../history/removal-server-speech-2027-01-01.md](../history/removal-server-speech-2027-01-01.md)). There is no camera and no recording; the microphone is used only by the browser to turn a spoken answer into text.
 
 ## The principles, and where each one is enforced
 
@@ -22,14 +22,12 @@ Current behaviour in one paragraph: the notes record facts only, on desktop Chro
 browser
   lockdown (full screen, keyboard lock, blocked shortcuts and events,
             focus tracking)
-  answer field timings (keystroke TIMINGS of typed answers, never characters)
   -> POST /api/v2/proctoring/sessions/{id}/events     (batched JSON, no media)
   -> POST /api/v2/proctoring/sessions/{id}/heartbeat  (with the page's id)
 
 backend
   services/proctoring/ingestion.py  stores every event as a note, the merge
                                     window, heartbeat gaps, a second device
-  services/proctoring/behaviour.py  a whole answer appearing at once
   services/proctoring/report.py     writes the notes once, after the session
 ```
 
@@ -43,7 +41,6 @@ backend
 | Paste attempts | `BLOCKED_ACTION_ATTEMPTED` with action `paste` or `drop` | browser | "Tried to paste text into an answer twice." Every refused action is stored; a refused copy, cut, right click or print is not shown. |
 | A second device | `MULTIPLE_DISPLAYS_DETECTED` | browser | "A second screen was connected to the computer." |
 | | `SECOND_DEVICE_DETECTED` | server | "The conversation was open on a second device or in a second browser window at the same time." Noted once per session when a page heartbeats again after another page took over within `proctoring_heartbeat_gap_seconds` (30); a page simply reopened is not noted. |
-| A whole answer at once | `WHOLE_ANSWER_AT_ONCE` | server, typed answers only | "A whole answer appeared at once." At most one per answer, when the answer is longer than `proctoring_low_ratio_min_length` (150) and the typed keys cover less than `proctoring_low_ratio_threshold` (0.85) of it, or after no key for `proctoring_quick_answer_gap_seconds` (90) at least `proctoring_quick_answer_min_chars` (100) arrive within `proctoring_quick_answer_max_seconds` (20). Typing speed and steadiness are never judged. |
 | A gap | `MONITORING_INTERRUPTED`, `INTEGRITY_CHECK_WARNING` | server, browser | "The page stopped reporting for one minute, so that stretch was not checked." Sets `monitoring_was_incomplete`. |
 | Not shown | `ABUSIVE_INPUT`, `PROMPT_INJECTION_ATTEMPT` | server (the turn engine) | Recorded for the conversation's own record; the grade note of the V-HINT Analysis states the conduct penalty. |
 
@@ -78,10 +75,10 @@ of the section above are shown; the closing line is "Identity: to be checked
 by the employer at the first meeting." followed by "These notes are facts
 only. They never change a grade and never end the conversation." A stored
 event under an identifier the catalog no longer has (the camera, face,
-identity, device-pause, fast-typing, steady-typing, pointer and AI-text
-identifiers of sessions before, and the second-voice identifiers dropped by
-W-129) is skipped, never an error; `QUICK_ANSWER_AFTER_GAP` and
-`LOW_TYPED_RATIO` map onto the fact they always were. Notes already stored are never rewritten. Where it sits in the
+identity, device-pause, typing, pointer and AI-text identifiers of sessions
+before, the second-voice identifiers dropped by W-129, and the whole-answer
+ones dropped on 2027-01-01) is skipped, never an error. Notes already stored
+are never rewritten, so an older one still shows its "Answer patterns" line. Where it sits in the
 report: [V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 3.
 `GET /proctoring/links/{id}/report` calls
 `job_assessment_retention.require_readable` after the tenant check and before

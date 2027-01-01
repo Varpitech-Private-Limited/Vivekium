@@ -10,11 +10,10 @@
 | Run AI Matching | `POST /matching/jobs/{id}/run` | `evaluation_readiness.check(job)` finds nothing missing; a run freezes one evaluation cycle (W-92) | the matching run |
 | Invite | `services/assessment_invitations`, the one writer | the application has a cycle | `send_assessment_invitation`, `pickready.generate_candidate_questions` |
 | Prepare | `services/assessment_conversation/generation.prepare` | every project the candidate gave is read or removed | nothing |
-| Browser, start screen and consent, Join and Stay, keep period, system check | `.../consent`, `.../join-stay`, `GET` and `PUT /portal/me/retention-periods`, `GET /proctoring/config` | desktop Chrome or Edge | nothing |
+| Browser, start screen and consent, Join and Stay, keep period, system check | `.../consent`, `.../join-stay`, `GET` and `PUT /portal/me/retention-periods`, `GET /proctoring/config` | Google Chrome on a desktop or laptop, or Safari on a Mac | nothing |
 | Start | `POST .../links/{link_id}/start` | consent on the current version, the prepared questions, an active proctoring session (never a credit check: a candidate is never stopped for want of credits) | the live writer for the next position |
 | Interview | `POST .../{conversation_id}/ready`, then `.../respond` | the clock is running, no resume code is outstanding | `pickready.write_interview_question` one position ahead |
-| End | the coverage is complete, or the clock ran out | | `generate_proctoring_report`; `run_functional_assessment` at once, or when the voice review closes if any answer was spoken |
-| Voice review | `GET .../{conversation_id}/voice-review` | the conversation had spoken answers | `pickready.recheck_voice_line`; the sweep deletes the voice and then grades |
+| End | the coverage is complete, or the clock ran out | | `generate_proctoring_report`; `run_functional_assessment`, both at once |
 | Grade | `functional_assessment.run_assessment` | the interview is complete | `generate_vhint_analysis` |
 | Report | `services/vhint/generation.py` | the graded report and the proctoring report both exist (W-95) | nothing |
 
@@ -63,19 +62,21 @@ After each answer the conversation agent says, for every sub-parameter the quest
 ## 5. The chat screen and voice
 
 - AI and candidate messages, progress as "Must-have needs: 3 of 5 covered" per part (no topic named, nothing about how grades are given), the clock, a text box, a mic button and Send.
-- **Speak or type, Ready, then the time for the answer** (Final Build Document section 5). A new question arrives hidden; it opens when the candidate presses Ready (`POST .../ready`). Then the time to think, then the time to speak or to type, by kind (setting `INTERVIEW_TURN_SECONDS`): past experience 30 s / 2 min / 3 min, work situation and code reading 1 min / 3 min / 4.5 min, business or strategy 1.5 min / 4 min / 6 min, follow-up 15 s / 1.5 min / 2.25 min. When the time ends the screen sends what is in the box. The server keeps the same window (`answer_window`): an answer before Ready is a 409; one after think plus speak (spoken) or think plus type (typed or mixed) plus the grace takes the words saved in time, or "No answer was given before the time for this question ended."; a draft after the window is refused. An answer is final.
+- **Speak or type, Ready, then the time for the answer** (Final Build Document section 5; one window since 2027-01-01). A new question arrives hidden; it opens when the candidate presses Ready (`POST .../ready`). Then the time to think, then the time to answer, spoken or typed alike, by kind (setting `INTERVIEW_TURN_SECONDS`): past experience 30 s and 3 min, work situation and code reading 1 min and 4.5 min, business or strategy 1.5 min and 6 min, follow-up 15 s and 2.25 min. When the time ends the screen sends what is in the box. The server keeps the same window (`answer_window`): an answer before Ready is a 409; one after think plus answer time plus the grace takes the words saved in time, or "No answer was given before the time for this question ended."; a draft after the window is refused. An answer is final.
 - **Code to read** is drawn as a picture, not text: it cannot be selected, copied or searched, and the context menu is off.
-- **The mic is offered only after the voice tick** of the start screen (section 8). Without it the candidate types and continues: `voice_input_available` is false and `POST .../voice/stream` answers 409 "You did not agree to speaking your answers. Please type them."
-- **Mic on:** the words appear live while the candidate speaks. **Mic off:** the full text stays in the box to correct. Nothing sends itself. Speaking again appends. Typing without a mic always works.
-- **No model** summarises, rewrites or corrects the transcript.
-- **Amazon Transcribe streaming**, `en-IN`, region `ap-south-1`. The browser connects by WebSocket on a short lived URL the backend presigns, only for the candidate's own live interview: 6 streams a minute, 300 seconds a stream, 90 minutes of stream time per interview. A stream is open only while the mic is on and closes on mic off, on send, after 20 seconds of silence and at 300 seconds.
-- **Sarvam (primary) through the relay** holds each forwarded chunk under the conversation and turn for the review below; **Transcribe (fallback)** goes from the browser to AWS and leaves no copy with Vivekium. Audio is never written to disk, S3, logs or any table.
-- **No voice is checked for a second speaker** (W-129): Sarvam gives no speaker labels, so neither provider is asked for them ([../history/removal-second-voice-2026-12-28.md](../history/removal-second-voice-2026-12-28.md)).
-- **The review, then the deletion** (`assessment_conversation/voice_audio.py`). When the conversation ends, the full text of the spoken answers is shown once, read only, for 10 minutes. The candidate may mark a line "Heard wrongly"; its held audio is changed into text once more with Sarvam (once per line; text the guard flags is not taken). The candidate may finish early. Then every voice copy is deleted: the held chunks, any spoken-answer object stored before W-106; the relay's working chunks were removed as each stream closed. The record is a `voice_deletions` row (time, copies, the speech services' retention as configured, result) and an audit row `voice_deleted`. Only then does the screen say "Your voice has been deleted". Grading waits for this, so a line heard again is graded as heard again.
-- **The speech services' own copies.** Neither Sarvam's realtime API nor Transcribe streaming has a per-request option to keep nothing (checked 2026-12-28: Sarvam's API reference and privacy policy, which keeps service input for up to 30 days and uses it for training unless the account opts out; AWS's Transcribe data protection page and the AI services opt-out policy). Both are account settings; the owner confirms them with `SARVAM_DATA_OPT_OUT_CONFIRMED` and `AWS_AI_OPT_OUT_CONFIRMED`, and each deletion record states them as they stand.
-- **When voice is busy** (the account's stream limit, [../operations/TRANSCRIBE_STREAMING.md](../operations/TRANSCRIBE_STREAMING.md)): "Voice is busy. Type your answer or try the mic again shortly". The text stays, the interview never waits, the hit is logged and alarmed. Any other failure says so plainly, keeps the text and leaves typing; the clock runs.
-- Words added by voice never feed the "whole answer appeared at once" note: only typed answers reach it ([PROCTORING.md](PROCTORING.md)).
 - The draft autosaves every few seconds. A reload restores the chat, the draft and the clock.
+
+### Speaking an answer
+
+Owner, 2027-01-01. Built, not yet released; what it replaced: [../history/removal-server-speech-2027-01-01.md](../history/removal-server-speech-2027-01-01.md).
+
+- **The browser turns speech into text.** Google Chrome or Safari writes the words into the answer box through its own speech service. Vivekium receives the text when the candidate presses Send, and never any audio. No speech service is called or paid for by Vivekium. English only.
+- **The candidate reads and corrects the words** before sending. Nothing sends itself, and no model summarises, rewrites or corrects them.
+- **A spoken and a typed answer are one.** The server does not ask, store, grade or report how an answer was made. Values stored before (`answer_json.input`, `uncertain_spans`) stay and are not read by the product.
+- **The mic is offered** when `voice_input_available` is true: the setting `VOICE_INPUT_ENABLED` (default on, the one switch) and the voice tick of this assessment in today's words (section 8). Otherwise the candidate types.
+- **`voice_terms`** gives the browser up to 50 words to listen for: the names of the must-have and nice-to-have skills of this application's locked contract, at most four words each, in alphabetical order. Never the live skills, an evidence line, pay or a grade.
+- **When the browser's speech service fails** the candidate types on and loses nothing. The page reports which browser and which code (`POST links/{link_id}/voice-failures`), never text or audio, at most 20 kept for one application. How to read them: [../operations/ASSESSMENT_RUNBOOK.md](../operations/ASSESSMENT_RUNBOOK.md), "Voice failures by browser".
+- **Interviews from before.** One that was waiting in the old review of spoken text is closed by the sweep: every voice copy is deleted, the `voice_deletions` row and the audit row `voice_deleted` are stamped, and its grading is asked for once. No new row is written. Audio stored before W-106 is still deleted by an erasure and by the job and company purges. The old speech routes answer only a page opened before the release whose candidate agreed to the earlier words, until release 2 removes them ([../operations/VOICE_RELEASE_2_REMOVAL.md](../operations/VOICE_RELEASE_2_REMOVAL.md)).
 
 ## 6. The clock and the end
 
@@ -96,16 +97,17 @@ After each answer the conversation agent says, for every sub-parameter the quest
 
 ## 8. The start screen and consent
 
-The start screen of the Final Build Document (section 5), word for word (`assessment_consent_text`, consent version `2026-12-30.1`), then two checkboxes (`assessment_consent.py`), neither ticked in advance:
+The start screen of the Final Build Document (section 5), word for word (`assessment_consent_text`, consent version `2027-01-01.1`), then two checkboxes (`assessment_consent.py`), neither ticked in advance:
 
 "I agree, and the answers will be my own."
 
-"I agree that, if I speak, my voice will be changed into text and then deleted automatically. The text will be used as my answer for this job." (the voice consent, owner 2026-12-30)
+"I agree to use my voice on these terms. If you speak, your browser changes your voice into text. Depending on your device, this happens on your computer or through the speech service of Google (Chrome) or Apple (Safari), under their terms. Vivekium receives and stores only the text." (the voice consent, owner 2027-01-01; the same words stand in the text above the boxes)
 
-- It says "Please keep 90 minutes free", that the candidate may speak or type, and that leaving the screen and pasting text are noted. It names the Terms of Service and Privacy Policy under the checkboxes.
+- It says "Please keep 90 minutes free", that the candidate may speak or type and who changes the voice into text, and that leaving the screen and pasting text are noted. It names the Terms of Service and Privacy Policy under the checkboxes.
 - The server refuses the start without the first tick (422). The row stores the consent, terms and privacy versions; an earlier tick does not start a new interview.
-- **The voice tick** (`voice_agreed` on `POST .../consent`) is optional. Given, it is recorded in the consent catalogue (`assessment_audio`, version 2, the verbatim words, `candidate_consent_events.recorded_at` equal to this assessment's `assessment_consents.consented_at`), which the candidate's privacy page and the employer's candidate page show; `assessment_consent.voice_agreed` reads that act for this assessment only, so a tick for another job never carries over. Not given, the candidate types and continues and no voice stream is issued (section 5). Only the first acceptance carries it, as the screen is shown once.
-- **The company never hears or downloads the voice.** No route serves audio to anyone; the one route with audio in its path is the candidate's own upload of mic chunks (`tests/test_voice_consent.py`).
+- **The voice tick** (`voice_agreed` on `POST .../consent`) is optional. Given, it is recorded in the consent catalogue (`assessment_audio`, version 3, the verbatim words, `candidate_consent_events.recorded_at` equal to this assessment's `assessment_consents.consented_at`), which the candidate's privacy page and the employer's candidate page show; `assessment_consent.voice_agreed` reads that act for this assessment only, so a tick for another job never carries over. Not given, the candidate types and continues (section 5). Only the first acceptance carries it, as the screen is shown once.
+- **The company never hears or downloads the voice.** No route serves audio to anyone (`tests/test_voice_consent.py`).
+- **New words are a new agreement.** A candidate who agreed to earlier words and has not started is asked again, and the start is refused until then. One in the middle is never stopped: the interview goes on under the consent it was started with, and, not having agreed to the new words about the voice, they type the rest.
 - It covers the hiring team of this job viewing and downloading the report and the transcript ([V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 11).
 - **There is no withdraw control** in the assessment or the candidate interface. Withdrawal is through Vivekium support.
 - The text awaits legal review ([../product/LEGAL_PAGES.md](../product/LEGAL_PAGES.md) section 8).
@@ -129,11 +131,9 @@ All under `/api/v2/assessments/conversations/`, for the candidate who owns the a
 | `GET links/{link_id}/readiness` | Section 3 |
 | `POST links/{link_id}/start` | Starts or returns the interview; 409 when not ready or without consent |
 | `POST {conversation_id}/ready` | Ready: the question on screen opens and its time starts |
-| `POST {conversation_id}/respond` | One answer with its `turn_seq` and `input` (typed, voice or mixed); 409 on a stale turn, before Ready, or while a resume code is outstanding |
+| `POST {conversation_id}/respond` | One answer with its `turn_seq`; nothing says how it was made (an `input` sent by an old page is ignored); 409 on a stale turn, before Ready, or while a resume code is outstanding |
 | `POST {conversation_id}/resume-code`, `.../resume-code/verify` | After a lost connection: email a new one-time code, then check it |
-| `GET {conversation_id}/voice-review`, `POST .../voice-review/lines/{line}`, `POST .../voice-review/done` | The read-only review of spoken text, "Heard wrongly" once per line, finishing early; the deletion sentence once recorded |
+| `POST links/{link_id}/voice-failures` | `{code, browser}`: the browser's speech service failed; 204, 422 on any other code or browser |
 | `PUT {conversation_id}/draft` | Saves the draft |
-| `POST {conversation_id}/voice/stream` | A presigned streaming URL, 409 without the voice tick, or 429 "Voice is busy. Type your answer or try the mic again shortly" |
-| `POST {conversation_id}/voice/limit` | Records a refused stream (`voice_stream_limit_hit`) |
 
 No number other than the question position and the clock reaches the candidate. No grade, score or label reaches any candidate route.

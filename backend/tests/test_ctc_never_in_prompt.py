@@ -640,7 +640,7 @@ async def test_the_vhint_prompts_carry_no_compensation(monkeypatch) -> None:
         "agreed_results": [{"key": "result_1", "text": said}],
         "resume_study": {"history": [evidence.FromCandidate(said)],
                          "resume": evidence.FromCandidate(RESUME_WITH_PAY)},
-        "questions": [{"ref": q.ref, "kind": q.kind, "follows": q.parent, "mode": q.mode,
+        "questions": [{"ref": q.ref, "kind": q.kind, "follows": q.parent,
                        "question": q.question, "answer": evidence.FromCandidate(q.answer)}
                       for q in asked],
     }

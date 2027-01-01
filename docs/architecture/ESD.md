@@ -62,7 +62,7 @@ Four authenticated workspaces plus public token and link workflows: Company and 
 | Files | Private S3, one object per upload (the sha256 is stored beside it, never the key), SSE-S3 (AES256) |
 | Payments | Razorpay Orders (C-11 plans); subscription webhooks for the retired monthly plans; webhooks deduplicated |
 | Email | Google Workspace SMTP relay, Amazon SES failover; company mailboxes by Gmail API and Microsoft Graph; see section 14 |
-| Speech | Amazon Transcribe streaming, `en-IN`, `ap-south-1`: the browser streams on a URL the API presigns; no audio is stored and no transcription job runs (W-106, [../operations/TRANSCRIBE_STREAMING.md](../operations/TRANSCRIBE_STREAMING.md)) |
+| Speech | The browser's own speech service (Google Chrome, or Safari on a Mac); the server receives text only (owner 2027-01-01, built, not yet released). The relay and Transcribe routes in the diagram serve pages opened before that release and go in release 2 ([../operations/VOICE_RELEASE_2_REMOVAL.md](../operations/VOICE_RELEASE_2_REMOVAL.md)) |
 | Web research | Tavily |
 | Containers and IaC | Docker, Docker Compose for local, Terraform in `infra/`, GitHub Actions |
 

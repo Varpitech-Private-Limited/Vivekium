@@ -31,9 +31,8 @@ from app.models.proctoring import (
     OUTCOME_TERMINATED_INTEGRITY,
     OUTCOME_TERMINATED_WARNINGS,
 )
-from app.schemas.assessments import AnswerBehaviourIn
 from app.schemas.proctoring import EventBatchIn, EventIn
-from app.services.proctoring import behaviour, catalog, gate, ingestion, state
+from app.services.proctoring import catalog, gate, ingestion, state
 from app.services.proctoring import report as proctoring_report
 from app.services.proctoring.config import get_config
 from harness.tenant_cleanup import purge_tenants_sql
@@ -418,37 +417,7 @@ async def test_two_pages_heartbeating_together_are_noted_once_as_a_second_device
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# 4. A WHOLE ANSWER AT ONCE
-# ══════════════════════════════════════════════════════════════════════════
-
-
-@pytest.mark.asyncio
-async def test_a_whole_answer_that_arrived_without_typing_is_noted_once() -> None:
-    engine, factory = await _factory_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        from app.models.assessment import AssessmentConversation
-
-        async def work(s, ps):
-            conversation = await s.get(AssessmentConversation, fx.conv_id)
-            typed = AnswerBehaviourIn(keydown_offsets_ms=[i * 150 for i in range(20)])
-            noted = await behaviour.record_answer_behaviour(
-                s, ps, conversation, None, typed, final_length=CONFIG.low_ratio_min_length * 4,
-            )
-            assert noted is True
-            rows = await _events(s, fx)
-            assert [r.event_type for r in rows] == ["WHOLE_ANSWER_AT_ONCE"]
-            assert rows[0].metadata_json["rules"] == ["text_without_typing"]
-
-        await _in_session(factory, fx, work)
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-
-
-# ══════════════════════════════════════════════════════════════════════════
-# 5. THE NOTES AND THEIR PLACE IN THE V-HINT ANALYSIS
+# 4. THE NOTES AND THEIR PLACE IN THE V-HINT ANALYSIS
 # ══════════════════════════════════════════════════════════════════════════
 
 

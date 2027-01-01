@@ -162,9 +162,6 @@ EXTRA_KEY = "extra_turn_answer"
 REASON_WORDS = 40
 UNANSWERED_REASON = interview.UNANSWERED_REASON
 NOT_ASSESSED_REASON = interview.NOT_ASSESSED_REASON
-#: The user payload key for the spans of a spoken answer the speech
-#: recogniser was unsure of: data, read leniently, never rewritten.
-UNCERTAIN_KEY = "uncertain_speech_spans"
 #: The user payload key for answers a person graded at each band
 #: (`miti.anchors`), when any exist: calibration data, never graded.
 ANCHORS_KEY = "calibration_anchors"
@@ -363,8 +360,8 @@ def parse_score(raw: str) -> int | None:
 def criteria_on() -> bool:
     """Whether criterion rubrics and the band and position grader are on
     (setting CRITERION_RUBRICS). Off, the grader is exactly as it was before
-    lane L4; the cascade, the anchors, the abstention, the uncertain spans and
-    the grading record are inert. Temporary: once on in production, delete the
+    lane L4; the cascade, the anchors, the abstention and the
+    grading record are inert. Temporary: once on in production, delete the
     off branch (`SCORING_PROMPT`, `parse_score`, the legacy payload)."""
     from app.core.config import get_settings
 
@@ -624,8 +621,6 @@ async def _judge_once(
         payload[RELATED_KEY] = related
     if leadership_needs:
         payload[LEADERSHIP_KEY] = list(leadership_needs)
-    if on and uncertain:
-        payload[UNCERTAIN_KEY] = list(uncertain)
     if on and (calibration := _anchors()):
         payload[ANCHORS_KEY] = {word: list(texts) for word, texts in calibration.items()}
     base = [
@@ -831,7 +826,7 @@ async def _interview_item(
     graded = await _rubric_judgement(
         session, must_have=skill.bucket == BUCKET_MUST_HAVE, framing=question.prompt, rubric=rubric,
         answer=main, extra=extra, invoke=invoke, related=await related(),
-        leadership_needs=context.leadership_needs, want_reason=True, uncertain=_uncertain_spans(record),
+        leadership_needs=context.leadership_needs, want_reason=True,
     )
     judged = graded.judged
     if judged.score is None:
@@ -859,16 +854,6 @@ def _grading(graded: Graded) -> dict[str, Any] | None:
         return None
     return {"models": list(graded.models), "spread": graded.spread,
             "dropped_quotes": graded.judged.dropped_quotes}
-
-
-def _uncertain_spans(record: Any) -> tuple[str, ...]:
-    """The spoken spans the recogniser was unsure of, main turn then extra
-    (`assessment_conversation.turns.UNCERTAIN_KEYS`)."""
-    stored = getattr(record, "answer_json", None) or {}
-    return tuple(
-        str(span) for key in ("uncertain_spans", "extra_uncertain_spans")
-        for span in (stored.get(key) or []) if isinstance(span, str) and span.strip()
-    )
 
 
 def _store_word(

@@ -100,8 +100,6 @@ class Asked:
     skill: str | None
     question: str
     answer: str
-    #: "Voice" or "Typed".
-    mode: str = "Typed"
     kind: str = "Question"
     #: The main question a follow-up follows, or None.
     parent: str | None = None

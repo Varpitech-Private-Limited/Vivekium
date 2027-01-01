@@ -88,6 +88,7 @@ async def _grade(monkeypatch, rubric, response: str):
     skill = ContractSkill(id=mf.skill_id("Retries"), name="Retries", bucket="must_have", priority=1, evidence_line="x")
     question = SimpleNamespace(id=uuid.uuid4(), competency_id=skill.id, prompt="Why retries?", weight=None,
                                payload_json={}, question_type=interview.QUESTION_TYPE, rubric_json=rubric)
+    # As an answer stored before 2027-01-01 still carries them: neither is read.
     record = SimpleNamespace(answer_json={"main": ANSWER, "input": "voice", "uncertain_spans": ["retry queue"]},
                              ai_evaluation_json=None)
     grade = await items.evaluate_skill(
@@ -109,7 +110,7 @@ async def test_off_the_grader_is_exactly_as_before_even_for_a_criteria_rubric(mo
     assert task == items.EVALUATION_TASK and "schema" not in kwargs
     assert messages[0]["content"].startswith(registry.load(items.SCORING_PROMPT).text[:60])
     payload = json.loads(messages[1]["content"])
-    assert set(payload) == {"question", items.RUBRIC_KEY, "answer"}, "no anchors, no uncertain spans"
+    assert set(payload) == {"question", items.RUBRIC_KEY, "answer"}, "no anchors"
     assert payload[items.RUBRIC_KEY] == {str(k): str(v) for k, v in CRITERIA_RUBRIC.items()}
     assert grade.score == 77 and grade.items[0].prompt is None
     assert record.ai_evaluation_json == {"grade_word": rating.GRADE_MATCHING, "reason": "It names the retry queue."}
@@ -121,7 +122,7 @@ async def test_on_a_criteria_rubric_is_marked_with_its_schema_and_recorded(monke
              "company_need_quote": "", "reason": "It names the queue and what it prevented."}
     grade, record, sent = await _grade(monkeypatch, CRITERIA_RUBRIC, json.dumps(marks))
     assert sent[0][2]["schema"] == "rubric_criteria_marks"
-    assert json.loads(sent[0][1][1]["content"])[items.UNCERTAIN_KEY] == ["retry queue"]
+    assert set(json.loads(sent[0][1][1]["content"])) == {"question", items.RUBRIC_KEY, "answer"}
     assert grade.grade == rating.GRADE_HIGHLY and grade.items[0].prompt == items.CRITERIA_PROMPT
     assert items.GRADING_KEY in record.ai_evaluation_json
 

@@ -11,11 +11,10 @@ log or a table.
 BOTH PROVIDERS share the per-interview caps below. A client's request for
 Transcribe is honoured only as a fallback from this turn's Sarvam session:
 when the relay itself saw the session fail (`voice_relay.take_failure`), the
-mic session counts once and the turn is `transcribe`; when only the browser saw
-it, within `FALLBACK_GRACE_SECONDS` of the Sarvam grant, the URL counts in full
-and the turn is `transcribe_fallback`, which `was_spoken_for_turn` does not
-believe. The account and tenant windows bound Transcribe URLs only, so Sarvam
-never spends them.
+mic session counts once; when only the browser saw it, within
+`FALLBACK_GRACE_SECONDS` of the Sarvam grant, the URL counts in full. The
+account and tenant windows bound Transcribe URLs only, so Sarvam never spends
+them.
 
 THE URL IS A BEARER TOKEN. It carries a SigV4 signature (and, on Lambda, the
 runtime role's session token), so it is never logged. It lives
@@ -43,13 +42,10 @@ concurrent stream quota in ap-south-1, the Amazon Transcribe budget alert
 (`infra/production/budget.tf`), and Sarvam through a server relay as the primary
 provider, with direct Transcribe only the fallback (register W-107).
 
-THE SERVER DECIDES WHETHER AN ANSWER WAS SPOKEN. Each issue is recorded
-against the conversation's turn (`was_issued_for_turn`), so `respond` treats an
-answer as spoken only when a stream was issued for that very turn, never
-because the client says so. A whole answer is `voice` only when the stream was
-used (`was_spoken_for_turn`): the relay forwarded Sarvam audio for the turn, or
-a Transcribe URL was granted for it, since Transcribe use is not visible here.
-Voice text never feeds the fast typing rules.
+ONLY A PAGE OPENED BEFORE THE 2027-01-01 DEPLOY STILL CALLS THIS, and only
+with the voice consent that named these services. Release 2 deletes the module
+(docs/operations/VOICE_RELEASE_2_REMOVAL.md). Nothing reads how an answer was
+made any more.
 """
 from __future__ import annotations
 
@@ -89,10 +85,6 @@ _TENANT_KEY = "voice:tenant_grants"
 FALLBACK_GRACE_SECONDS = 10
 #: The clock the windows are counted on; a test moves it.
 _clock = time.time
-#: The turn record of a Transcribe grant, and of one only the browser asked
-#: for as a fallback (not believed as spoken).
-TRANSCRIBE = "transcribe"
-TRANSCRIBE_FALLBACK = "transcribe_fallback"
 Fallback = Literal["observed", "client"] | None
 
 
@@ -122,10 +114,10 @@ class RelayGrant:
 
 
 def is_available() -> bool:
-    """Whether the mic is offered at all: a provider is on. Off is honest: the
-    answer is typed."""
+    """Whether an old page may stream at all: the one voice switch is on and a
+    provider is. Off is honest: the answer is typed."""
     settings = get_settings()
-    return bool(settings.transcribe_streaming_enabled or settings.sarvam_enabled)
+    return settings.voice_input_enabled and (settings.transcribe_streaming_enabled or settings.sarvam_enabled)
 
 
 def _fallback_key(conversation_id: uuid.UUID) -> str:
@@ -152,11 +144,6 @@ def presign(region: str, language_code: str, expires: int) -> str:
         credentials.get_frozen_credentials(), "transcribe", region, expires=expires
     ).add_auth(request)
     return request.url
-
-
-def _turn_key(conversation_id: uuid.UUID) -> str:
-    """Per turn: the latest grant, `sarvam`, `transcribe` or `transcribe_fallback`."""
-    return f"voice:issued:{conversation_id}"
 
 
 async def _window(pk: str, now: int, amount: int) -> int:
@@ -213,7 +200,6 @@ async def _count_interview(conversation_id: uuid.UUID, turn_seq: int, now: int) 
 
 async def _count(
     conversation_id: uuid.UUID, tenant_id: uuid.UUID, turn_seq: int, *, fallback: bool = False,
-    turn_value: str = TRANSCRIBE,
 ) -> str | None:
     """Take one Transcribe grant against every cap, the account and the tenant
     first. A `fallback` from a Sarvam grant of this mic session takes only the
@@ -235,7 +221,6 @@ async def _count(
         await _give_back(tenant_key, now)
         await _give_back(_ACCOUNT_KEY, now)
         return refused
-    await kv.set(_turn_key(conversation_id), turn_value, _COUNTER_TTL_SECONDS, sk=str(turn_seq))
     return None
 
 
@@ -258,7 +243,7 @@ async def issue_transcribe(
     """One Amazon Transcribe stream URL for this interview's open turn.
     `fallback` is how the caller established that this turn's Sarvam session
     failed: `observed` by the relay (the mic session counts once) or `client`
-    (counted in full, and an answer on it is not believed as spoken).
+    (counted in full).
 
     Raises `VoiceStreamBusy` past a cap and `VoiceStreamUnavailable` when the
     grant cannot be counted or signed. The caller has already checked that the
@@ -268,7 +253,6 @@ async def issue_transcribe(
     try:
         refused = await _count(
             conversation_id, tenant_id, turn_seq, fallback=fallback == "observed",
-            turn_value=TRANSCRIBE_FALLBACK if fallback == "client" else TRANSCRIBE,
         )
     except kv.KvUnavailable as exc:
         logger.warning(
@@ -309,7 +293,6 @@ async def issue_sarvam(
             relay, token = await voice_relay.create_session(
                 conversation_id, user_id, turn_seq, settings.voice_stream_max_seconds
             )
-            await kv.set(_turn_key(conversation_id), "sarvam", _COUNTER_TTL_SECONDS, sk=str(turn_seq))
             await kv.set(_fallback_key(conversation_id), str(turn_seq), FALLBACK_GRACE_SECONDS)
     except kv.KvUnavailable as exc:
         logger.warning(
@@ -330,38 +313,6 @@ async def issue_sarvam(
         max_seconds=relay.max_seconds,
         sample_rate=SAMPLE_RATE,
     )
-
-
-async def was_issued_for_turn(conversation_id: uuid.UUID, turn_seq: int) -> bool:
-    """Whether a stream (either provider) was issued for this conversation's turn.
-
-    When the store cannot answer, False with the degradation logged: the
-    answer is then treated as typed, which is what the client cannot fake.
-    """
-    try:
-        return await kv.get(_turn_key(conversation_id), sk=str(turn_seq)) is not None
-    except kv.KvUnavailable as exc:
-        logger.warning(
-            "voice_stream.turn_unknown conversation_id=%s turn_seq=%d err=%s",
-            conversation_id, turn_seq, type(exc).__name__,
-        )
-        return False
-
-
-async def was_spoken_for_turn(conversation_id: uuid.UUID, turn_seq: int) -> bool:
-    """Whether a spoken answer can be believed on this turn: the relay
-    forwarded Sarvam audio for it, or a Transcribe URL was granted for it.
-    False, logged, when the store cannot answer: the typing checks then run."""
-    try:
-        if await kv.get(_turn_key(conversation_id), sk=str(turn_seq)) == TRANSCRIBE:
-            return True
-        return await kv.get(voice_relay.used_key(str(conversation_id), turn_seq)) is not None
-    except kv.KvUnavailable as exc:
-        logger.warning(
-            "voice_stream.use_unknown conversation_id=%s turn_seq=%d err=%s",
-            conversation_id, turn_seq, type(exc).__name__,
-        )
-        return False
 
 
 def record_limit_hit(

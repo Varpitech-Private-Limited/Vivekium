@@ -361,11 +361,11 @@ class Settings(BaseSettings):
     # message, while "similar to our customers" keeps working.
     tavily_api_key: str = ""
 
-    # Live speech to text for spoken interview answers, primary provider
-    # (AI_INTERVIEW_DESIGN 7.1, register W-107): Sarvam AI realtime streaming
+    # Live speech to text for a page opened before the 2027-01-01 deploy
+    # (register W-107); release 2 deletes it. Sarvam AI realtime streaming
     # through the serverless relay (services/voice_relay.py). The key is a
     # backend secret only; with no key Sarvam is off and Amazon Transcribe
-    # streaming serves every mic session. Transcribe is never primary.
+    # streaming serves every old mic session. Transcribe is never primary.
     sarvam_api_key: str = ""
     voice_primary_provider: Literal["sarvam", "transcribe"] = "sarvam"
     sarvam_model: str = "saaras:v4"
@@ -604,14 +604,6 @@ class Settings(BaseSettings):
     # One act counts once: leaving the screen again within this many seconds
     # is the same act (switching tab also leaves full screen).
     proctoring_attempt_merge_seconds: int = 5
-    # "A whole answer appearing at once": no keystroke for at least GAP
-    # seconds, then at least MIN_CHARS typed within MAX_SECONDS; or an answer
-    # longer than MIN_LENGTH whose typed keys cover less than THRESHOLD of it.
-    proctoring_quick_answer_gap_seconds: int = 90
-    proctoring_quick_answer_min_chars: int = 100
-    proctoring_quick_answer_max_seconds: int = 20
-    proctoring_low_ratio_min_length: int = 150
-    proctoring_low_ratio_threshold: float = 0.85
     proctoring_mouse_sample_hz: int = 10
     proctoring_max_keystroke_samples: int = 20_000
     proctoring_event_batch_max: int = 200
@@ -717,10 +709,6 @@ class Settings(BaseSettings):
     #: a threshold calibrated on human labels (`miti.abstention`). Inactive,
     #: and says so, until enough labels exist.
     grading_abstention: bool = False
-    #: Keep the final voice segments the recogniser was unsure of
-    #: (`voice_relay`) and tell the grader those spans, as data, so they are
-    #: read leniently. No model rewrites a transcript.
-    voice_uncertain_spans: bool = False
     #: Log assisted-answer signals per main answer (time to first key, its
     #: variance, blocked pastes, overlap with the rubric's reference) for
     #: operators (`interview_telemetry.record_assist`). Never a grade, never
@@ -739,15 +727,15 @@ class Settings(BaseSettings):
     #: How late an answer may arrive and still be the candidate's own. Covers
     #: the request in flight at the moment the countdown reaches zero.
     assessment_submit_grace_seconds: int = 5
-    #: Seconds to think, to speak and to type for one answer, by kind of
-    #: question (Final Build Document section 5, "Speak or type"). The
-    #: question opens on Ready; the server keeps these windows
+    #: Seconds to think and to answer (`type`, spoken or typed alike), by kind
+    #: of question (Final Build Document section 5; one window since
+    #: 2027-01-01). The question opens on Ready; the server keeps these windows
     #: (`assessment_conversation.answer_window`). JSON in the environment.
     interview_turn_seconds: dict[str, dict[str, int]] = {
-        "past_experience": {"think": 30, "speak": 120, "type": 180},
-        "work_situation": {"think": 60, "speak": 180, "type": 270},
-        "business": {"think": 90, "speak": 240, "type": 360},
-        "follow_up": {"think": 15, "speak": 90, "type": 135},
+        "past_experience": {"think": 30, "type": 180},
+        "work_situation": {"think": 60, "type": 270},
+        "business": {"think": 90, "type": 360},
+        "follow_up": {"think": 15, "type": 135},
     }
     #: The longest the clock waits on the next question being written. The
     #: `generation` pause is capped here; past it the interview ends as
@@ -759,10 +747,19 @@ class Settings(BaseSettings):
     #: one each time.
     assessment_question_redispatch_seconds: int = 600
 
-    # ── Spoken answers: Amazon Transcribe streaming (W-106) ───────────────
+    # ── Spoken answers (owner, 2027-01-01) ─────────────────────────────────
+    #: The ONE switch for speaking an answer. The browser turns speech into
+    #: text (Google Chrome or Safari) and sends the text; no speech service is
+    #: called or paid for here. Off: the mic is not offered, answers are typed.
+    voice_input_enabled: bool = True
+
+    # ── The old speech routes: Amazon Transcribe streaming (W-106) ─────────
+    # Only a page opened before the 2027-01-01 deploy still calls them, and
+    # release 2 deletes them with these settings and Sarvam's above
+    # (docs/operations/VOICE_RELEASE_2_REMOVAL.md).
     #: The browser streams audio straight to Amazon Transcribe on a WebSocket
     #: URL the API presigns (`services/voice_stream.py`); audio never reaches
-    #: the backend. Off means the mic is hidden and answers are typed.
+    #: the backend.
     transcribe_streaming_enabled: bool = False
     #: ap-south-1 (Mumbai) streams en-IN; ap-south-2 has no Transcribe endpoint.
     transcribe_region: str = "ap-south-1"
@@ -790,13 +787,14 @@ class Settings(BaseSettings):
     # wording is CONFIGURABLE, never hardcoded in a handler (spec 3.2), and the
     # versions below are stamped onto every consent row so a dispute is
     # settled by which wording was accepted, with no em dash.
-    assessment_consent_version: str = "2026-12-30.1"
+    assessment_consent_version: str = "2027-01-01.1"
     assessment_privacy_policy_version: str = "2026-12-30"
     assessment_terms_version: str = "2026-12-30"
     #: The start screen (Final Build Document section 5, "Start screen"), word
     #: for word: paragraphs split by a blank line, shown above the one tick
     #: (`assessment_consent.CHECKBOX_LABEL`). The voice consent is its own
-    #: tick (owner, 2026-12-30): `consent_catalog` item `assessment_audio`,
+    #: tick (owner, 2026-12-30), in the same words about the voice (owner,
+    #: 2027-01-01): `consent_catalog` item `assessment_audio`,
     #: never ticked in advance. A change here moves
     #: `assessment_consent_version`. A lawyer approves it before real
     #: candidates use it (section 14).
@@ -809,7 +807,10 @@ class Settings(BaseSettings):
         "Please keep 90 minutes free. Many conversations can end earlier.\n"
         "\n"
         "Your answers will be used only for this job and only by this employer.\n"
-        "You may speak or type.\n"
+        "You may speak or type. If you speak, your browser changes your voice into text. "
+        "Depending on your device, this happens on your computer or through the speech service of "
+        "Google (Chrome) or Apple (Safari), under their terms. Vivekium receives and stores only "
+        "the text.\n"
         "Your text answers become part of your V-HINT Analysis. They cannot be changed after you "
         "give them.\n"
         "For some Join and Stay questions, the employer will see only the topic, not your exact "

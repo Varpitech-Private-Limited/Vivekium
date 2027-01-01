@@ -231,7 +231,7 @@ async def load(
         old["header"] = old["header"] | {"title": "", "subtitle": ""}
         payload = earlier.to_v5(
             old, background=background,
-            notes=sections.notes(await sections.recorded_events(session, link.id), [], None),
+            notes=sections.notes(await sections.recorded_events(session, link.id), None),
         )
     payload["header"] = payload["header"] | spec.REPORT_HEADER
     if not detail:
@@ -411,7 +411,8 @@ def proctoring_words(
         "status": "Flagged for review" if flagged else "No flags observed",
         "summary": f"{report.outcome} {report.summary}".strip(),
         "checks": [
-            *({"label": label, "status": " ".join(found[key])} for label, key in _CHECKS),
+            # A check the notes do not carry (no camera; answer patterns until 2027-01-01) is no row.
+            *({"label": label, "status": " ".join(found[key])} for label, key in _CHECKS if found[key]),
             {
                 "label": "Monitoring",
                 "status": "Incomplete for part of the session."

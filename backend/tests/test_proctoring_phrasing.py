@@ -69,8 +69,9 @@ ALL_SENTENCES = _every_sentence()
 
 
 def test_the_sweep_actually_generated_the_library() -> None:
-    """A sweep over an empty list passes forever."""
-    assert len(ALL_SENTENCES) > 600, len(ALL_SENTENCES)
+    """A sweep over an empty list passes forever. The whole-answer fact left the
+    library on 2027-01-01, which took its 82 sentences with it."""
+    assert len(ALL_SENTENCES) > 500, len(ALL_SENTENCES)
     assert len({s for _, s in ALL_SENTENCES}) > 60
 
 
@@ -127,15 +128,6 @@ def test_paste_attempts_are_counted() -> None:
     )
 
 
-def test_a_whole_answer_appearing_at_once_is_said_plainly() -> None:
-    assert phrasing.finding_sentence("WHOLE_ANSWER_AT_ONCE", times=1, duration_ms=None) == (
-        "A whole answer appeared at once."
-    )
-    assert phrasing.finding_sentence("WHOLE_ANSWER_AT_ONCE", times=2, duration_ms=None) == (
-        "A whole answer appeared at once, twice."
-    )
-
-
 def test_a_second_device_is_named() -> None:
     assert "second device" in phrasing.finding_sentence(
         "SECOND_DEVICE_DETECTED", times=1, duration_ms=None
@@ -146,7 +138,8 @@ def test_a_second_device_is_named() -> None:
 
 
 def test_an_unknown_or_unshown_identifier_raises_rather_than_printing_its_key() -> None:
-    for identifier in ("NOT_AN_EVENT", "ABUSIVE_INPUT", "FAST_TEXT_ENTRY", "FACE_ABSENT_BRIEF"):
+    for identifier in ("NOT_AN_EVENT", "ABUSIVE_INPUT", "FAST_TEXT_ENTRY", "FACE_ABSENT_BRIEF",
+                       "WHOLE_ANSWER_AT_ONCE"):
         with pytest.raises(KeyError):
             phrasing.finding_sentence(identifier, times=1, duration_ms=None)
         with pytest.raises(KeyError):

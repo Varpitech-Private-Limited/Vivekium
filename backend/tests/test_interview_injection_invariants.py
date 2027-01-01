@@ -101,7 +101,7 @@ async def _answer(iv, held: dict | None, said: str, monkeypatch) -> dict:
     # and the model confirmed is.
     assert judged.violation == (guard.flag if guard.flag else None)
     return turns.revised_answer(
-        held, judged.model_text, extra_kind="follow_up" if extra else None, input_kind="typed",
+        held, judged.model_text, extra_kind="follow_up" if extra else None,
         review=judged.review,
     )
 
