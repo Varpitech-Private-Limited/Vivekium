@@ -313,11 +313,23 @@ function MessagesView() {
         description="Conversations with the companies you have applied to."
       />
 
-      {error ? <InlineError>{error}</InlineError> : null}
+      {error ? (
+        <InlineError
+          action={
+            threads?.length === 0 ? (
+              <Button variant="outline" size="sm" onClick={() => void loadThreads()}>
+                Try again
+              </Button>
+            ) : null
+          }
+        >
+          {error}
+        </InlineError>
+      ) : null}
 
       {threads === null ? (
         <LoadingRows rows={3} label="Loading your conversations" />
-      ) : threads.length === 0 ? (
+      ) : threads.length === 0 && error ? null : threads.length === 0 ? (
         <Card>
           <CardContent className="flex items-center gap-2 py-6">
             <MessagesSquare className="h-4 w-4 shrink-0" aria-hidden="true" />

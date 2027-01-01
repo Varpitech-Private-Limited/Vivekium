@@ -27,6 +27,10 @@ describe("next.config.js", () => {
     expect(existsSync(join(ROOT, "app/(org)/org/page.tsx"))).toBe(false);
   });
 
+  it("sends no header that names the framework", () => {
+    expect(nextConfig.poweredByHeader).toBe(false);
+  });
+
   it("keeps React Strict Mode on", () => {
     expect(nextConfig.reactStrictMode).toBe(true);
   });

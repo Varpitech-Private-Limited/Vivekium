@@ -109,6 +109,9 @@ const nextConfig = {
   // Google account: turn this off if that assertion comes back.
   reactStrictMode: true,
 
+  // No header that names the framework.
+  poweredByHeader: false,
+
   // Barrel-file cost. `import { Users } from "lucide-react"` pulls the package's
   // index, which re-exports well over a thousand modules; the same is true of
   // framer-motion. In development every one of those modules is compiled

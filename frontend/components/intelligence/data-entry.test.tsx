@@ -195,7 +195,7 @@ describe("a job's requisition", () => {
     expect(screen.getByText("Employee referral")).toBeTruthy();
     expect(screen.getByText("INR 1,200")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Cancel position 1" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Close position 2 unfilled" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close unfilled, position 2" }));
     type(/^Reason/, "Role merged");
     fireEvent.click(screen.getByRole("button", { name: "Close position" }));
     await waitFor(() => expect(api.apiPost).toHaveBeenCalledWith("/intelligence/jobs/j1/slots/s2/close", { reason: "Role merged" }));

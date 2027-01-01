@@ -590,7 +590,7 @@ function Billing() {
                 <p className="mt-1 text-xs">credits used</p>
               </div>
             </div>
-            <div className="mt-6 grid gap-6 sm:grid-cols-3">
+            <dl className="mt-6 grid gap-6 sm:grid-cols-3">
               <DetailItem label="Carried over from last month">
                 {data.credits.rollover_credits} credits
               </DetailItem>
@@ -608,7 +608,7 @@ function Billing() {
                 )}{" "}
                 credits
               </DetailItem>
-            </div>
+            </dl>
           </Section>
 
           {monthlyError ? (
@@ -794,48 +794,46 @@ function Billing() {
 
           {data.transactions.length > 0 ? (
             <Section title="Payments" description="What was charged, and when.">
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Type</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead className="text-right">Amount</TableHead>
+              <Table label="Payments">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Amount</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.transactions.map((row) => (
+                    <TableRow key={row.id}>
+                      <TableCell>{formatDate(row.created_at)}</TableCell>
+                      <TableCell>
+                        {row.transaction_type === "credit_pack"
+                          ? "Plan purchase"
+                          : row.transaction_type === "subscription_charge"
+                            ? "Monthly plan"
+                          : "Refund"}
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={
+                            row.status === "success" ? "brand" : "outline"
+                          }
+                        >
+                          {row.status === "success"
+                            ? "Paid"
+                            : row.status === "failed"
+                              ? "Failed"
+                              : "Refunded"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right font-medium">
+                        {formatInr(row.amount_inr)}
+                      </TableCell>
                     </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {data.transactions.map((row) => (
-                      <TableRow key={row.id}>
-                        <TableCell>{formatDate(row.created_at)}</TableCell>
-                        <TableCell>
-                          {row.transaction_type === "credit_pack"
-                            ? "Plan purchase"
-                            : row.transaction_type === "subscription_charge"
-                              ? "Monthly plan"
-                            : "Refund"}
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={
-                              row.status === "success" ? "brand" : "outline"
-                            }
-                          >
-                            {row.status === "success"
-                              ? "Paid"
-                              : row.status === "failed"
-                                ? "Failed"
-                                : "Refunded"}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right font-medium">
-                          {formatInr(row.amount_inr)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+                  ))}
+                </TableBody>
+              </Table>
             </Section>
           ) : null}
         </div>

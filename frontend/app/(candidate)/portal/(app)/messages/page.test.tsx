@@ -79,6 +79,20 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe("when the conversations cannot be read", () => {
+  it("never says there are none, and Try again reads them", async () => {
+    http.apiGet.mockRejectedValueOnce(new ApiError(500, { detail: "Something failed" }));
+    render(<CandidateMessagesPage />);
+    const again = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByText(/No conversations yet/)).toBeNull();
+
+    routeGets({});
+    fireEvent.click(again);
+    expect(await screen.findByRole("navigation", { name: "Conversations" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
 describe("opening a thread", () => {
   it("opens the thread ?conversation= names, marks it read and tells the badge", async () => {
     nav.search = "conversation=c2";

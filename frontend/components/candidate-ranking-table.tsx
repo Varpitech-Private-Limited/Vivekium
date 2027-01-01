@@ -630,7 +630,7 @@ export function CandidateRankingTable({
         href={url}
         target="_blank"
         rel="noopener"
-        aria-label={`Resume of ${row.full_name}, opens in a new tab`}
+        aria-label={`View the resume of ${row.full_name}, opens in a new tab`}
         className="text-xs font-semibold underline underline-offset-4"
       >
         View

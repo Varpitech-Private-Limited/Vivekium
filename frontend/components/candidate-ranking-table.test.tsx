@@ -189,6 +189,13 @@ describe("the rows", () => {
     expect(full.getAttribute("href")).toBe("/org/jobs/j1/vhint/link?report=old-link");
   });
 
+  it("names the resume link with the word it shows", async () => {
+    api.apiGet.mockResolvedValue(page([row({ full_name: "Mira" })]));
+    render(<CandidateRankingTable jobId="j1" canOpenResume />);
+    const link = await screen.findByRole("link", { name: "View the resume of Mira, opens in a new tab" });
+    expect(link.textContent).toBe("View");
+  });
+
   it("opens a finished report in a new tab, like the resume", async () => {
     api.apiGet.mockResolvedValue(page([unfinished("Mira", { progress_state: "completed", progress: "Report ready", has_report: true })]));
     render(<CandidateRankingTable jobId="j1" canOpenReport />);

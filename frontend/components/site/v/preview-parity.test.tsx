@@ -19,10 +19,13 @@ import { DemoPage } from "./demo";
 import { SiteFooter } from "./footer";
 import { SiteHeader } from "./header";
 import { HomePage } from "./home";
+import { InsightArticlePage } from "./insights";
 import { LabPage } from "./lab";
 import { PricingPage } from "./pricing";
 import { ReportPage } from "./report";
 import { WhyPage } from "./why";
+
+import { INSIGHTS } from "@/lib/insights";
 
 afterEach(cleanup);
 
@@ -106,6 +109,22 @@ describe("every preview page, word for word", () => {
       const { container } = render(<Page />);
       const wantClasses = [...preview.getElementById(`p-${id}`)!.querySelectorAll("section")].map((s) => s.className);
       expect([...container.querySelectorAll("section")].map((s) => s.className), id).toEqual(wantClasses);
+      cleanup();
+    }
+  });
+});
+
+describe("a table that scrolls sideways on a phone", () => {
+  it("is a named region the keyboard can reach", () => {
+    for (const page of [<WhyPage key="why" />, ...INSIGHTS.map((insight) => <InsightArticlePage key={insight.slug} insight={insight} />)]) {
+      const { container } = render(page);
+      const boxes = [...container.querySelectorAll<HTMLElement>(".tb")];
+      expect(boxes.length).toBeGreaterThan(0);
+      for (const box of boxes) {
+        expect(box.tabIndex).toBe(0);
+        expect(box.getAttribute("role")).toBe("region");
+        expect(box.getAttribute("aria-label")).toMatch(/\w/);
+      }
       cleanup();
     }
   });
