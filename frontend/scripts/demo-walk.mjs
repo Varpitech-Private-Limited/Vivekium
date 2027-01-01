@@ -675,7 +675,7 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
     await become(person);
     await load("/demo-sim/emails");
     await press(page.getByRole("button", { name: /assessment/i }).filter({ hasText: title }).filter({ hasText: person.name }).first(), "the invitation email");
-    await press(page.locator("main article").getByRole("link", { name: "Start the assessment" }), "Start the assessment");
+    await press(page.locator("main article").getByRole("link", { name: "Start your conversation" }), "Start your conversation");
     await page.waitForURL(`**/portal/assessments/${link}`, { timeout: 30_000 }).catch(() => fault("navigation", `the invitation opened ${page.url()}`));
     await quiet(page);
     where = `${id}: sitting`;

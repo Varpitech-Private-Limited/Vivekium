@@ -9,6 +9,7 @@ from datetime import timedelta
 
 import pytest
 
+from app.core.db import get_engine
 from app.services import job_posting
 from tests import comms_world
 from tests import job_setup_api_fixtures as http
@@ -34,6 +35,8 @@ async def world(monkeypatch):
     )
     await http.sql(w, "UPDATE jobs SET previous_job_id = NULL WHERE tenant_id = :t", t=w.tenant)
     await http.drop(w)
+    # The public routes use the app's own pool, which belongs to this test's loop.
+    await get_engine().dispose()
 
 
 async def _uploads(api, w, job) -> list:
