@@ -7,6 +7,7 @@ import { apiGet } from "@/lib/api";
 import { CAP } from "@/lib/permissions";
 import { billingOverview } from "@/lib/shell-events";
 import { usePermissions } from "@/lib/use-permissions";
+import { pollFailure, useVisibleInterval } from "@/lib/visible-poll";
 import type { CreditChip as CreditChipData } from "@/lib/types";
 import {
   DropdownMenu,
@@ -39,21 +40,22 @@ export function CreditChip() {
   const load = React.useCallback(async () => {
     try {
       setData(await apiGet<CreditChipData>("/billing/credit-chip"));
-    } catch {
+    } catch (error) {
       // No billing access, or a failed read: show nothing rather than a guess.
       setData(null);
+      return pollFailure(error);
     }
   }, []);
+
+  useVisibleInterval(load, CREDIT_CHIP_REFRESH_MS, allowed);
 
   React.useEffect(() => {
     if (!allowed) return;
     void load();
-    const timer = window.setInterval(() => void load(), CREDIT_CHIP_REFRESH_MS);
     const onFocus = () => void load();
     window.addEventListener("focus", onFocus);
     const stop = billingOverview.listen(() => void load());
     return () => {
-      window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
       stop();
     };
