@@ -1,7 +1,6 @@
 # Checkov configuration for the Vivekium Terraform (spec-doc6 §11.3).
 # Pruned 2026-12-15: the entries below are the ones CI's Checkov still reports.
-# Skips that apply to one resource live inline on it (`checkov:skip=`), not here. The load balancer, RDS, ElastiCache and ECS
-# service modules and the staging root no longer exist.
+# Skips that apply to one resource live inline on it (`checkov:skip=`), not here.
 #
 # THE RULE FOR THIS FILE IS THE ONE `.impeccable-exceptions.md` ALREADY FOLLOWS
 # IN THE FRONTEND: an exception exists only WITH A REASON, written here, and a
@@ -36,8 +35,7 @@ skip-check:
 
   # CKV2_AWS_5 "Security Groups are attached to another resource"
   # They are. The security groups are declared in `modules/network` and consumed
-  # in `modules/rds`, `modules/elasticache`, `modules/ecs` and `modules/alb`,
-  # which is the whole point of the module split. Checkov resolves attachment
+  # in the other modules. Checkov resolves attachment
   # within a module and cannot follow an id across one.
   - CKV2_AWS_5
 
@@ -57,14 +55,9 @@ skip-check:
   - CKV_AWS_356
 
   # CKV_AWS_382 "no security groups allow egress from 0.0.0.0:0 to port -1"
-  # Three resources, and the check is wrong about two of them: `rds` and `redis`
-  # declare `egress { cidr_blocks = [] }`, an EMPTY egress block that exists to
-  # REVOKE the permissive AWS default rather than to grant anything. Checkov
-  # reads `protocol = -1` and reports it open.
-  # The third, `ecs`, is real and is deliberate: the tasks must reach the model
-  # provider, the vendor APIs and SMTP. The control that matters is one tier
-  # down and is asserted separately: the DATA subnets have no route to the
-  # internet in either direction, not even outbound through NAT.
+  # `modules/functions` and `modules/nat`. Deliberate: the functions must reach
+  # the model provider, the vendor APIs and SMTP. The database's own group
+  # declares no egress at all.
   - CKV_AWS_382
 
   # ── IMPOSSIBLE ─────────────────────────────────────────────────────────────
@@ -76,26 +69,14 @@ skip-check:
   # An event notification with no consumer is a queue nobody drains.
   - CKV2_AWS_62
 
-  # ── STAGING DIFFERS FROM PRODUCTION ────────────────────────────────────────
-  # Checkov scans both roots together, so a production-only setting fails on the
-  # staging value. Each of these is production-correct and is a stated cost
-  # decision in `environments/staging/main.tf`.
-
-  # CKV_AWS_353 RDS Performance Insights: enabled in production and disabled
-  # in pilot and staging by the same environment switch as Multi-AZ. The
-  # smaller environments use PostgreSQL logs and standard CloudWatch metrics.
-  - CKV_AWS_353
-
-  # CKV_AWS_65 ECS Container Insights: off in staging, on in production.
-  # It is billed per metric, and "is the worker saturated" is a production
-  # question.
-  - CKV_AWS_65
-
   # ── DELIBERATE ─────────────────────────────────────────────────────────────
 
+  # CKV_AWS_353 RDS Performance Insights: off (`modules/database`), a cost
+  # decision. PostgreSQL logs and the standard CloudWatch metrics serve.
+  - CKV_AWS_353
+
   # CKV_AWS_338 "CloudWatch log groups retains logs for at least 1 year"
-  # Retention here is 14 days in staging and 90 in production, plus 90 for flow
-  # logs. Application logs at this platform's volume are a real cost line and a
+  # Application logs at this platform's volume are a real cost line and a
   # year of them answers no question a quarter does not. It is also not a
   # neutral choice in the other direction: these logs describe requests made by
   # named candidates, and keeping them for a year is keeping that for a year.
