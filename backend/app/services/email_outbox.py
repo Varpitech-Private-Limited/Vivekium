@@ -263,9 +263,7 @@ async def queue_transition_email(
     candidate = await session.get(Candidate, link.candidate_id)
     recipient = (candidate.email or "").strip() if candidate is not None else ""
     if email_type == EMAIL_TYPE_ASSESSMENT_INVITATION and link.assessment_email:
-        # The address this company corrected after a bounce, kept on the
-        # application because the candidate record is not its to change
-        # (`assessment_invitations.resend_invitation`).
+        # A correction made before 2027-01-01, kept on the application.
         recipient = link.assessment_email.strip()
     if not recipient:
         logger.info(

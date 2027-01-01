@@ -18,6 +18,7 @@ import {
   ClipboardList,
   FileSearch,
   Mail,
+  MailWarning,
   MessageSquareText,
   MessagesSquare,
   NotebookText,
@@ -57,6 +58,7 @@ import {
   GradeChip,
   ProgressCell,
   RowMenu,
+  SendAgainDialog,
   type MenuItem,
 } from "@/components/candidate-dashboard/candidate-row";
 
@@ -391,6 +393,7 @@ export function CandidateRankingTable({
   const [aiMatchRow, setAiMatchRow] = React.useState<RankedCandidate | null>(null);
   const [remarksRow, setRemarksRow] = React.useState<RankedCandidate | null>(null);
   const [profileRow, setProfileRow] = React.useState<RankedCandidate | null>(null);
+  const [correcting, setCorrecting] = React.useState<RankedCandidate | null>(null);
   const [validationRow, setValidationRow] = React.useState<RankedCandidate | null>(null);
   const [teamReviewRow, setTeamReviewRow] = React.useState<RankedCandidate | null>(null);
   const narrow = useIsNarrow();
@@ -515,6 +518,13 @@ export function CandidateRankingTable({
       { label: "Candidate evidence", icon: FileSearch, open: onOpenEvidence },
       { label: "Validation answers", icon: ClipboardList, open: setValidationRow },
       { label: "Messages", icon: Mail, open: onOpenMessages },
+      {
+        label: "Correct email",
+        icon: MailWarning,
+        open: canSend ? setCorrecting : undefined,
+        // An undelivered email has Send again on the row, which corrects it too.
+        shown: (row) => row.can_correct_email && !row.can_send_again,
+      },
       { label: "Background check", icon: ScanSearch, open: onOpenBackgroundCheck },
       { label: "Team review", icon: MessageSquareText, open: canReview ? setTeamReviewRow : undefined },
       { label: "Conversation notes", icon: NotebookText, open: onOpenConversationNotes, shown: hasNotes },
@@ -842,6 +852,7 @@ export function CandidateRankingTable({
       <RemarksDialog jobId={jobId} row={remarksRow} onClose={() => setRemarksRow(null)} canOpenReport={canOpenReport} />
       <ProfileDialog row={profileRow} onClose={() => setProfileRow(null)} />
       <ValidationAnswersDialog row={validationRow} onClose={() => setValidationRow(null)} />
+      <SendAgainDialog row={correcting} onClose={() => setCorrecting(null)} onDone={reload} />
       <AiMatchDialog row={aiMatchRow} open={aiMatchRow !== null} onOpenChange={(open) => !open && setAiMatchRow(null)} />
       <CandidateTeamReviewModal
         linkId={teamReviewRow?.link_id ?? null}

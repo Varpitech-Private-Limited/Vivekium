@@ -28,7 +28,7 @@ import pytest
 
 from app.api.assessment_conversation import resolve_invitation
 from app.models.assessment import AssessmentConversation
-from app.models.candidate import JobCandidateLink
+from app.models.candidate import Candidate, JobCandidateLink
 from app.models.job import Job
 from app.models.tenant import Tenant
 from app.models.user import User
@@ -207,6 +207,7 @@ def _world(
     posting_start: datetime | None = None,
     closed_at: datetime | None = None,
     archived_at: datetime | None = None,
+    corrected_to: str | None = None,
 ):
     link_id = uuid.uuid4()
     link = SimpleNamespace(
@@ -215,6 +216,7 @@ def _world(
         job_id=uuid.uuid4(),
         tenant_id=uuid.uuid4(),
         created_at=NOW - timedelta(days=1),
+        assessment_email=corrected_to,
     )
     start = posting_start if posting_start is not None else NOW - timedelta(days=2)
     job = SimpleNamespace(
@@ -228,6 +230,7 @@ def _world(
     )
     rows = {
         JobCandidateLink: link,
+        Candidate: SimpleNamespace(email="Asha@Example.com"),
         Job: job,
         Tenant: SimpleNamespace(name="Northwind"),
         User: SimpleNamespace(email=signed_in_email),
@@ -405,6 +408,16 @@ async def test_the_link_carries_no_prior_report_classification() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("who", [None, "invited"])
+async def test_a_link_to_an_address_since_corrected_names_nobody(who) -> None:
+    link, session = _world(corrected_to="right@example.com")
+    out = await _resolve(link, session, user=_candidate() if who else None)
+    assert out.state == "replaced"
+    assert (out.redirect_to, out.job_title, out.company_name) == (None, None, None)
+    assert (out.invited_email_masked, out.signed_in_email) == (None, None)
+
+
+@pytest.mark.asyncio
 async def test_a_deleted_application_says_so_rather_than_crashing() -> None:
     link, _ = _world()
     empty = _Session({}, None)
@@ -426,6 +439,7 @@ async def test_every_state_carries_a_real_explanation() -> None:
         (_world(conversation=False), _candidate()),
         (_world(posting_start=NOW - timedelta(days=60)), _candidate()),
         (_world(), None),
+        (_world(corrected_to="right@example.com"), None),
     ]
     for (link, session), user in cases:
         out = await _resolve(link, session, user=user)

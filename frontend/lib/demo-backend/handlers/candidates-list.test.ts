@@ -2,7 +2,7 @@
 // The Candidates list in the demo: the server's words and order (build
 // document 2026-12-27, section 10).
 import { beforeEach, describe, expect, it } from "vitest";
-import { resetDemo, update } from "@/lib/demo-sim/store";
+import { getState, resetDemo, update } from "@/lib/demo-sim/store";
 import type { RankedCandidate } from "@/lib/types";
 import { apiPath, match, type Method } from "../router";
 import { signIn } from "../session";
@@ -67,5 +67,50 @@ describe("the demo's candidates list", () => {
     const tags = (await rows()).flatMap((row) => row.evidence_tags);
     expect(tags.some((tag) => tag.skill_group === "must_have")).toBe(true);
     expect(tags.every((tag) => !tag.text.startsWith("No evidence"))).toBe(true);
+  });
+
+  it("takes resumes only on a published job", async () => {
+    await expect(call("POST", "/jobs/job-payroll/candidates/databank", {})).rejects.toMatchObject({
+      status: 409,
+      detail: "Publish this job first. Resumes can be uploaded only after the job is published.",
+    });
+  });
+});
+
+describe("correcting the candidate's email", () => {
+  const link = "app-vani-backend";
+  const invite = () =>
+    update((draft) => {
+      draft.applications.find((item) => item.id === link)!.assessment.status = "invited";
+    });
+  const mine = async () => (await rows()).find((row) => row.link_id === link)!;
+  const correct = (email: string) => call("POST", `/pipeline/applications/${link}/assessment-email`, { email });
+
+  it("sends the email again to the corrected address only", async () => {
+    invite();
+    const before = await mine();
+    expect([before.can_correct_email, before.can_send_again]).toEqual([true, false]);
+    await expect(correct(before.email!)).rejects.toMatchObject({ status: 409 });
+    await correct("right.address@example.com");
+    expect((await mine()).email).toBe("right.address@example.com");
+    expect(getState().emails[0].to).toBe("right.address@example.com");
+  });
+
+  it("refuses once the assessment has started", async () => {
+    update((draft) => {
+      draft.applications.find((item) => item.id === link)!.assessment.status = "in progress";
+    });
+    expect((await mine()).can_correct_email).toBe(false);
+    await expect(correct("right.address@example.com")).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("refuses for a candidate who applied, because they have an account", async () => {
+    update((draft) => {
+      const app = draft.applications.find((item) => item.id === link)!;
+      app.assessment.status = "invited";
+      delete draft.hiring.sources![link];
+    });
+    expect((await mine()).can_correct_email).toBe(false);
+    await expect(correct("right.address@example.com")).rejects.toMatchObject({ status: 409 });
   });
 });

@@ -68,6 +68,7 @@ The workers log `email.delivery_failed` or `security_email.undeliverable` with a
 | `DeliveryUncertain` | Check the recipient or Google's Email Log Search before resending |
 | Mail arrives in spam | SPF or DKIM from section 1 missing |
 | Candidates list reads "Sending invitation" or "Email not delivered" | "Invitation sent" shows only once the provider accepted the assessment email (`email_log.status` sent or delivered). "Email not delivered" is bounced, complaint, failed, or not accepted 30 minutes after queueing; find the cause above, then use Send again on the row |
+| The assessment email went to a wrong address | The hiring team uses Correct email in the row's menu, until the candidate has an account. The earlier link then reads "This link is no longer in use" |
 
 Google Admin, Reporting, **Email Log Search** shows what the relay did with a message.
 

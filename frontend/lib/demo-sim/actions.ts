@@ -57,7 +57,7 @@ const CLOSED_NOTE: Record<Outcome, string> = {
 };
 
 /** Tell the candidate about the stage the application is in now. */
-function announce(draft: DemoState, application: Application): void {
+export function announce(draft: DemoState, application: Application): void {
   const job = findJob(draft, application.jobId);
   const company = findCompany(draft, job?.companyId);
   const candidate = findCandidate(draft, application.candidateId);

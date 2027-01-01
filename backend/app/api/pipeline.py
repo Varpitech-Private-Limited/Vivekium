@@ -192,9 +192,11 @@ async def resend_assessment_email(
 ) -> dict[str, bool]:
     """Send the assessment email again, to the same or a corrected address.
 
-    Only when it was not delivered and the candidate has not started (build
-    document 2026-12-27, section 10; owner 2026-12-30), at most once in 10
-    minutes. `assessment_invitations.resend_invitation` holds the rules."""
+    To the same address only when it was not delivered (owner 2026-12-30); to a
+    corrected one until the candidate has an account (change document
+    2026-12-31, section 11). Never once the candidate has started, and at most
+    once in 10 minutes. `assessment_invitations.resend_invitation` holds the
+    rules."""
     await _link_or_404(session, user, link_id)
     await job_access.require_route(session, user, caps.SEND_OUTREACH, {"link_id": link_id})
     try:
