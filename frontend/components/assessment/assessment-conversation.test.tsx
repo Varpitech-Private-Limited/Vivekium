@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ProctoringProvider } from "@/components/proctoring/proctoring-context";
 import { ApiError } from "@/lib/api";
-import { draftKey } from "@/lib/assessment/autosave";
+import { AUTOSAVE_DEBOUNCE_MS, draftKey } from "@/lib/assessment/autosave";
 import type {
   AnswerBehaviour,
   InterviewClock,
@@ -49,7 +49,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-import { AssessmentConversation, BOX_FULL, MAX_ANSWER, PREPARING, WAITING_POLL_MS } from "./assessment-conversation";
+import { AssessmentConversation, BOX_FULL, MAX_ANSWER, PREPARING, READY_HINT, WAITING_POLL_MS } from "./assessment-conversation";
 
 const LINK = "link-1";
 const START = `/api/v2/assessments/conversations/links/${LINK}/start`;
@@ -327,6 +327,91 @@ describe("respond", () => {
   });
 });
 
+describe("the keyboard and the screen reader", () => {
+  const held = () => {
+    let release: (next: InterviewOut) => void = () => undefined;
+    const base = apiPost.getMockImplementation()!;
+    apiPost.mockImplementation(async (path: string, body?: unknown) =>
+      path === RESPOND ? new Promise<InterviewOut>((resolve) => (release = resolve)) : base(path, body)
+    );
+    return (next: InterviewOut) => act(async () => release(next));
+  };
+  const typeAndSend = async () => {
+    const field = (await screen.findByLabelText("Your answer")) as HTMLTextAreaElement;
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: "My answer" } });
+    fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(calls(RESPOND)).toHaveLength(1));
+    return field;
+  };
+
+  it("keeps the box while the answer is on its way, read only, recording no key and sending nothing twice", async () => {
+    const bridge = fakeBridge();
+    server([interview()]);
+    const answer = held();
+    mount(bridge);
+    const field = await typeAndSend();
+    const keys = vi.mocked(bridge.hooks.onKeyDown).mock.calls.length;
+    expect(document.activeElement).toBe(field);
+    expect(field.readOnly).toBe(true);
+    expect(field.closest("[hidden]")).toBeNull();
+    fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Sending" }));
+    expect(calls(RESPOND)).toHaveLength(1);
+    expect(bridge.hooks.onKeyDown).toHaveBeenCalledTimes(keys);
+
+    // The next question is open at once: the box is the same one, and its focus counts for it.
+    vi.mocked(bridge.hooks.onFieldFocus).mockClear();
+    await answer(interview({ turn_seq: 5 }));
+    expect(document.activeElement).toBe(box());
+    expect(box().readOnly).toBe(false);
+    expect(bridge.hooks.onFieldFocus).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes to the words above Ready, not to the button, then to the box", async () => {
+    server([interview()]);
+    const answer = held();
+    mount();
+    await typeAndSend();
+    await answer(interview({ turn_seq: 5, awaiting_ready: true, messages: [{ speaker: "ai", kind: "question", text: "" }] }));
+    expect(document.activeElement?.textContent).toBe(READY_HINT);
+    apiPost.mockResolvedValue(interview({ turn_seq: 5, draft: "Kept" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ready" }));
+    await waitFor(() => expect(document.activeElement).toBe(box()));
+    expect(box().selectionStart).toBe(box().value.length);
+  });
+
+  it("goes to the end of the interview after the last answer", async () => {
+    server([interview()]);
+    const answer = held();
+    mount();
+    await typeAndSend();
+    await answer(interview({ status: "completed" }));
+    expect(document.activeElement?.textContent).toBe("Interview complete");
+  });
+
+  it("reads out a new question from a log that was there before it, and not the candidate's own words", async () => {
+    server([interview()]);
+    const answer = held();
+    mount();
+    await typeAndSend();
+    const log = screen.getByRole("log");
+    await answer(
+      interview({
+        turn_seq: 5,
+        messages: [
+          { speaker: "ai", kind: "question", text: "Tell us about the migration." },
+          { speaker: "candidate", kind: "answer", text: "My answer" },
+          { speaker: "ai", kind: "question", text: "What came next?" },
+        ],
+      })
+    );
+    expect(log.isConnected).toBe(true);
+    expect(log.textContent).toContain("What came next?");
+    expect(screen.getByTestId("answer-bubble").closest("[aria-live]")?.getAttribute("aria-live")).toBe("off");
+  });
+});
+
 describe("Ready and the time for the answer", () => {
   it("hides the question until Ready, then opens it with its time", async () => {
     const hidden = interview({
@@ -399,7 +484,7 @@ describe("waiting for the next question", () => {
     server([interview({ clock: clock(900, { paused: true, pause_reason: "warning" }) })]);
     mount();
     await screen.findByText("Paused while you read the warning");
-    expect((await screen.findByLabelText("Your answer") as HTMLTextAreaElement).disabled).toBe(true);
+    expect((await screen.findByLabelText("Your answer") as HTMLTextAreaElement).readOnly).toBe(true);
   });
 });
 
@@ -437,6 +522,32 @@ describe("reload", () => {
         text: "Draft",
       })
     );
+  });
+});
+
+describe("the last words before the page goes away", () => {
+  const kept = () => JSON.parse(window.localStorage.getItem(draftKey(LINK, TURN_KEY)) ?? "{}").text;
+
+  it.each([
+    ["the page reloads", () => window.dispatchEvent(new Event("pagehide"))],
+    ["the screen fails and is replaced", cleanup],
+  ])("are kept when %s", async (_name, leave) => {
+    server([interview()]);
+    mount();
+    fireEvent.change(await screen.findByLabelText("Your answer"), { target: { value: "Just typed" } });
+    leave();
+    expect(kept()).toBe("Just typed");
+  });
+
+  it("are kept while the answer is on its way", async () => {
+    window.localStorage.setItem(draftKey(LINK, TURN_KEY), JSON.stringify({ text: "Sent" }));
+    server([interview()]);
+    mount();
+    await waitFor(() => expect(box().value).toBe("Sent"));
+    apiPost.mockImplementation(() => new Promise(() => undefined));
+    fireEvent.click(sendButton());
+    await act(() => new Promise((resolve) => setTimeout(resolve, AUTOSAVE_DEBOUNCE_MS + 100)));
+    expect(kept()).toBe("Sent");
   });
 });
 

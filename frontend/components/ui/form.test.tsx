@@ -120,6 +120,19 @@ describe("FormField", () => {
     expect(screen.getByText("*").getAttribute("aria-hidden")).toBe("true");
   });
 
+  it("makes a div around several controls a named group, never a required one", () => {
+    render(
+      <FormField label="Experience in years" hint="At most five years." required>
+        <div>
+          <input id="exp-min" />
+        </div>
+      </FormField>
+    );
+    const group = screen.getByRole("group", { name: "Experience in years" });
+    expect(group.hasAttribute("aria-required")).toBe(false);
+    expect(group.getAttribute("aria-describedby")).toBe(screen.getByText("At most five years.").id);
+  });
+
   it("leaves a multi-control field alone rather than annotating the first one", () => {
     // An experience band is two boxes. Cloning onto whichever came first would
     // claim the error belongs to Min when it is about the pair.

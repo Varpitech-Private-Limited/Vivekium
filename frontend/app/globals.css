@@ -180,6 +180,11 @@
     scroll-padding-top: 6rem;
   }
 
+  /* A browser makes a fieldset as wide as its longest word: cut off on a phone. */
+  fieldset {
+    min-width: 0;
+  }
+
   /* On the demo host the demo's strip is part of the window's bottom edge:
      the page ends above it, and focus never lands behind it. */
   :root:has([data-demo-bar]) {

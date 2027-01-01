@@ -122,17 +122,14 @@ function page(rows: RankedCandidate[], over: Partial<RankedCandidatesResponse> =
 
 const ALL = (stage: string) => Boolean(stage);
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 beforeEach(() => {
   api.apiGet.mockReset();
   api.apiPost.mockReset();
   toastApi.toast.mockReset();
-  window.matchMedia = ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  })) as unknown as typeof window.matchMedia;
 });
 
 describe("the rows", () => {
@@ -190,6 +187,13 @@ describe("the rows", () => {
     expect(full.getAttribute("target")).toBe("_blank");
     expect(full.getAttribute("rel")).toBe("noopener");
     expect(full.getAttribute("href")).toBe("/org/jobs/j1/vhint/link?report=old-link");
+  });
+
+  it("names the resume link with the word it shows", async () => {
+    api.apiGet.mockResolvedValue(page([row({ full_name: "Mira" })]));
+    render(<CandidateRankingTable jobId="j1" canOpenResume />);
+    const link = await screen.findByRole("link", { name: "View the resume of Mira, opens in a new tab" });
+    expect(link.textContent).toBe("View");
   });
 
   it("opens a finished report in a new tab, like the resume", async () => {
@@ -268,13 +272,30 @@ describe("the rows", () => {
     await waitFor(() => expect(api.apiPost).toHaveBeenCalledWith("/api/v2/vhint/links/l-Ravi/retry"));
   });
 
-  it("is one card per candidate on a phone, with the same buttons", async () => {
-    window.matchMedia = ((query: string) => ({
-      matches: true,
-      media: query,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    })) as unknown as typeof window.matchMedia;
+  const listWidth = (width: number) =>
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly changed: (entries: { contentRect: { width: number } }[]) => void) {}
+        observe() {
+          this.changed([{ contentRect: { width } }]);
+        }
+        disconnect() {}
+      },
+    );
+
+  // 1020 is the 1366 by 768 laptop with the sidebar open (an owner decision), 934 a 1280 window.
+  it.each([1020, 1026])("is the table where its columns fit, %i px", async (width) => {
+    listWidth(width);
+    api.apiGet.mockResolvedValue(page([row({ full_name: "Asha" })]));
+    const { container } = render(<CandidateRankingTable jobId="j1" />);
+    await screen.findByText("Asha");
+    expect(container.querySelectorAll("thead th")).toHaveLength(7);
+    expect(container.querySelector("[data-card]")).toBeNull();
+  });
+
+  it.each([272, 474, 834, 934])("is one card per candidate where they do not, %i px, with the same buttons", async (width) => {
+    listWidth(width);
     api.apiGet.mockResolvedValue(page([row({ full_name: "Asha" })]));
     const { container } = render(<CandidateRankingTable jobId="j1" canMoveTo={ALL} />);
     await screen.findByText("Asha");

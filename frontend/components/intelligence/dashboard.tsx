@@ -36,7 +36,6 @@ function MetricRow({ metric, timezone, onOpen }: { metric: MetricCard; timezone:
       <div>
         <button
           type="button"
-          id={`measure-${metric.id}`}
           aria-haspopup="dialog"
           onClick={() => onOpen(metric.id)}
           className="group -my-2 inline-flex min-h-11 items-center gap-1 rounded py-2 text-left font-semibold underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

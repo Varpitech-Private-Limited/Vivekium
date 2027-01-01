@@ -134,6 +134,11 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
   const endRef = React.useRef<HTMLDivElement | null>(null);
   const micRef = React.useRef<MicButtonHandle | null>(null);
   const boxRef = React.useRef<HTMLTextAreaElement | null>(null);
+  // The words of the step that replaced the box: Ready, or the end.
+  const stepRef = React.useRef<HTMLHeadingElement | null>(null);
+  // Set when the candidate sends or presses Ready: the control they used goes
+  // away, and the keyboard follows to the next step.
+  const followFocus = React.useRef(false);
   // Whether the candidate has been in the box on this question, so its caret
   // is theirs and spoken words go there; before that they go to the end.
   const boxUsed = React.useRef(false);
@@ -247,7 +252,13 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
       return;
     }
     setDraft(restoredDraft(readDraft<Partial<ChatDraft>>(linkId, turnKey), serverDraft.current));
-    setFieldHooks(bridgeRef.current.fieldHooksFor(turnKey));
+    const hooks = bridgeRef.current.fieldHooksFor(turnKey);
+    setFieldHooks(hooks);
+    // A box that kept the keyboard from the last question gets no focus event.
+    if (boxRef.current !== null && document.activeElement === boxRef.current) {
+      boxUsed.current = true;
+      hooks.onFieldFocus();
+    }
   }, [linkId, setDraft, turnKey]);
 
   // The interview has ended: tell the shell once so monitoring stops.
@@ -263,6 +274,18 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
   React.useEffect(() => {
     endRef.current?.scrollIntoView?.({ behavior: "smooth", block: "end" });
   }, [interview?.messages.length, pending, waiting]);
+
+  // To the sentence above Ready, never to the button: a key meant for the last
+  // answer would start the next question's time.
+  React.useEffect(() => {
+    if (!followFocus.current || sending || readying) return;
+    const next = stepRef.current ?? boxRef.current;
+    if (next === null) return;
+    followFocus.current = false;
+    if (document.activeElement !== document.body) return;
+    next.focus({ preventScroll: true });
+    if (next === boxRef.current) next.setSelectionRange(next.value.length, next.value.length);
+  });
 
   const view = React.useRef({ interview, turnKey, answerable });
   view.current = { interview, turnKey, answerable };
@@ -298,6 +321,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
     if (behaviour) body.behaviour = behaviour;
 
     sendingRef.current = true;
+    followFocus.current = true;
     setSending(true);
     setPending(answer || null);
     setDraft(EMPTY);
@@ -362,6 +386,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
   /** Ready: the question opens and its time starts. */
   const openQuestion = async (): Promise<void> => {
     if (!interview || readying) return;
+    followFocus.current = true;
     setReadying(true);
     try {
       adopt(
@@ -506,7 +531,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
           {interview?.status === "terminated" ? (
             <Card className="shadow-card" data-testid="termination-notice">
               <CardContent className="p-8 text-center">
-                <h2 className="text-subheading font-semibold">This interview has ended</h2>
+                <h2 ref={stepRef} tabIndex={-1} className="text-subheading font-semibold outline-none">This interview has ended</h2>
                 <p className="mt-2 max-w-md text-pretty text-sm sm:mx-auto">
                   {interview.termination_message ??
                     "The interview was ended before its final question. The answers you had already sent were kept."}
@@ -522,7 +547,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                 <span className="grid h-14 w-14 place-items-center rounded-2xl bg-rating-1-bg text-rating-1">
                   <CheckCircle2 className="h-7 w-7" aria-hidden="true" />
                 </span>
-                <h2 className="mt-4 text-subheading font-semibold">Interview complete</h2>
+                <h2 ref={stepRef} tabIndex={-1} className="mt-4 text-subheading font-semibold outline-none">Interview complete</h2>
                 <p className="mt-1 max-w-sm text-pretty text-sm">
                   Your answers were saved and your report is being compiled.
                 </p>
@@ -535,15 +560,15 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
             <ResumeCode conversationId={interview.conversation_id} onResumed={adopt} />
           ) : interview && awaitingReady && !waiting ? (
             <div className="flex flex-col items-start gap-3" data-testid="ready-step">
-              <p className="text-sm">{READY_HINT}</p>
+              <p ref={stepRef} tabIndex={-1} className="text-sm outline-none">{READY_HINT}</p>
               <Button size="lg" className="px-6 font-semibold" disabled={readying || clockPaused} onClick={() => void openQuestion()}>
                 {READY_ACTION}
               </Button>
             </div>
           ) : interview && turnKey !== null && events && draft !== null ? (
             <div
-              className="chat-surface chat-composer space-y-3 rounded-3xl p-4 sm:p-5"
-              hidden={pending !== null}
+              // Out of sight while the answer is on its way, not `hidden`, which would drop the keyboard.
+              className={pending !== null ? "sr-only" : "chat-surface chat-composer space-y-3 rounded-3xl p-4 sm:p-5"}
             >
               {interview.turn_timing ? (
                 <AnswerTimer
@@ -573,12 +598,13 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                 ref={boxRef}
                 rows={5}
                 value={text}
-                disabled={inputDisabled}
+                readOnly={inputDisabled}
                 maxLength={MAX_ANSWER}
                 placeholder={micActive ? "Listening. Your words appear here." : "Type your answer"}
-                className="min-h-32 resize-y border-0 bg-transparent p-0 text-body leading-7 shadow-none focus-visible:ring-0"
+                className="min-h-32 resize-y border-0 bg-transparent p-0 text-body leading-7 shadow-none read-only:cursor-not-allowed read-only:opacity-50 focus-visible:ring-0"
                 onChange={(event) => onTyped(event.target.value, event.target.selectionEnd)}
                 {...events}
+                onKeyDown={inputDisabled ? undefined : events.onKeyDown}
                 onFocus={() => {
                   boxUsed.current = true;
                   events.onFocus();

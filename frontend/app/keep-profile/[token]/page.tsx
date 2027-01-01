@@ -16,7 +16,6 @@
 // the prompt and nothing about the rule.
 
 import * as React from "react";
-import Link from "next/link";
 import { useParams } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
@@ -83,7 +82,7 @@ export default function KeepProfilePage() {
                 </Button>
                 {error ? (
                   <Button asChild variant="outline">
-                    <Link href="/login?next=%2Fportal%2Fprofile">Sign in</Link>
+                    <a href="/login?next=%2Fportal%2Fprofile">Sign in</a>
                   </Button>
                 ) : null}
               </div>

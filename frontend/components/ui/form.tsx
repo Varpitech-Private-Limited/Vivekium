@@ -45,20 +45,22 @@ export function FormField({
   const hintId = `${base}-hint`;
   const errorId = `${base}-error`;
   const showHint = Boolean(hint) && !error;
+  const describedBy = [showHint ? hintId : null, error ? errorId : null].filter(Boolean).join(" ");
 
   // Only a single element child can carry the wiring. A fragment or a group of
   // controls (a pair of radios, a min/max row) is left alone rather than
-  // silently annotating whichever element happens to come first.
+  // silently annotating whichever element happens to come first. A plain div
+  // around several controls is a named group: `aria-required` means nothing there.
   const control = React.isValidElement(children)
     ? React.cloneElement(
         children as React.ReactElement<Record<string, unknown>>,
-        describe(children as React.ReactElement<Record<string, unknown>>, {
-          error: Boolean(error),
-          required: Boolean(required),
-          describedBy: [showHint ? hintId : null, error ? errorId : null]
-            .filter(Boolean)
-            .join(" "),
-        })
+        children.type === "div"
+          ? { role: "group", "aria-label": label, "aria-describedby": describedBy || undefined }
+          : describe(children as React.ReactElement<Record<string, unknown>>, {
+              error: Boolean(error),
+              required: Boolean(required),
+              describedBy,
+            })
       )
     : children;
 

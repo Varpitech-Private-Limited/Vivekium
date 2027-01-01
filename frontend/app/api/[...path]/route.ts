@@ -19,6 +19,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 import { isDemoHost } from "@/lib/demo-backend/runtime";
+import { backendOrigin } from "@/lib/public-read";
 
 // Never prerendered, never cached: this is a live pass-through carrying
 // per-user credentials, and a cached response would serve one user's data to
@@ -52,12 +53,6 @@ const STRIPPED_REQUEST_HEADERS = new Set([
   "upgrade",
   "content-length",
 ]);
-
-function backendOrigin(): string | null {
-  const raw = process.env.BACKEND_INTERNAL_URL;
-  if (!raw) return null;
-  return raw.replace(/\/+$/, "");
-}
 
 async function forward(request: NextRequest): Promise<Response> {
   // The demo answers its API in the browser (lib/demo-backend) and never

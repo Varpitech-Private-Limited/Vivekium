@@ -234,11 +234,28 @@ export function useAutosaveDraft({
     localTimer.current = window.setTimeout(() => {
       localTimer.current = null;
       const now = latest.current.value;
+      // Empty because it is being sent: kept until the server has it.
+      if (isEmptyDraft(now) && !latest.current.enabled) return;
       if (isEmptyDraft(now)) clearDraft(linkId, turnKey);
       else writeDraft(linkId, turnKey, now as ChatDraft);
       localCopy.current = isEmptyDraft(now) ? null : JSON.stringify(now);
     }, AUTOSAVE_DEBOUNCE_MS);
-  }, [linkId, turnKey, value]);
+  }, [enabled, linkId, turnKey, value]);
+
+  // The page goes away (a reload, a screen that failed): what the timer above
+  // had not written yet is written now.
+  React.useEffect(() => {
+    if (turnKey === null) return;
+    const keep = () => {
+      const now = latest.current.value;
+      if (now !== null && !isEmptyDraft(now) && JSON.stringify(now) !== localCopy.current) writeDraft(linkId, turnKey, now);
+    };
+    window.addEventListener("pagehide", keep);
+    return () => {
+      window.removeEventListener("pagehide", keep);
+      keep();
+    };
+  }, [linkId, turnKey]);
 
   // The server copy, at most once per interval, always the latest value.
   React.useEffect(() => {

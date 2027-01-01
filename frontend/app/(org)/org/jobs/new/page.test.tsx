@@ -4,6 +4,8 @@
 // page, and it never publishes. A JD the server returned from its template
 // carries a notice saying so until the recruiter edits it.
 
+import { readFileSync } from "node:fs";
+
 import * as React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -260,6 +262,10 @@ describe("Create Job", () => {
     render(<CreateJobPage />);
     expect(screen.queryByText(/Company Profile/)).toBeNull();
     expect(apiGet).not.toHaveBeenCalledWith("/companies/me/profile");
+  });
+
+  it("lets a level card shrink to a phone, which a fieldset does not by itself", () => {
+    expect(readFileSync("app/globals.css", "utf8")).toMatch(/\n {2}fieldset \{\s*min-width: 0;/);
   });
 
   it("offers exactly the five job levels, in order, each with its definition", () => {

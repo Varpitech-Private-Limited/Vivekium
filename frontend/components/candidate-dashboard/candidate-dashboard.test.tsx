@@ -408,7 +408,7 @@ describe("changing the job", () => {
     const { rerender } = render(<CandidateDashboard />);
     await waitFor(() => expect(answers.j1).toBeTruthy());
     await act(async () => answers.j1(rankedPage(ROWS)));
-    fireEvent.click(screen.getByRole("button", { name: "AI Match details for Asha Applied" }));
+    fireEvent.click(screen.getByRole("button", { name: /AI Match details for Asha Applied$/ }));
 
     nav.search = "job=j2";
     rerender(<CandidateDashboard />);
