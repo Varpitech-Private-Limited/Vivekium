@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import EmailTemplate
+from app.services.lifecycle_email import START_BUTTON
 
 _PLACEHOLDER_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}")
 
@@ -388,6 +389,13 @@ def text_to_html(body: str, company_name: str | None = None) -> str:
         if all(line.startswith(("- ", "* ")) for line in lines):
             items = "".join(f"<li>{inline(line[2:])}</li>" for line in lines)
             blocks.append(f'<ul style="margin:0 0 16px;padding-left:20px">{items}</ul>')
+            continue
+        if len(lines) == 2 and lines[0] == f"{START_BUTTON}:" and re.fullmatch(r"https?://\S+", lines[1]):
+            blocks.append(
+                f'<p style="margin:0 0 16px"><a href="{_html.escape(lines[1])}" '
+                f'style="display:inline-block;padding:12px 24px;border-radius:12px;background:{_VIOLET};'
+                f'color:#FFFFFF;font-weight:700;text-decoration:none">{START_BUTTON}</a></p>'
+            )
             continue
         content = "<br>".join(inline(line) for line in lines)
         blocks.append(f'<p style="margin:0 0 16px">{content}</p>')

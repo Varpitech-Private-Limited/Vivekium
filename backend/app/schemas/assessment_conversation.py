@@ -51,6 +51,9 @@ class InvitationResolveOut(BaseModel):
     #: this site, never an absolute URL: an open redirect in an emailed link is
     #: exactly the thing a phisher would want from this endpoint.
     redirect_to: str | None = None
+    #: The invited address in full. Only populated for `needs_auth`: the login
+    #: page fills it in, and Create your account locks it.
+    invited_email: str | None = None
     #: Masked, e.g. `as***@example.com`. Only populated for `wrong_account`, so
     #: the candidate can tell which of their addresses was invited.
     invited_email_masked: str | None = None

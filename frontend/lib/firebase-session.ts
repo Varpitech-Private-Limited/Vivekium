@@ -3,6 +3,7 @@
 import type { User as FirebaseUser } from "firebase/auth";
 
 import { ApiError, apiPost } from "@/lib/api";
+import { ALREADY_HAVE_ACCOUNT, type SignUpDetails } from "@/lib/candidate-account-rules";
 import type {
   AuthContextsResponse,
   AuthSession,
@@ -15,6 +16,20 @@ import { isContextsResponse } from "@/lib/types";
  * OR a multi-workspace identity that still needs `select-context`.
  */
 export type FirebaseExchangeResult = AuthSession | AuthContextsResponse;
+
+/** The server's answer when it needs one more thing: no account, no cookies. */
+export interface SignUpQuestion {
+  step: "mobile" | "confirm_mobile";
+}
+
+export function isSignUpQuestion(result: object): result is SignUpQuestion {
+  // A session carries `step: null`, so the value is tested, not the key.
+  return Boolean((result as Partial<SignUpQuestion>).step);
+}
+
+export const isAlreadyHaveAccount = (failure: unknown) =>
+  failure instanceof ApiError &&
+  (failure.detail as { detail?: unknown } | null)?.detail === ALREADY_HAVE_ACCOUNT;
 
 /**
  * The surfaces that may open a session. The purpose IS the portal: a
@@ -39,11 +54,13 @@ export { isContextsResponse };
  */
 export async function exchangeFirebaseSession(
   user: FirebaseUser,
-  purpose: ExchangePurpose
+  purpose: ExchangePurpose,
+  details: SignUpDetails = {}
 ): Promise<FirebaseExchangeResult> {
   return apiPost<FirebaseExchangeResult>("/auth/firebase/session", {
     id_token: await user.getIdToken(),
     captcha_purpose: purpose,
+    ...details,
   });
 }
 
@@ -181,7 +198,7 @@ export function friendlyAuthError(err: unknown): string | null {
       return "This account has been disabled. Contact your administrator.";
 
     case "auth/email-already-in-use":
-      return "An account with this email already exists. Sign in instead.";
+      return ALREADY_HAVE_ACCOUNT;
     case "auth/weak-password":
       return "Choose a password with at least 8 characters.";
 

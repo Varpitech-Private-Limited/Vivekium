@@ -209,6 +209,9 @@ export function deleteCandidate(draft: DemoState, candidateId: string): void {
   if (!candidate) return;
   const { name, email } = candidate.profile;
   draft.candidates = draft.candidates.filter((c) => c.id !== candidateId);
+  // The number goes with the account, so it may be used again.
+  const persona = draft.personas.find((item) => item.id === candidateId);
+  delete persona?.mobile;
   draft.applications = draft.applications.filter((a) => a.candidateId !== candidateId);
   draft.threads = draft.threads.filter((t) => t.candidateId !== candidateId);
   draft.notices = draft.notices.filter((n) => n.to !== candidateId);

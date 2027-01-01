@@ -4,20 +4,23 @@ import * as React from "react";
 import { Check, Eye, EyeOff } from "lucide-react";
 import {
   createUserWithEmailAndPassword,
+  isNewFirebaseUser,
   signInWithEmailAndPassword,
   signInWithPopup,
   updateProfile,
 } from "@/lib/firebase-auth";
 
 import { createCandidateGoogleProvider, firebaseAuth } from "@/lib/firebase";
+import { firebaseAttempt, useCandidateSignUp, useInvitation } from "@/lib/candidate-sign-up";
 import {
-  exchangeFirebaseSession,
   friendlyAuthError,
   isContextsResponse,
   selectContext,
   type FirebaseExchangeResult,
 } from "@/lib/firebase-session";
 import { useAuth } from "@/lib/auth-context";
+import { MOBILE_REFUSED, canonicalMobile } from "@/lib/candidate-account-rules";
+import { CandidateMobileSection, MobileField, UsernameNotice } from "@/components/candidate-sign-up-parts";
 import { ForgotPassword } from "@/components/forgot-password";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,6 +40,7 @@ export function ApplyAuth({ onAuthed }: { onAuthed: () => void }) {
   const [mode, setMode] = React.useState<Mode>("signin");
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
+  const [mobile, setMobile] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [showPassword, setShowPassword] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
@@ -77,6 +81,8 @@ export function ApplyAuth({ onAuthed }: { onAuthed: () => void }) {
     [onAuthed, setSession]
   );
 
+  const signUp = useCandidateSignUp(useInvitation(null), handleExchange);
+
   const run = (action: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
@@ -100,8 +106,8 @@ export function ApplyAuth({ onAuthed }: { onAuthed: () => void }) {
         firebaseAuth,
         createCandidateGoogleProvider()
       );
-      await handleExchange(
-        await exchangeFirebaseSession(credential.user, purpose)
+      await signUp.submit(
+        firebaseAttempt(credential.user, purpose, isNewFirebaseUser(credential))
       );
     });
   };
@@ -116,6 +122,10 @@ export function ApplyAuth({ onAuthed }: { onAuthed: () => void }) {
       setError(
         "Enter your name and use 8+ characters with uppercase, lowercase, and a number."
       );
+      return;
+    }
+    if (mode === "register" && !canonicalMobile(mobile)) {
+      setError(MOBILE_REFUSED);
       return;
     }
     run(async () => {
@@ -134,11 +144,31 @@ export function ApplyAuth({ onAuthed }: { onAuthed: () => void }) {
       if (mode === "register") {
         await updateProfile(credential.user, { displayName: name.trim() });
       }
-      await handleExchange(
-        await exchangeFirebaseSession(credential.user, purpose)
+      await signUp.submit(
+        firebaseAttempt(credential.user, purpose, mode === "register"),
+        mode === "register" ? { mobile: mobile.trim() } : {}
       );
     });
   };
+
+  if (signUp.question) {
+    return (
+      <div className="space-y-4">
+        <CandidateMobileSection
+          question={signUp.question}
+          busy={busy}
+          onAnswer={(details) => run(() => signUp.answer(details))}
+          onCorrect={signUp.correct}
+          onCancel={() => run(signUp.cancel)}
+        />
+        {error ? (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -201,7 +231,11 @@ export function ApplyAuth({ onAuthed }: { onAuthed: () => void }) {
             onChange={(event) => setEmail(event.target.value)}
             required
           />
+          {mode === "register" ? <UsernameNotice id="apply-username" /> : null}
         </div>
+        {mode === "register" ? (
+          <MobileField id="apply-mobile" value={mobile} disabled={busy} onChange={setMobile} />
+        ) : null}
         <div className="space-y-1">
           <Label htmlFor="apply-password">Password</Label>
           <div className="relative">

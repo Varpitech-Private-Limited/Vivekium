@@ -65,12 +65,51 @@ one link is re-pointed to the applicant (`rehome_sourced_link`, audited
 rows stay as history. Twenty-odd tables reference `candidates.id`, so a bulk
 merge on live data is erasure-grade risk for a problem one link solves.
 
-**Sign-in is Google or email and password, for every role.** Phone sign-in is
-removed (owner ruling); `users.phone` survives as contact data. Password
-recovery is Firebase's own reset email ("Forgot password" on the sign-in
-screens); Vivekium stores no password and runs no recovery flow of its own,
-and the screen answers the same sentence whether or not an account exists for
-the address, so it cannot be used to discover who has one.
+**One candidate, one account (owner 2026-12-31, section 11).** One email, one
+mobile number, one account. `services/candidate_signup.check` decides before a
+candidate `users` row exists, for Firebase and for the public demo:
+
+- **From an invitation the email is the invited one.** The page fills it in and
+  locks it; the exchange carries the signed token (`invite`) and refuses any
+  other address, password or Google. The token of a link whose application now
+  has another address makes no account.
+- **The mobile number is required.** Create your account asks for it; a Google
+  sign-in, on Login, Create your account or an application page, is asked next.
+  Until then the exchange answers `step: "mobile"`: no row and no cookies.
+  Nothing is sent to the number, and nobody is asked to prove it.
+- **One form for comparison:** `phone_numbers.canonical_mobile`. +91 98765
+  43210, 098765 43210 and 9876543210 are one number; another country's `+`
+  number stays as it is. Kept in `users.candidate_mobile`, unique among
+  candidates (`uq_users_candidate_mobile`, migration 0183).
+- **An email or a number that already has an account** makes no second one:
+  "You already have a Vivekium account. Please log in with your first email."
+  The address is never shown. The page removes the Firebase user it just made,
+  or signs an older one out.
+- **A number that differs from the resume's** (the invited application's, or
+  the record a verified address is about to claim) is questioned once: "Is this
+  number correct?" (`step: "confirm_mobile"`). The resume's number is never
+  shown. No question when the resume has none.
+- **The email cannot be changed** by the candidate, a company or the staff
+  console. A candidate who needs help writes to contact@vivekium.com. The
+  mobile number can be changed in Settings, under the same rule, and not cleared.
+- **Accounts from before 2026-12-31** are not blocked and not asked. The
+  migration gave each readable number to the oldest account that held it.
+
+The number belongs to the account: it is in the candidate's data copy, goes
+with the account, and is never put on the candidate record a company reads.
+
+**From the email to the interview (owner 2026-12-31, section 10).** The one
+button, "Start your conversation", opens the signed invitation. Signed out, it
+goes to Login, Candidate side, with the email filled in from the resolver's
+answer and never from a URL; signing in or creating an account returns to the
+invitation, which opens that job's assessment. When the account's record is not
+the one the company invited (a password account Firebase has not verified),
+that one application moves to it (`candidate_identity.claim_invited_link`,
+audited `candidate_link_rehomed`): holding the mailed link is the proof of the
+address. So the company's email log and messages show the link without its token.
+
+**Sign-in is Google or email and password for a candidate.** Phone sign-in is
+removed (owner ruling); `users.phone` survives as contact data.
 
 ---
 
@@ -274,7 +313,8 @@ fixed, formal corporate copy, never personalised.
   no numbers about the candidate, no em dash, no exclamation marks. A decision
   email (shortlist, rejection, hold, offer, closed role) is the decision, what
   happens next and the candidate portal link, within 120 words; others within
-  150. A rejection thanks the candidate, says "After careful consideration, we
+  150. The assessment invitation has one link, drawn as the button "Start your
+  conversation". A rejection thanks the candidate, says "After careful consideration, we
   will not be moving forward with your application.", wishes them well, and
   gives no reason. Subjects are specific and under 70 characters.
 - **Formal form (W-113).** Every email opens "Dear <name>," ("Dear Sir or

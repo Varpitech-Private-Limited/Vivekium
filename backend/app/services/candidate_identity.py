@@ -30,7 +30,8 @@ THE RULES, AND WHERE EACH ONE IS ENFORCED
   oldest, case-insensitively. Upload paths are recruiter actions, not sign-in,
   so they may match by email; what they match is never a signed-in read.
 * A sourced link converts to an application by RE-POINTING that one link
-  (`rehome_sourced_link`), never by merging candidate rows. Twenty-odd tables
+  (`rehome_sourced_link`, and `claim_invited_link` for the holder of its signed
+  invitation), never by merging candidate rows. Twenty-odd tables
   reference `candidates.id` (erasure's own enumeration), and a bulk merge on
   live data is erasure-grade risk for a problem one UPDATE solves.
 
@@ -202,6 +203,24 @@ async def find_canonical_by_email(
     ).scalars().first()
 
 
+async def oldest_unlinked(
+    session: AsyncSession, email: str | None, *, lock: bool = False
+) -> Candidate | None:
+    """The record a verified sign-in with this address claims, or None."""
+    address = normalise_email(email)
+    if address is None:
+        return None
+    query = (
+        select(Candidate)
+        .where(Candidate.user_id.is_(None), func.lower(Candidate.email) == address)
+        .order_by(Candidate.created_at, Candidate.id)
+        .limit(1)
+    )
+    return (
+        await session.execute(query.with_for_update() if lock else query)
+    ).scalars().first()
+
+
 async def link_on_sign_in(
     session: AsyncSession, user: User, identity: "FirebaseIdentity"
 ) -> Candidate:
@@ -233,20 +252,8 @@ async def link_on_sign_in(
     if existing is not None:
         return existing
 
-    address = normalise_email(identity.email)
-    if identity.email_verified and address is not None:
-        unlinked = (
-            await session.execute(
-                select(Candidate)
-                .where(
-                    Candidate.user_id.is_(None),
-                    func.lower(Candidate.email) == address,
-                )
-                .order_by(Candidate.created_at, Candidate.id)
-                .limit(1)
-                .with_for_update()
-            )
-        ).scalars().first()
+    if identity.email_verified:
+        unlinked = await oldest_unlinked(session, identity.email, lock=True)
         if unlinked is not None:
             unlinked.user_id = user.id
             await session.flush()
@@ -274,6 +281,57 @@ async def link_on_sign_in(
     session.add(created)
     await session.flush()
     return created
+
+
+async def claim_invited_link(
+    session: AsyncSession, user_id: uuid.UUID, link: JobCandidateLink
+) -> bool:
+    """Whether the invited application is this account's, taking it if it may.
+
+    The caller has checked that the account's address is the one the signed
+    invitation was mailed to. Holding that link is the proof of the address, so
+    a password account Firebase has not verified opens its own interview too.
+
+    The proof is for ONE application, so only that link moves (the rule of
+    `rehome_sourced_link`): the sourced record may hold another company's
+    applications, and a company that can read its own sent mail must not reach
+    them through it. Never taken: an application on a record somebody else has
+    signed in to, or a second one on a job this candidate is already on.
+    """
+    own = await resolve_candidate_id(session, user_id)
+    if own is None or link.candidate_id == own:
+        return own is not None
+    await session.refresh(link, with_for_update=True)
+    record = await session.get(Candidate, link.candidate_id)
+    if record is None or record.user_id is not None:
+        return False
+    already = await session.execute(
+        select(JobCandidateLink.id).where(
+            JobCandidateLink.job_id == link.job_id, JobCandidateLink.candidate_id == own
+        )
+    )
+    if already.first() is not None:
+        return False
+    previous = link.candidate_id
+    link.candidate_id = own
+    await session.flush()
+    await _audit_rehomed(session, link, previous=previous, actor_user_id=user_id)
+    return True
+
+
+async def _audit_rehomed(
+    session: AsyncSession, link: JobCandidateLink, *, previous: uuid.UUID,
+    actor_user_id: uuid.UUID | None,
+) -> None:
+    await audit(
+        session,
+        tenant_id=link.tenant_id,
+        actor_user_id=actor_user_id,
+        action=ACTION_LINK_REHOMED,
+        target_type="job_candidate_link",
+        target_id=link.id,
+        metadata={"from": str(previous), "to": str(link.candidate_id), "link": str(link.id)},
+    )
 
 
 async def rehome_sourced_link(
@@ -344,14 +402,5 @@ async def rehome_sourced_link(
     previous = link.candidate_id
     link.candidate_id = applicant.id
     await session.flush()
-    await audit(
-        session,
-        tenant_id=link.tenant_id,
-        actor_user_id=applicant.user_id,
-        action=ACTION_LINK_REHOMED,
-        target_type="job_candidate_link",
-        target_id=link.id,
-        metadata={"from": str(previous), "to": str(applicant.id),
-                  "link": str(link.id)},
-    )
+    await _audit_rehomed(session, link, previous=previous, actor_user_id=applicant.user_id)
     return link

@@ -16,7 +16,7 @@ vi.mock("@/lib/api", async () => ({
   ...http,
 }));
 const popup = vi.hoisted(() => vi.fn());
-vi.mock("firebase/auth", () => ({ signInWithPopup: popup }));
+vi.mock("firebase/auth", () => ({ signInWithPopup: popup, getAdditionalUserInfo: () => null }));
 vi.mock("@/lib/firebase", () => ({
   firebaseAuth: { name: "test-auth", signOut: vi.fn() },
   createCandidateGoogleProvider: () => ({}),

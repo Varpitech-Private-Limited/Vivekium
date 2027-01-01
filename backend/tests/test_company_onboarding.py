@@ -36,7 +36,14 @@ from app.models.enums import Role, UserStatus
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.schemas.auth import FirebaseSessionIn
-from app.services import company_onboarding, firebase_auth, razorpay, security_codes, security_email
+from app.services import (
+    company_onboarding,
+    firebase_auth,
+    phone_numbers,
+    razorpay,
+    security_codes,
+    security_email,
+)
 from app.services.firebase_auth import FirebaseIdentity
 from app.workers import dispatch
 from harness.tenant_cleanup import purge_tenants_sql
@@ -452,12 +459,12 @@ def test_onboarding_uses_its_own_plan_purchase_routes() -> None:
 
 
 def test_the_phone_is_stored_canonical() -> None:
-    assert company_onboarding.canonical_phone("98765 43210") == "+919876543210"
-    assert company_onboarding.canonical_phone("+44 20 7946 0958") == "+442079460958"
-    assert company_onboarding.canonical_phone("0 98765-43210") == "+919876543210"
+    assert phone_numbers.canonical_phone("98765 43210") == "+919876543210"
+    assert phone_numbers.canonical_phone("+44 20 7946 0958") == "+442079460958"
+    assert phone_numbers.canonical_phone("0 98765-43210") == "+919876543210"
     for bad in ("12345", "abc", "+0123456789"):
         with pytest.raises(ValueError):
-            company_onboarding.canonical_phone(bad)
+            phone_numbers.canonical_phone(bad)
 
 
 def test_the_onboarding_cookie_is_not_a_portal_session() -> None:

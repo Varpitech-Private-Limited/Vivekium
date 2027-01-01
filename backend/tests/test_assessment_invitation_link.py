@@ -20,6 +20,7 @@ fallthrough is exactly how "it just says something went wrong" happens.
 """
 from __future__ import annotations
 
+import inspect
 import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -28,7 +29,7 @@ import pytest
 
 from app.api.assessment_conversation import resolve_invitation
 from app.models.assessment import AssessmentConversation
-from app.models.candidate import JobCandidateLink
+from app.models.candidate import Candidate, JobCandidateLink
 from app.models.job import Job
 from app.models.tenant import Tenant
 from app.models.user import User
@@ -177,6 +178,8 @@ class _Result:
     def first(self):
         return self._value
 
+    scalar_one_or_none = first
+
 
 class _Session:
     """Serves `get` from a type-keyed table and `execute` from one queued row.
@@ -193,7 +196,10 @@ class _Session:
     async def get(self, model, _id):
         return self._rows.get(model)
 
-    async def execute(self, _statement):
+    async def execute(self, statement):
+        # "Which record is this account's?": the one the application is on.
+        if statement.column_descriptions[0]["entity"] is Candidate:
+            return _Result(self._rows[JobCandidateLink].candidate_id)
         return _Result(self._conversation)
 
 
@@ -435,3 +441,18 @@ async def test_every_state_carries_a_real_explanation() -> None:
             assert out.redirect_to is None, out.state
     # And the table itself has no empty entries.
     assert all(text.strip() for text in _INVITE_STATE_MESSAGES.values())
+
+
+def test_the_company_never_reads_the_link_back_from_its_sent_mail() -> None:
+    """Holding the link is the candidate's proof of their address, so the email
+    log shows the company its sent invitation without the token."""
+    token = assessment_invite.mint(link_id=uuid.uuid4(), email=INVITED)
+    body = f"Start your conversation:\nhttps://app.test{assessment_invite.invite_path(token)}\n\nLast date: today"
+    shown = assessment_invite.hide_link(body)
+    assert token not in shown
+    assert shown.endswith("/assessments/invite/(link hidden)\n\nLast date: today")
+
+    from app.api import conversations, emails
+
+    for route in (emails.list_email_log, conversations._to_message_out):
+        assert "assessment_invite.hide_link" in inspect.getsource(route)
