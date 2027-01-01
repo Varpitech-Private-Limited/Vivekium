@@ -46,9 +46,7 @@ async def world(candidate, monkeypatch):
 # ── The one switch, the words and the terms ──────────────────────────────────
 
 
-async def test_the_mic_is_offered_with_no_speech_service_configured(candidate, world, monkeypatch) -> None:
-    monkeypatch.setattr(get_settings(), "sarvam_api_key", "")
-    monkeypatch.setattr(get_settings(), "transcribe_streaming_enabled", False)
+async def test_the_mic_is_offered_with_no_speech_service_configured(candidate, world) -> None:
     with iw.client(candidate) as http:
         view = iw.ok(iw.Tab(http, world).start())
     assert view["voice_input_available"] is True
@@ -58,8 +56,6 @@ async def test_the_mic_is_offered_with_no_speech_service_configured(candidate, w
 
 async def test_the_switch_off_hides_the_mic_and_typing_goes_on(candidate, world, monkeypatch) -> None:
     monkeypatch.setattr(get_settings(), "voice_input_enabled", False)
-    monkeypatch.setattr(get_settings(), "sarvam_api_key", "sk_test_never_used")
-    monkeypatch.setattr(get_settings(), "transcribe_streaming_enabled", True)
     with iw.client(candidate) as http:
         tab = iw.Tab(http, world)
         view = iw.ok(tab.start())

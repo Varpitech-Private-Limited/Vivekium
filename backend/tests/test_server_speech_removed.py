@@ -1,13 +1,9 @@
 """What ended when the browser began to turn speech into text (owner,
 2027-01-01): the typed, voice or mixed flag on an answer, its own speaking
 time, the whole-answer rule with its typing timings, the review of spoken text
-with "Heard wrongly", and the spans a speech service was unsure of.
-
-The relay and stream routes themselves go in release 2
-(docs/operations/VOICE_RELEASE_2_REMOVAL.md). Until then `LEGACY_SPEECH` and
-`LEGACY_ROUTES` are the exact lists of what may still reach Sarvam or
-Transcribe, in the backend and the frontend: a new caller fails, and so does a
-listed one that is gone.
+with "Heard wrongly", the spans a speech service was unsure of, and, in release
+2, the speech services themselves: their routes, settings, secret,
+function and grants (docs/operations/VOICE_RELEASE_2_REMOVAL.md).
 """
 from __future__ import annotations
 
@@ -18,7 +14,8 @@ import pytest
 from app.core.config import Settings
 from app.services.miti import items
 from app.services.proctoring import catalog, phrasing, report
-from tests.removal_sweep import BACKEND, REPO, sweep
+from tests.removal_sweep import BACKEND, DEFAULT_ROOTS, REPO, sweep
+from tests.route_tree import mounted_routes
 
 #: The server half; `frontend/components/assessment/voice-sweep.test.ts` has
 #: the browser's own patterns.
@@ -72,49 +69,51 @@ GONE = {
 }
 
 
+#: The speech services, everywhere live code, configuration and infrastructure live.
 SPEECH_SERVICE = re.compile(
-    r"(?i:sarvam|transcribe[-_ ]?streaming|amazon transcribe|voice_stream|voice[-_]relay)|[\"']transcribe[\"']"
+    r"(?i:sarvam|amazon transcribe|transcribe[-_ ]?(?:streaming|region|language|monthly)|\"transcribe:"
+    r"|voice_stream|voice[-_]relay|voice_primary_provider|voice_provider_fallback|ai_opt_out_confirmed)"
+    r"|[\"']transcribe[\"']"
 )
-LIVE_ROOTS = (BACKEND / "app", BACKEND / "harness", BACKEND / "scripts", REPO / "frontend", REPO / ".env.example")
-#: Every live file that may still name a speech service, and why.
-LEGACY_SPEECH = {
-    "backend/app/api/assessment_voice.py": "the old stream and limit routes",
-    "backend/app/api/voice_relay.py": "the old relay routes",
-    "backend/app/schemas/assessment_voice.py": "what the old routes answer",
-    "backend/app/services/voice_relay.py": "Sarvam, for the old relay routes",
-    "backend/app/services/voice_stream.py": "Transcribe, for the old stream route",
-    "backend/app/main.py": "mounts the old routes",
-    "backend/app/core/config.py": "their settings",
-    ".env.example": "their settings",
-    "backend/app/services/assessment_conversation/voice_audio.py": "deletes the audio the relay held; sends none",
+#: Every file that may still name one, and why.
+SPEECH_EXEMPT = {
+    SELF: "names what it sweeps for",
+    BACKEND / "tests" / "test_second_voice_removed.py": "says why the second-voice check went",
+    BACKEND / "tests" / "test_video_interview_mode_removed.py": "says what that mode did",
+    BACKEND / "tests" / "test_voice_consent.py": "asserts the consent words name no such service",
+    REPO / "scripts" / "release" / "move_live.py": "a rollback to an older release leaves the deleted function out",
+    BACKEND / "tests" / "test_release_scripts.py": "proves that rollback",
 }
-LEGACY_ROUTES = {
-    ("POST", "/api/v2/assessments/conversations/{conversation_id}/voice/stream"),
-    ("POST", "/api/v2/assessments/conversations/{conversation_id}/voice/limit"),
-    ("POST", "/api/v2/assessments/conversations/{conversation_id}/voice/sessions/{session_id}/audio"),
-    ("GET", "/api/voice-relay/sessions/{session_id}/events"),
-}
+OLD_FILES = (
+    "app/services/voice_stream.py", "app/services/voice_relay.py", "app/api/assessment_voice.py",
+    "app/api/voice_relay.py", "app/schemas/assessment_voice.py", "app/scripts/voice_wer.py",
+)
 
 
-def test_only_the_listed_legacy_files_still_reach_a_speech_service() -> None:
-    hit = {line.split(":")[0].replace("\\", "/") for line in sweep(SPEECH_SERVICE, roots=LIVE_ROOTS)}
+def test_nothing_reaches_or_configures_a_speech_service() -> None:
+    hit = {line.split(":")[0].replace("\\", "/") for line in sweep(SPEECH_SERVICE, roots=DEFAULT_ROOTS)}
     # A frontend test names the services to assert that they are absent.
-    assert {path for path in hit if ".test." not in path} == set(LEGACY_SPEECH)
+    found = {path for path in hit if ".test." not in path}
+    assert found == {path.relative_to(REPO).as_posix() for path in SPEECH_EXEMPT}
 
 
-def test_the_old_speech_routes_are_exactly_the_listed_ones() -> None:
-    import importlib
+@pytest.mark.parametrize("sample", [
+    "SARVAM_API_KEY=", "Amazon Transcribe", "TRANSCRIBE_REGION", '"transcribe:StartStreamTranscriptionWebSocket"',
+    "voice_stream_per_minute", "/api/voice-relay/*", "voice_relay_only", "aws_ai_opt_out_confirmed",
+])
+def test_the_speech_pattern_matches_a_sample(sample: str) -> None:
+    assert SPEECH_SERVICE.search(sample)
 
-    from app.core.config import get_settings
 
-    stream, relay = (importlib.import_module(f"app.api.{name}") for name in ("assessment_voice", "voice_relay"))
-    mounted = [(stream.router, "/api/v2/assessments"), (relay.router, "/api/v2/assessments"),
-               (relay.relay_router, get_settings().voice_relay_path)]
-    found = {
-        (method, prefix + route.path)
-        for router, prefix in mounted for route in router.routes for method in route.methods
-    }
-    assert found == LEGACY_ROUTES
+def test_the_old_speech_files_routes_and_script_secret_are_gone() -> None:
+    from app.main import app
+
+    assert not [name for name in OLD_FILES if (BACKEND / name).exists()]
+    paths = [path for path, _, _ in mounted_routes(app.routes)]
+    assert len(paths) > 100
+    assert not [p for p in paths if "voice-relay" in p or "/voice/" in p]
+    # The shared sweep does not read PowerShell.
+    assert "SARVAM" not in (REPO / "scripts" / "load-secrets.ps1").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("concept", sorted(GONE))

@@ -44,11 +44,11 @@ No other workflow reaches production. The pilot pipeline and its Terraform (`inf
 
 ## Rollback
 
-`rollback.yml` takes a release name (empty means the one before the newest), reads its record and moves all five functions together, then tests the site and puts them back if it fails. It shares the release concurrency group, so it never interleaves with a release. The earlier web assets are still in the bucket, and the media task revision that `worker-long` names is kept (`skip_destroy`), so video processing keeps working after a rollback. The schema is not rolled back: migrations are additive. Getting data back is [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md).
+`rollback.yml` takes a release name (empty means the one before the newest), reads its record and moves every function together (a function deleted since is left out, `RETIRED` in `move_live.py`), then tests the site and puts them back if it fails. It shares the release concurrency group, so it never interleaves with a release. The earlier web assets are still in the bucket, and the media task revision that `worker-long` names is kept (`skip_destroy`), so video processing keeps working after a rollback. The schema is not rolled back: migrations are additive. Getting data back is [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md).
 
 ## Secrets
 
-Application secrets are SecureString parameters under `/vivekium/production/` (webhooks: `/vivekium/production/webhooks/`; the voice relay: `/vivekium/production/voice-relay/`, which holds only its copy of `SARVAM_API_KEY`), typed by the owner and read at cold start, one level deep: no function may read its path recursively. A new Sarvam key is written to both `SARVAM_API_KEY` parameters. Terraform never writes a value. Which are still missing on production is in [PRODUCTION_WIRING_AUDIT_2026-12-11.md](../history/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md).
+Application secrets are SecureString parameters under `/vivekium/production/` (webhooks: `/vivekium/production/webhooks/`), typed by the owner and read at cold start, one level deep: no function may read its path recursively. Terraform never writes a value. Which are still missing on production is in [PRODUCTION_WIRING_AUDIT_2026-12-11.md](../history/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md).
 
 The Cal.com webhook secret has its own script, `scripts/set-cal-webhook-secret.ps1`: it writes `CAL_WEBHOOK_SECRET` to the local `.env` and to Parameter Store without printing it. The api function reads it, so it is not under `webhooks/`. The webhook is `https://app.vivekium.com/api/v1/webhooks/cal`.
 
@@ -56,15 +56,7 @@ The Cal.com webhook secret has its own script, `scripts/set-cal-webhook-secret.p
 
 Decided, pending until the owner does it. Reasons: [SECURITY_HARDENING_2026-12-25.md](SECURITY_HARDENING_2026-12-25.md).
 
-1. **Before the release that narrows the voice relay's role:** copy the Sarvam key to the relay's own path, `/vivekium/production/voice-relay/SARVAM_API_KEY` (SecureString, the same value as `/vivekium/production/SARVAM_API_KEY`), without printing it. Until it exists the relay starts with no key, Sarvam refuses it and every mic session falls back to Amazon Transcribe (the `voice-provider-fallback` alarm fires).
-
-   ```powershell
-   $v = aws ssm get-parameter --name /vivekium/production/SARVAM_API_KEY --with-decryption --query Parameter.Value --output text --profile vivekium-admin --region ap-south-1
-   aws ssm put-parameter --name /vivekium/production/voice-relay/SARVAM_API_KEY --type SecureString --value $v --profile vivekium-admin --region ap-south-1 | Out-Null
-   Remove-Variable v
-   ```
-
-2. **Apply `infra/bootstrap`** ([AWS_BOOTSTRAP.md](AWS_BOOTSTRAP.md), plan then apply the saved file). The plan changes only the release role's `scoped-iam` policy (`iam:UpdateAssumeRolePolicy` removed) and its `guardrails` policy (new denies `NoTrustPolicyChanges`, `NoPublicFunctionUrls`, `OnlyCloudFrontMayInvoke`, `NoResourcePolicyGrants`, `NoDirectKeyGrants`, `NoAcls` (no bucket, object or object version ACL write on any bucket), `DataBucketAccessIsNotAReleaseResource`). After it, a change to a trust document, to the mail events key's policy, or to a data bucket's policy, ACL or public access block, is applied from the administrator profile, never by a release.
+1. **Apply `infra/bootstrap`** ([AWS_BOOTSTRAP.md](AWS_BOOTSTRAP.md), plan then apply the saved file). The plan changes only the release role's `scoped-iam` policy (`iam:UpdateAssumeRolePolicy` removed) and its `guardrails` policy (new denies `NoTrustPolicyChanges`, `NoPublicFunctionUrls`, `OnlyCloudFrontMayInvoke`, `NoResourcePolicyGrants`, `NoDirectKeyGrants`, `NoAcls` (no bucket, object or object version ACL write on any bucket), `DataBucketAccessIsNotAReleaseResource`). After it, a change to a trust document, to the mail events key's policy, or to a data bucket's policy, ACL or public access block, is applied from the administrator profile, never by a release.
 
 ## Mail events subscription
 

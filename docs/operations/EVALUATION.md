@@ -95,10 +95,6 @@ The best candidate is saved under `backend/app/evaluation/prompt_candidates/<pro
 
 `backend/app/evaluation/shadow_weights.py` fits a non-negative (monotone) logistic model from Yukti's five part values to recruiter decisions and reports the shares beside the owner's S-21 weights. It never affects ranking: it imports nothing from the product and nothing reaches it (tested). Below 50 decisions, or with one kind of decision only, it reports "not enough data". Yukti stores which parts were present, not their values, so it runs on fixtures until a writer records the values.
 
-## Recogniser word error rate
-
-`python -m app.scripts.voice_wer --manifest samples.json` gives per-sample and pooled word error rate (word-level Levenshtein after case folding and removing punctuation) of the recogniser's transcript against a person's reference. Every sample needs `consent: true` and a `consent_ref`; one without refuses the whole run and nothing is measured. The output carries ids and numbers, never transcript text.
-
 ## Drift check
 
 `backend/app/evaluation/drift/cases.json` holds 24 fixed synthetic answers (one per level, bucket and modality cell, written by `synthetic.py`). `python -m app.scripts.drift_check --record` grades them with the product grader (Miti's rubric judgement through the router) and stores `drift/stored_run.json`; `--check` re-grades and compares. The task `pickready.check_ai_drift` runs it weekly (Sundays 03:00 India time, `workers/schedule.py` and `infra/modules/schedules`), and does nothing until `AI_DRIFT_CHECK_ENABLED=true`. Agreement below `AI_DRIFT_AGREEMENT_THRESHOLD` (0.9), or no stored run, logs `ai.drift agreement=<value> threshold=<threshold>`. An ungraded case counts as a disagreement. No stored run exists yet: the lead records one with live keys.

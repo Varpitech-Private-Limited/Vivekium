@@ -18,6 +18,10 @@ from typing import Callable
 
 Aws = Callable[..., str]
 
+#: Functions a release deleted, still named in the records of older releases.
+#: A rollback to one of those leaves them out; any other unknown name is refused.
+RETIRED = frozenset({"voice-relay"})
+
 
 def aws_cli(*args: str) -> str:
     done = subprocess.run(["aws", *args], capture_output=True, text=True, check=False)
@@ -36,6 +40,9 @@ def point(aws: Aws, name: str, version: str) -> None:
 
 
 def move(functions: dict, target: dict, saved_path: str, aws: Aws = aws_cli, log=print) -> int:
+    for key in sorted((set(target) & RETIRED) - set(functions)):
+        log(f"::warning::{key} no longer exists and is left out")
+        target = {name: version for name, version in target.items() if name != key}
     unknown = sorted(set(target) - set(functions))
     if unknown:
         log(f"::error::no such function: {', '.join(unknown)}")

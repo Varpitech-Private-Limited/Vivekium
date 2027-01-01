@@ -182,8 +182,9 @@ class TurnTimingOut(BaseModel):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def speak(self) -> int:
-        """Read only by a page opened before the 2027-01-01 deploy; release 2
-        removes it. One window: speaking has the time typing has."""
+        """Read only by a page opened before the 2027-01-01 deploy; kept until
+        none is mid-interview (docs/operations/VOICE_RELEASE_2_REMOVAL.md).
+        One window: speaking has the time typing has."""
         return self.type
 
 

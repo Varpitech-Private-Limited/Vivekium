@@ -67,6 +67,13 @@ def test_a_partial_target_moves_only_those_functions(tmp_path):
     assert fake.live["vivekium-api"] == "7" and fake.live["vivekium-web"] == "5"
 
 
+def test_a_rollback_to_a_record_that_names_the_deleted_relay_moves_the_rest(tmp_path):
+    fake, said = FakeAws(), []
+    target = {**{k: "4" for k in FUNCTIONS}, "voice-relay": "4"}
+    assert move_live.move(FUNCTIONS, target, str(tmp_path / "s.json"), fake, log=said.append) == 0
+    assert set(fake.live.values()) == {"4"} and "voice-relay no longer exists" in said[0]
+
+
 def test_an_unknown_function_moves_nothing(tmp_path):
     fake = FakeAws()
     assert move_live.move(FUNCTIONS, {"nope": "1"}, str(tmp_path / "s.json"), fake, log=lambda *_: None) == 2

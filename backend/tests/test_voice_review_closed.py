@@ -2,10 +2,9 @@
 audio stored before is still purged.
 
 Until then an interview with a spoken answer waited in a review before it was
-graded. There is no review any more, so the sweep closes each open row, its
-voice is deleted and its grading is asked for once, with no manual step,
-whatever the old code left on the row. Real rows, a real store for the held
-chunks (DynamoDB Local) and the real sweep; object storage is a dictionary.
+graded. There is no review any more, so the sweep closes each open row and its
+grading is asked for once, with no manual step, whatever the old code left on
+the row. Real rows and the real sweep; object storage is a dictionary.
 """
 from __future__ import annotations
 
@@ -15,10 +14,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.core import kv
 from app.core.db import superadmin_scope
 from app.models.voice import VoiceAnswer, VoiceDeletion
-from app.services import assessment_media_retention, voice_relay
+from app.services import assessment_media_retention
 from app.services.assessment_conversation import turns, voice_audio
 from app.services.video import storage as video_storage
 from app.workers import dispatch as dispatch_mod
@@ -91,20 +89,17 @@ def _gradings(world: cw.World) -> int:
 
 
 @pytest.mark.parametrize("left", ["time_still_running", "time_passed", "line_being_heard_again"])
-async def test_an_open_review_is_closed_graded_once_and_its_voice_deleted(world, left) -> None:
+async def test_an_open_review_is_closed_and_graded_once(world, left) -> None:
     closes = NOW + timedelta(minutes=5) if left == "time_still_running" else NOW - timedelta(minutes=1)
     await _ended_in_review(
         world, review_opened_at=NOW - timedelta(minutes=5), review_closes_at=closes,
         rechecked=[{"ordinal": 2, "state": "rechecking"}] if left == "line_being_heard_again" else [],
     )
-    held = voice_relay.held_pk(str(world.conversation), 1)
-    await kv.set(held, "AAAA", 600, sk="0000000000001:000000")
     for _ in range(3):  # the sweep is at least once, and runs again on every deadline
         await asyncio.to_thread(reconcile_interviews)
     row = await _row(world)
-    assert row.deleted_at is not None and row.result == "deleted"
-    assert row.files["held_chunks_by_turn"]["1"] == 1
-    assert await kv.items_after(held, "", 10) == []
+    assert row.deleted_at is not None and row.result == "nothing_to_delete"
+    assert row.files["stored_objects"] == []
     assert _gradings(world) == 1
 
 

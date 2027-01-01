@@ -104,7 +104,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        # python: backend/ (api, voice-relay, workers, migrate). node: frontend/ (web).
+        # python: backend/ (api, workers, migrate). node: frontend/ (web).
         include:
           - image: python
             context: backend
@@ -466,7 +466,6 @@ jobs:
             [ "${resolved##*@}" = "$2" ] || { echo "::error::$1 runs ${resolved##*@}, expected $2"; exit 1; }
           }
           runs api "$PYTHON_DIGEST"
-          runs voice-relay "$PYTHON_DIGEST"
           runs worker "$PYTHON_DIGEST"
           runs worker-long "$PYTHON_DIGEST"
           runs web "$NODE_DIGEST"
