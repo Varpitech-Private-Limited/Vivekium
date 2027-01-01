@@ -381,8 +381,8 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
     }
   };
 
-  const onTyped = (next: string) => {
-    marks.current = editMarks(draftRef.current?.text ?? "", next, marks.current);
+  const onTyped = (next: string, caret: number) => {
+    marks.current = editMarks(draftRef.current?.text ?? "", next, marks.current, caret);
     setDraft({ text: next });
   };
 
@@ -577,7 +577,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                 maxLength={MAX_ANSWER}
                 placeholder={micActive ? "Listening. Your words appear here." : "Type your answer"}
                 className="min-h-32 resize-y border-0 bg-transparent p-0 text-body leading-7 shadow-none focus-visible:ring-0"
-                onChange={(event) => onTyped(event.target.value)}
+                onChange={(event) => onTyped(event.target.value, event.target.selectionEnd)}
                 {...events}
                 onFocus={() => {
                   boxUsed.current = true;
@@ -613,7 +613,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                     size="sm"
                     className="rounded-full"
                     disabled={inputDisabled || text === ""}
-                    onClick={() => onTyped("")}
+                    onClick={() => onTyped("", 0)}
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                     Clear

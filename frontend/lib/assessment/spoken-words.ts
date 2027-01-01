@@ -54,17 +54,20 @@ export function addWords(
   };
 }
 
-/** The marks after the candidate edited the box from `before` to `after`. */
-export function editMarks(before: string, after: string, marks: Marks): Marks {
+/** The marks after the candidate edited the box from `before` to `after`. The
+ *  `caret` stands where the edit ended, which alone tells a space typed before
+ *  a space from one typed after it. */
+export function editMarks(before: string, after: string, marks: Marks, caret: number): Marks {
   if (before === after) return marks;
-  let from = 0;
-  while (from < Math.min(before.length, after.length) && before[from] === after[from]) from += 1;
+  const shorter = Math.min(before.length, after.length);
   let same = 0;
   while (
-    same < Math.min(before.length, after.length) - from &&
+    same < Math.min(shorter, after.length - caret) &&
     before[before.length - 1 - same] === after[after.length - 1 - same]
   )
     same += 1;
+  let from = 0;
+  while (from < shorter - same && before[from] === after[from]) from += 1;
   const to = before.length - same;
   const shift = after.length - before.length;
   // Typing exactly at a point pushes it along, so speech carries on after it.

@@ -17,8 +17,11 @@ function box(text: string, at = text.length, max = MAX) {
       marks = next.marks;
       return self;
     },
-    type(after: string) {
-      marks = editMarks(self.text, after, marks);
+    /** `caret` is where the edit ended; left out, the end of what differs. */
+    type(after: string, caret?: number) {
+      let same = 0;
+      while (same < Math.min(self.text.length, after.length) && self.text.at(-1 - same) === after.at(-1 - same)) same += 1;
+      marks = editMarks(self.text, after, marks, caret ?? after.length - same);
       self.text = after;
       return self;
     },
@@ -62,6 +65,17 @@ describe("spoken words in the box", () => {
     expect(b.type("The whole team met. We moved the queue").hear("today", true).text).toBe(
       "The whole team met. We moved the queue today"
     );
+  });
+
+  it("carries on after a word typed at the speaking point, one key at a time", () => {
+    const b = box("I chose because it is fast.", 7).hear("PostgreSQL", true);
+    for (let typed = 1; typed <= 3; typed += 1) {
+      b.type(`I chose PostgreSQL${" 17".slice(0, typed)} because it is fast.`, 18 + typed);
+    }
+    expect(b.hear("on Kubernetes", true).text).toBe("I chose PostgreSQL 17 on Kubernetes because it is fast.");
+    // And back again, with Backspace beside a space.
+    b.type("I chose PostgreSQL 17 on because it is fast.", 24);
+    expect(b.hear("AWS", true).text).toBe("I chose PostgreSQL 17 on AWS because it is fast.");
   });
 
   it("never repeats words the candidate corrected while they were being heard", () => {

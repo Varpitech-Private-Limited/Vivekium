@@ -521,6 +521,14 @@ describe("the mic", () => {
     expect(box().value).toBe("Again");
   });
 
+  it("leaves the caret in the box when the mic is clicked, so the next key is typed", async () => {
+    speech();
+    server([withVoice()]);
+    mount();
+    // False: the press did not take the focus.
+    expect(fireEvent.mouseDown(await screen.findByTestId("mic-button"))).toBe(false);
+  });
+
   it("carries on by itself when the browser ends its session, repeating nothing", async () => {
     const voice = speech();
     server([withVoice()]);

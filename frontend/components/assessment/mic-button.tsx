@@ -185,6 +185,9 @@ export const MicButton = React.forwardRef<MicButtonHandle, Props>(function MicBu
         title={label}
         aria-pressed={listening}
         disabled={phase === "off" || phase === "stopping" || (disabled && !listening)}
+        // A click leaves the caret in the answer box, so the next key is typed
+        // there and a space does not press the mic again.
+        onMouseDown={(event) => event.preventDefault()}
         onClick={listening ? stop : start}
         data-testid="mic-button"
         data-phase={phase}
