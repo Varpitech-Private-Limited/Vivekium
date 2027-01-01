@@ -1,4 +1,4 @@
-/** Mirrors schemas/admin.INDUSTRY_CHOICES, the API is the source of truth. */
+/** Mirrors `Industry` in backend/app/schemas/admin.py, the API is the source of truth. */
 export const INDUSTRIES = [
   "Technology",
   "Finance",

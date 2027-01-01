@@ -34,8 +34,9 @@ ENV PYTHONUNBUFFERED=1 \
 # health probing. Neither pulls in a compiler. The upgrade takes security
 # fixes the base image has not picked up yet; the release refuses a fixable
 # HIGH finding. curl is also what lambda-adapter-gate.sh registers with.
+# libfribidi0: Pillow joins Indian and Arabic letters in the V-HINT PDF with it.
 RUN apt-get update && apt-get upgrade -y \
-    && apt-get install -y --no-install-recommends libpq5 curl \
+    && apt-get install -y --no-install-recommends libpq5 curl libfribidi0 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -43,6 +44,9 @@ WORKDIR /app
 COPY --from=builder /wheels /wheels
 RUN pip install --no-index --find-links=/wheels /wheels/* \
     && rm -rf /wheels
+
+# Without the library above the PDF is only logged as unshaped, so the build fails here.
+RUN python -c "from PIL import features; assert features.check('raqm'), 'Pillow cannot shape letters'"
 
 # The Lambda Web Adapter turns a function invocation into an HTTP request to
 # uvicorn. Lambda starts everything in /opt/extensions in every function that

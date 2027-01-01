@@ -99,12 +99,13 @@ def test_the_sweep_actually_finds_redis_clients() -> None:
     the session store, every run-status poll and the proctoring state go
     through (since 2026-09-24 they share it rather than each building their
     own, so the floor moved from five to four with that reason; to three on
-    2026-12-03, when the erasure purge moved to DynamoDB, task 3.4(a)). The
+    2026-12-03, when the erasure purge moved to DynamoDB, task 3.4(a); to two on
+    2027-01-01, when the finished `scripts/validate_stack.py` was deleted). The
     rate limits and the web-search breaker left Redis in task 3.4(c); the
     sweep in `test_rate_limit.py` keeps them off it.
     """
     sites = _client_sites()
-    assert len(sites) >= 3, f"only {sorted(sites)} matched; the sweep is broken"
+    assert len(sites) >= 2, f"only {sorted(sites)} matched; the sweep is broken"
     assert "core/redis_loop.py" in sites
 
 

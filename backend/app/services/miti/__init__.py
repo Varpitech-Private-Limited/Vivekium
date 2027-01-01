@@ -1,7 +1,7 @@
 """Miti's scoring pipeline (spec-doc5 §A.3, Runbook §56 stages 2-6).
 
     claims          NORMALISE & EXTRACT   claim extraction, materiality
-    tiering         EVIDENCE TIERING      tier, provenance, independence, decay
+    tiering         EVIDENCE TIERING      which independent speaker a source is
     dimensions      DIMENSION EVALUATORS  five, isolated, rubric-anchored
     triangulation   TRIANGULATION         contradictions, benign explanations
     aggregation     AGGREGATION           deterministic arithmetic, no model
