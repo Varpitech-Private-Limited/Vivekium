@@ -214,10 +214,21 @@ async def resolve_invitation(
             signed_in_email=signed_in_email,
             message=(
                 "This invitation was sent to a different email address. Sign "
-                "out and sign back in with the account it was sent to."
+                "out, then sign in with that address. If your Vivekium account "
+                "uses another email, ask the hiring team to change the email on "
+                "the invitation to the one you sign in with."
             ),
             **context,
         )
+
+    # The holder of the signed link, signed in with the address it was mailed
+    # to, owns this application even when the account has another record (a
+    # password account Firebase has not verified links to nothing by email).
+    # From here on `link` is the application this person has on the job.
+    opened = await candidate_identity.claim_invited_link(session, account, link)
+    if opened is None:
+        return _invite_out("gone", **context)
+    link = opened
 
     conversation = (
         await session.execute(
@@ -251,12 +262,6 @@ async def resolve_invitation(
     started = conversation.started_at is not None
     if not started and (job.closed_at or job.archived_at):
         return _invite_out("window_closed", **context)
-
-    # The holder of the signed link, signed in with the address it was mailed
-    # to, owns this application even when the account has another record (a
-    # password account Firebase has not verified links to nothing by email).
-    if not await candidate_identity.claim_invited_link(session, account, link):
-        return _invite_out("gone", **context)
 
     # REMOVED 2026-09-24: the six-month classification that explained a
     # returning candidate's earlier report. Nothing is portable between jobs, so

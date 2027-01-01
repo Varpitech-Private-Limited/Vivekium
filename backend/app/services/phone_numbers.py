@@ -9,9 +9,11 @@ import re
 
 __all__ = ["canonical_mobile", "canonical_phone"]
 
-# Spaces, dashes, brackets and dots, and the invisible marks a number carries
+# Spaces, dashes and dots, and the invisible marks a number carries
 # when it is pasted from a phone's contacts.
-_SEPARATORS = re.compile(r"[\s\-().\u200b-\u200f\u2010-\u2015\u202a-\u202e\u2060-\u2069\ufeff]")
+_SEPARATORS = re.compile(r"[\s\-.\u200b-\u200f\u2010-\u2015\u202a-\u202e\u2060-\u2069\ufeff]")
+# "+44 (0) 7911 123456": the zero is for calls inside the country only.
+_TRUNK_ZERO = re.compile(r"^((?:\+|00)[0-9]{1,3})\(0\)")
 _E164 = re.compile(r"\+[1-9][0-9]{7,14}")
 _INDIAN_MOBILE = re.compile(r"[6-9][0-9]{9}")
 
@@ -28,7 +30,9 @@ def canonical_phone(value: str) -> str:
     # ASSUMPTION: the customers are Indian entities (2026-09-10), so a number
     # typed without a country code is read as an Indian mobile. Every other
     # country is accepted with its `+` code.
-    raw = _SEPARATORS.sub("", value or "")
+    raw = _SEPARATORS.sub("", value or "").replace("\uff0b", "+")
+    raw = re.sub(r"^tel:", "", raw, flags=re.IGNORECASE).rstrip(",;:")
+    raw = re.sub(r"[()]", "", _TRUNK_ZERO.sub(r"\1", raw))
     if raw.startswith("00"):
         raw = "+" + raw[2:]
     if not raw.startswith("+"):

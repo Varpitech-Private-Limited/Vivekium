@@ -55,6 +55,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.security import _ORG_ROLES
+from app.models.assessment import AssessmentConversation
 from app.models.candidate import Candidate, JobCandidateLink, Profile
 from app.models.conversation import Conversation
 from app.models.enums import PipelineStatus, UserStatus
@@ -71,6 +72,7 @@ logger = logging.getLogger(__name__)
 #: `audit_log`; named here so a test can look for exactly them.
 ACTION_CANDIDATE_LINKED = "candidate_linked"
 ACTION_LINK_REHOMED = "candidate_link_rehomed"
+ACTION_APPLICATIONS_JOINED = "candidate_applications_joined"
 
 #: The sentence a signed-in person with no candidate record reads. Unchanged
 #: from the portal resolver it replaces, so no screen's copy moves.
@@ -103,6 +105,18 @@ def normalise_email(email: str | None) -> str | None:
         return None
     cleaned = email.strip().lower()
     return cleaned or None
+
+
+def proves_address(user: User, proof: dict[str, Any] | None) -> bool:
+    """Whether this sign-in (`login_context.proof_of`) proves the account's own
+    address: verified by Firebase, and the same address. An account is opened
+    by its Firebase id as well, and that identity may carry another address."""
+    address = normalise_email((proof or {}).get("email"))
+    return (
+        address is not None
+        and bool((proof or {}).get("email_verified"))
+        and address == normalise_email(user.email)
+    )
 
 
 async def company_account_email(
@@ -236,9 +250,9 @@ async def link_on_sign_in(
     1. A record already linked to the user is returned untouched. That makes
        the call idempotent, so it runs on EVERY candidate sign-in and also
        repairs an account whose record an administrator erased.
-    2. Otherwise, and ONLY when Firebase says the address is verified, the
-       OLDEST unlinked record carrying that address (case-insensitive) is
-       linked and the link is audited. That is the recruiter-sourced person
+    2. Otherwise, and ONLY when the identity proves the account's own address
+       (`proves_address`), the OLDEST unlinked record carrying that address
+       (case-insensitive) is linked and the link is audited. That is the recruiter-sourced person
        signing in for the first time and finding their own history.
     3. Otherwise a fresh record is created. An unverified identity whose address
        matches a sourced record lands here too, deliberately: it is linked to
@@ -250,6 +264,9 @@ async def link_on_sign_in(
     written here would record an agreement that never happened; the Stage A
     items are stamped where they are shown (PUT /portal/me/profile-form).
     """
+    proven = proves_address(
+        user, {"email": identity.email, "email_verified": identity.email_verified}
+    )
     existing = (
         await session.execute(
             select(Candidate)
@@ -259,12 +276,12 @@ async def link_on_sign_in(
         )
     ).scalars().first()
     if existing is not None:
-        if identity.email_verified:
+        if proven:
             await _attach_all(session, user, existing)
         return existing
 
-    if identity.email_verified:
-        unlinked = await oldest_unlinked(session, identity.email, lock=True)
+    if proven:
+        unlinked = await oldest_unlinked(session, user.email, lock=True)
         if unlinked is not None:
             unlinked.user_id = user.id
             await session.flush()
@@ -320,70 +337,135 @@ async def open_to_company(
 
 async def move_company_rows(
     session: AsyncSession, *, tenant_id: uuid.UUID, source_id: uuid.UUID, target_id: uuid.UUID,
-    links: tuple[Any, ...] = (),
+    links: tuple[Any, ...] = (), everything: bool = True,
 ) -> tuple[set[uuid.UUID], list[Any]]:
     """Move what ONE company holds on a person from one record to another: its
-    applications (those matching `links`), the resumes they use and its message
-    threads. Returns the applications moved, and the resumes as (id, created_at).
+    applications (those matching `links`), the resumes they use, the mail and
+    updates about them, and the search text cut from them, so an erasure of the
+    target finds all of it. Returns the applications moved, and the resumes as
+    (id, created_at).
+
+    What names no application (message threads, other resumes, other mail) goes
+    too when `everything` is asked and no application of this company stays
+    behind. Otherwise it may be about somebody else, and only the threads about
+    a moved job go.
 
     An application on a job the target is already on stays, and its resume with
     it. Nothing of another company is read or moved.
     """
-    uploaded = (Profile.candidate_id == source_id, Profile.source_tenant_id == tenant_id)
-    # First, while this company's application still lets it see the old record.
+    mine = (JobCandidateLink.tenant_id == tenant_id, JobCandidateLink.candidate_id == source_id)
+    other = aliased(JobCandidateLink)
+    moving = (
+        await session.execute(
+            select(JobCandidateLink.id, JobCandidateLink.job_id, JobCandidateLink.profile_id).where(
+                *mine, *links,
+                ~select(other.id)
+                .where(other.job_id == JobCandidateLink.job_id, other.candidate_id == target_id)
+                .correlate(JobCandidateLink)
+                .exists(),
+            )
+        )
+    ).all()
+    if not moving:
+        return set(), []
+    moved = {row.id for row in moving}
+    staying = (
+        await session.execute(
+            select(JobCandidateLink.profile_id).where(*mine, JobCandidateLink.id.not_in(moved))
+        )
+    ).scalars().all()
+    rest = everything and not staying
+    used = {row.profile_id for row in moving if row.profile_id} - set(staying)
+    resumes = (
+        await session.execute(
+            select(Profile.id, Profile.created_at).where(
+                Profile.candidate_id == source_id, Profile.source_tenant_id == tenant_id,
+                *(() if rest else (Profile.id.in_(used),)),
+            )
+        )
+    ).all()
+    texts = [row.id for row in resumes]
+    # Before the applications go, while they still let the company see the record.
     await session.execute(
         update(Candidate)
-        .where(Candidate.id == source_id, Candidate.main_profile_id.in_(select(Profile.id).where(*uploaded)))
+        .where(Candidate.id == source_id, Candidate.main_profile_id.in_(texts))
         .values(main_profile_id=None)
         .execution_options(synchronize_session="fetch")
     )
-    other = aliased(JobCandidateLink)
-    moved = set(
-        (
-            await session.execute(
-                update(JobCandidateLink)
-                .where(
-                    JobCandidateLink.tenant_id == tenant_id,
-                    JobCandidateLink.candidate_id == source_id,
-                    *links,
-                    ~select(other.id)
-                    .where(other.job_id == JobCandidateLink.job_id, other.candidate_id == target_id)
-                    .correlate(JobCandidateLink)
-                    .exists(),
-                )
-                .values(candidate_id=target_id, assessment_email=None)
-                .returning(JobCandidateLink.id)
-                .execution_options(synchronize_session="fetch")
-            )
-        ).scalars()
+    await session.execute(
+        update(JobCandidateLink)
+        .where(JobCandidateLink.id.in_(moved))
+        .values(candidate_id=target_id, assessment_email=None)
+        .execution_options(synchronize_session="fetch")
     )
-    if not moved:
-        return moved, []
-    resumes = (
-        await session.execute(
-            update(Profile)
-            .where(
-                *uploaded,
-                # A resume a remaining application still uses stays with it.
-                ~select(JobCandidateLink.id)
-                .where(
-                    JobCandidateLink.profile_id == Profile.id,
-                    JobCandidateLink.candidate_id == source_id,
-                )
-                .correlate(Profile)
-                .exists(),
-            )
-            .values(candidate_id=target_id)
-            .returning(Profile.id, Profile.created_at)
-            .execution_options(synchronize_session="fetch")
-        )
-    ).all()
+    await session.execute(
+        update(Profile)
+        .where(Profile.id.in_(texts))
+        .values(candidate_id=target_id)
+        .execution_options(synchronize_session="fetch")
+    )
     await session.execute(
         update(Conversation)
-        .where(Conversation.tenant_id == tenant_id, Conversation.candidate_id == source_id)
+        .where(
+            Conversation.tenant_id == tenant_id, Conversation.candidate_id == source_id,
+            *(() if rest else (Conversation.job_id.in_([row.job_id for row in moving]),)),
+        )
         .values(candidate_id=target_id)
     )
+    params = {
+        "source": source_id, "target": target_id, "tenant": tenant_id, "rest": rest,
+        "moved": list(moved), "texts": [*moved, *texts],
+    }
+    for table in ("email_log", "candidate_updates"):
+        await session.execute(
+            text(
+                f"UPDATE {table} SET candidate_id = :target "
+                "WHERE candidate_id = :source AND tenant_id = :tenant AND (job_candidate_link_id "
+                " = ANY(:moved) OR (:rest AND job_candidate_link_id IS NULL))"
+            ),
+            params,
+        )
+    if rest:
+        await session.execute(
+            text(
+                "UPDATE mailbox_messages SET candidate_id = :target "
+                "WHERE candidate_id = :source AND tenant_id = :tenant"
+            ),
+            params,
+        )
+    await session.execute(
+        text(
+            "UPDATE context_chunks SET acl_candidate_id = :target "
+            "WHERE acl_candidate_id = :source AND source_id = ANY(:texts)"
+        ),
+        params,
+    )
     return moved, list(resumes)
+
+
+async def discard_emptied(session: AsyncSession, record_id: uuid.UUID) -> None:
+    """Delete a record nobody signs in to once nothing of any company is on it.
+
+    The caller holds the row locked and can see every company's rows: a bypass
+    session, or the one company that owns an unlinked record (no other company
+    can see it, so none can have put anything on it).
+    """
+    # Every foreign key to `candidates`, asked of the database itself, so a table
+    # added later is never forgotten.
+    holders = await session.execute(
+        text(
+            "SELECT k.conrelid::regclass::text, quote_ident(a.attname) FROM pg_constraint k "
+            "JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] "
+            "WHERE k.confrelid = 'candidates'::regclass AND k.contype = 'f'"
+        )
+    )
+    used = " OR ".join(
+        f"EXISTS (SELECT 1 FROM {table} r WHERE r.{column} = c.id)" for table, column in holders
+    )
+    await session.execute(
+        text(f"DELETE FROM candidates c WHERE c.id = :id AND c.user_id IS NULL AND NOT ({used})"),
+        {"id": record_id},
+    )
 
 
 async def _take_over(
@@ -395,8 +477,15 @@ async def _take_over(
     decided that the address is proven, or for which company it is.
 
     The record is locked and read again, so an address the hiring team corrects
-    at the same moment is not followed here.
+    at the same moment is not followed here. Applications are locked before
+    their record everywhere (`assessment_invitations.resend_invitation`).
     """
+    held = [JobCandidateLink.candidate_id == source_id]
+    if tenant_id is not None:
+        held.append(JobCandidateLink.tenant_id == tenant_id)
+    await session.execute(
+        select(JobCandidateLink.id).where(*held).order_by(JobCandidateLink.id).with_for_update()
+    )
     source = (
         await session.execute(
             select(Candidate)
@@ -419,21 +508,15 @@ async def _take_over(
             .order_by(JobCandidateLink.tenant_id)
         )
     ).scalars().all()
+    moved_any = False
     for company in companies:
         moved, _ = await move_company_rows(
             session, tenant_id=company, source_id=source.id, target_id=own.id, links=(for_address,)
         )
         if not moved:
             continue
+        moved_any = True
         await open_to_company(session, own, company)
-        for table in ("email_log", "candidate_updates"):
-            await session.execute(
-                text(
-                    f"UPDATE {table} SET candidate_id = :own "
-                    "WHERE candidate_id = :source AND job_candidate_link_id = ANY(:moved)"
-                ),
-                {"own": own.id, "source": source.id, "moved": list(moved)},
-            )
         for link_id in sorted(moved):
             await audit(
                 session,
@@ -444,6 +527,8 @@ async def _take_over(
                 target_id=link_id,
                 metadata={"from": str(source.id), "to": str(own.id), "link": str(link_id)},
             )
+    if moved_any:
+        await discard_emptied(session, source.id)
 
 
 async def _attach_all(session: AsyncSession, user: User, own: Candidate) -> None:
@@ -474,8 +559,8 @@ async def _attach_all(session: AsyncSession, user: User, own: Candidate) -> None
 
 async def claim_invited_link(
     session: AsyncSession, user: User, link: JobCandidateLink
-) -> bool:
-    """Whether the invited application is this account's, taking it if it may.
+) -> JobCandidateLink | None:
+    """The application this invitation opens for this account, or None.
 
     The caller has checked that the account's address is the one the signed
     invitation was mailed to. Holding that link is the proof of the address, so
@@ -484,19 +569,85 @@ async def claim_invited_link(
 
     The proof is for THAT company's mail, so only that company's applications
     move: the record may hold another company's, and a company that can read its
-    own sent mail must not reach them through it. Never taken: an application
-    on a record somebody else has signed in to, or a second one on a job this
-    candidate is already on.
+    own sent mail must not reach them through it. An application on a record
+    somebody else has signed in to is never taken.
+
+    When the account already has its own application on this job, the two are
+    one person's: `_join_applications`, or else its own is the one that opens.
     """
     own_id = await resolve_candidate_id(session, user.id)
     if own_id is None or link.candidate_id == own_id:
-        return own_id is not None
+        return link if own_id is not None else None
     own = await session.get(Candidate, own_id)
     if own is None:
-        return False
+        return None
+    both = (
+        await session.execute(
+            select(JobCandidateLink)
+            .where(
+                JobCandidateLink.job_id == link.job_id,
+                or_(JobCandidateLink.candidate_id == own_id, JobCandidateLink.id == link.id),
+            )
+            .order_by(JobCandidateLink.id)
+            .with_for_update()
+        )
+    ).scalars().all()
+    mine = next((row for row in both if row.candidate_id == own_id), None)
+    if mine is not None and not await _join_applications(session, user, mine, link):
+        return mine
     await _take_over(session, user, own, link.candidate_id, link.tenant_id)
     await session.refresh(link)
-    return link.candidate_id == own_id
+    if link.candidate_id == own_id:
+        return link
+    if mine is not None:
+        # Their own application was removed for this one: undo it all.
+        raise RuntimeError(f"application {link.id} did not move after the join")
+    return None
+
+
+async def _join_applications(
+    session: AsyncSession, user: User, mine: JobCandidateLink, invited: JobCandidateLink
+) -> bool:
+    """One person, two applications on one job: keep the invited one, with the
+    answers the person gave on their own, and remove the other.
+
+    Only while their own has come no further than applying and was never
+    invited, and the invited one is on a record nobody signs in to. The resume
+    they applied with stays on their account.
+    """
+    record = await session.get(Candidate, invited.candidate_id, with_for_update=True)
+    conversation = select(AssessmentConversation.id).where(
+        AssessmentConversation.job_candidate_link_id == mine.id
+    )
+    if (
+        record is None
+        or record.user_id is not None
+        or mine.status not in (PipelineStatus.sourced.value, PipelineStatus.applied.value)
+        or (await session.execute(conversation)).first() is not None
+    ):
+        return False
+    invited.validation_json = invited.validation_json or mine.validation_json
+    # A review the company has paid for stays paid.
+    await session.execute(
+        text(
+            "UPDATE old_profile_reviews r SET job_candidate_link_id = :invited "
+            "WHERE r.job_candidate_link_id = :mine AND NOT EXISTS (SELECT 1 FROM old_profile_reviews o "
+            " WHERE o.job_candidate_link_id = :invited AND o.reviewer_user_id = r.reviewer_user_id)"
+        ),
+        {"invited": invited.id, "mine": mine.id},
+    )
+    await audit(
+        session,
+        tenant_id=invited.tenant_id,
+        actor_user_id=user.id,
+        action=ACTION_APPLICATIONS_JOINED,
+        target_type="job_candidate_link",
+        target_id=invited.id,
+        metadata={"removed": str(mine.id), "kept": str(invited.id)},
+    )
+    await session.delete(mine)
+    await session.flush()
+    return True
 
 
 async def rehome_sourced_link(

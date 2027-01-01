@@ -154,7 +154,7 @@ async def _record(world, address: str):
 async def test_the_application_moves_to_the_record_that_has_the_address(seeded, people) -> None:  # noqa: F811
     """Signing in with an address opens its oldest record, so the application
     and its resume go there, and nothing of them stays on the wrong one."""
-    world, link, wrong = await _invited(seeded)
+    world, link, _wrong = await _invited(seeded)
     earlier = world.candidate_for[link]
     resume = await invite_world.scalar(
         "INSERT INTO profiles (id, candidate_id, source_tenant_id, resume_text) "
@@ -182,13 +182,97 @@ async def test_the_application_moves_to_the_record_that_has_the_address(seeded, 
         {"a": str(earlier), "b": str(record)},
     )
     assert {row["id"]: (row["email"], row["main_profile_id"], row["resumes"]) for row in rows} == {
-        earlier: (wrong, None, 0), record: (right, resume, 1),
+        # The emptied record no longer carries the wrong address. It keeps the
+        # name this company typed, in case the new address is wrong as well.
+        earlier: (None, None, 0), record: (right, resume, 1),
     }
     assert (await people(right)).candidate_id == record
     assert await invite_world.scalar(
         "SELECT metadata_json->>'kept_on' FROM audit_log WHERE target_id = :l "
         "AND action = 'assessment_email_sent_again'", {"l": str(link)},
     ) == "application"
+
+
+@pytest.mark.parametrize("busy", [True, False])
+async def test_a_second_correction_never_touches_the_person_the_first_one_reached(
+    seeded, people, busy  # noqa: F811
+) -> None:
+    """Priya's email was corrected to Rahul's by mistake, then to her own."""
+    world, link, _wrong = await _invited(seeded)
+    earlier = world.candidate_for[link]
+
+    async def run(sql: str, **params):
+        return await invite_world.scalar(sql, {k: str(v) for k, v in params.items()})
+
+    async def resume(record):
+        return await run(
+            "INSERT INTO profiles (id, candidate_id, source_tenant_id, resume_text) "
+            "VALUES (gen_random_uuid(), :c, :t, 'The resume') RETURNING id", c=record, t=world.tenant,
+        )
+
+    await run("UPDATE candidates SET full_name = 'Priya S', phone = '9811111111' WHERE id = :c RETURNING 1", c=earlier)
+    hers = await resume(earlier)
+    await run("UPDATE job_candidate_links SET profile_id = :p WHERE id = :l RETURNING 1", p=hers, l=link)
+    rahuls, right = _address("rahul"), _address()
+    record = await _record(world, rahuls)
+    his = await resume(record)
+    await run(
+        "UPDATE candidates SET phone = '9822222222', main_profile_id = :p WHERE id = :c RETURNING 1",
+        p=his, c=record,
+    )
+    if busy:
+        columns = await run(
+            "SELECT string_agg(quote_ident(column_name), ', ') FROM information_schema.columns "
+            "WHERE table_name = 'jobs' AND is_generated = 'NEVER' AND column_name <> 'id'"
+        )
+        job = await run(
+            f"INSERT INTO jobs (id, {columns}) SELECT gen_random_uuid(), {columns} "
+            "FROM jobs WHERE id = :j RETURNING id", j=world.job,
+        )
+        his_link = await run(
+            "INSERT INTO job_candidate_links (id, tenant_id, job_id, candidate_id, source, status, profile_id) "
+            "VALUES (gen_random_uuid(), :t, :j, :c, 'databank', 'sourced', :p) RETURNING id",
+            t=world.tenant, j=job, c=record, p=his,
+        )
+
+    async def rahul():
+        (row,) = await comms_world.rows(
+            comms_world.factory(),
+            "SELECT email, full_name, phone, main_profile_id FROM candidates WHERE id = :c",
+            {"c": str(record)},
+        )
+        return dict(row)
+
+    before = await rahul()
+    thirds = _address("third")
+    third = await _record(world, thirds)
+    with _client(world) as http:
+        for address, holds in ((thirds, third), (rahuls, record)):
+            assert (await _correct(http, link, address)).status_code == 202
+            assert await _holder(link) == holds
+            await run(
+                "UPDATE email_log SET created_at = now() - interval '11 minutes', status = 'sent' "
+                "WHERE job_candidate_link_id = :l RETURNING 1", l=link,
+            )
+        sent = await _correct(http, link, right)
+        assert sent.status_code == 202, sent.text
+    assert await rahul() == before
+    assert await run("SELECT email FROM candidates WHERE id = :c", c=third) == thirds
+    assert await run("SELECT candidate_id FROM profiles WHERE id = :p", p=his) == record
+    if busy:
+        assert await _holder(his_link) == record
+    holder = await _holder(link)
+    assert holder != record
+    (row,) = await comms_world.rows(
+        comms_world.factory(),
+        "SELECT email, full_name, phone FROM candidates WHERE id = :c", {"c": str(holder)},
+    )
+    assert dict(row) == {"email": right, "full_name": "Priya S", "phone": "9811111111"}
+    assert await run("SELECT candidate_id FROM profiles WHERE id = :p", p=hers) == holder
+    assert await run(
+        "SELECT count(*) FROM email_log WHERE job_candidate_link_id = :l AND candidate_id <> :c", l=link, c=holder
+    ) == 0
+    assert (await people(right)).candidate_id == holder
 
 
 async def test_an_address_already_on_this_job_is_refused_and_nothing_moves(seeded) -> None:  # noqa: F811

@@ -17,6 +17,7 @@ today still refuses a second account. `users.phone` is not touched.
 """
 from __future__ import annotations
 
+import json
 import re
 
 import sqlalchemy as sa
@@ -31,7 +32,9 @@ depends_on = None
 def _canonical(value: str) -> str | None:
     """`phone_numbers.canonical_mobile` as it stood on this date. A migration
     keeps its own copy: it must give the same answer whenever it is run."""
-    raw = re.sub(r"[\s\-().\u200b-\u200f\u2010-\u2015\u202a-\u202e\u2060-\u2069\ufeff]", "", value)
+    raw = re.sub(r"[\s\-.\u200b-\u200f\u2010-\u2015\u202a-\u202e\u2060-\u2069\ufeff]", "", value)
+    raw = re.sub(r"^tel:", "", raw.replace("\uff0b", "+"), flags=re.IGNORECASE).rstrip(",;:")
+    raw = re.sub(r"[()]", "", re.sub(r"^((?:\+|00)[0-9]{1,3})\(0\)", r"\1", raw))
     if raw.startswith("00"):
         raw = "+" + raw[2:]
     if not raw.startswith("+"):
@@ -45,8 +48,10 @@ def _canonical(value: str) -> str | None:
     return raw if re.fullmatch(r"\+[1-9][0-9]{7,14}", raw) else None
 
 
-def backfill(bind: sa.Connection) -> None:
+def read(bind: sa.Connection) -> dict[str, str]:
+    """Account id to number: the oldest account keeps a shared one."""
     held: set[tuple[str, bool]] = set()
+    numbers: dict[str, str] = {}
     for row in bind.execute(
         sa.text(
             "SELECT id, phone, public_demo FROM users "
@@ -57,16 +62,26 @@ def backfill(bind: sa.Connection) -> None:
         if number is None or (number, row.public_demo) in held:
             continue
         held.add((number, row.public_demo))
-        bind.execute(
-            sa.text("UPDATE users SET candidate_mobile = :number WHERE id = :id"),
-            {"number": number, "id": row.id},
-        )
+        numbers[str(row.id)] = number
+    return numbers
+
+
+def fill(bind: sa.Connection, numbers: dict[str, str]) -> None:
+    bind.execute(
+        sa.text(
+            "UPDATE users u SET candidate_mobile = n.value "
+            "FROM jsonb_each_text(CAST(:numbers AS jsonb)) n WHERE u.id = n.key::uuid"
+        ),
+        {"numbers": json.dumps(numbers)},
+    )
 
 
 def upgrade() -> None:
     op.execute("SELECT set_config('app.bypass_rls', 'on', true)")
+    # Read before the column is added: from then on `users` is locked.
+    numbers = read(op.get_bind())
     op.add_column("users", sa.Column("candidate_mobile", sa.String(16), nullable=True))
-    backfill(op.get_bind())
+    fill(op.get_bind(), numbers)
     op.execute(
         "CREATE UNIQUE INDEX uq_users_candidate_mobile ON users (candidate_mobile, public_demo) "
         "WHERE role = 'candidate' AND candidate_mobile IS NOT NULL"
