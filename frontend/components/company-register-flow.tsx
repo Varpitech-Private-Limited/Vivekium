@@ -27,6 +27,7 @@ import { friendlyAuthError } from "@/lib/firebase-session";
 import { useAuth } from "@/lib/auth-context";
 import { openOrderCheckout } from "@/lib/razorpay";
 import { formatInr, usePublicPlans, type BillingPlan } from "@/lib/billing-plans";
+import { currentChosenPlan, planPaymentPath, withPlan } from "@/lib/chosen-plan";
 import { FIRST_TIME_PURCHASE, planValidity } from "@/lib/plan-terms";
 import type {
   AuthSession,
@@ -140,9 +141,9 @@ export function CompanyRegisterFlow() {
       setDetails((current) => ({ ...current, [key]: event.target.value })),
   });
 
-  const finish = (session: AuthSession) => {
+  const finish = (session: AuthSession, path = "/org") => {
     setSession(session.user, session.capabilities ?? []);
-    router.replace("/org");
+    router.replace(path);
   };
 
   const submitDetails = (event: React.FormEvent) => {
@@ -165,13 +166,16 @@ export function CompanyRegisterFlow() {
     run(async () => {
       if (demoModeEnabled()) {
         try {
+          // The demo asks for no payment on the way, so the chosen plan is next.
+          const plan = currentChosenPlan();
           finish(
             await apiPost<AuthSession>(`${BASE}/demo`, {
               ...details,
               industry_other:
                 details.industry === "Other" ? details.industry_other : null,
               password,
-            })
+            }),
+            plan ? planPaymentPath(plan) : undefined
           );
         } catch (failure) {
           if (failure instanceof ApiError && failure.status === 409) {
@@ -334,7 +338,7 @@ export function CompanyRegisterFlow() {
 
   if (!state && !loadError) {
     return (
-      <AuthShell title="Register your company">
+      <AuthShell backToHome title="Register your company">
         <LoadingRows rows={3} label="Loading your registration" />
       </AuthShell>
     );
@@ -342,7 +346,7 @@ export function CompanyRegisterFlow() {
 
   if (loadError || !state) {
     return (
-      <AuthShell title="Register your company" description={loadError}>
+      <AuthShell backToHome title="Register your company" description={loadError}>
         <Button size="lg" className="w-full" onClick={() => void loadState()}>
           Try again
         </Button>
@@ -350,20 +354,24 @@ export function CompanyRegisterFlow() {
     );
   }
 
+  // Only after the first answer above, so the server never renders it.
+  const wanted = currentChosenPlan();
+  const loginHref = withPlan("/company/login", wanted);
   const footer = (
     <p>
-      Already registered? <AuthLink href="/company/login">Client login</AuthLink>
+      Already registered? <AuthLink href={loginHref}>Client login</AuthLink>
     </p>
   );
 
   if (state.stage === "done") {
     return (
       <AuthShell
+        backToHome
         title="Your company is ready"
         description="Your registration is finished. Sign in with your email and password."
       >
         <Button asChild size="lg" className="w-full">
-          <a href="/company/login">Go to company login</a>
+          <a href={loginHref}>Go to company login</a>
         </Button>
       </AuthShell>
     );
@@ -372,6 +380,7 @@ export function CompanyRegisterFlow() {
   if (state.stage === "details" && resuming) {
     return (
       <AuthShell
+        backToHome
         title="Continue your registration"
         description="Enter the email address you registered with and we will send a new security code."
         footer={footer}
@@ -406,6 +415,7 @@ export function CompanyRegisterFlow() {
   if (state.stage === "details") {
     return (
       <AuthShell
+        backToHome
         title="Register your company"
         description="Create your company workspace. You will be its Company Super Admin and can invite your team after your first payment."
         footer={footer}
@@ -514,6 +524,7 @@ export function CompanyRegisterFlow() {
   if (state.stage === "verify_email") {
     return (
       <AuthShell
+        backToHome
         title="Check your email"
         description="Enter the six-digit security code we sent to your company email. It expires in ten minutes."
         footer={footer}
@@ -553,30 +564,35 @@ export function CompanyRegisterFlow() {
   }
 
   if (state.stage === "choose_pack") {
-    // Buy Now arrives as ?plan=<id>; that plan is listed first.
-    const wanted = new URLSearchParams(window.location.search).get("plan");
+    // The plan Buy Now was pressed for comes first, on its own row.
+    const chosen = plans?.plans.find((plan) => plan.id === wanted);
     return (
       <AuthShell
-        className="max-w-4xl"
-        title="Choose your plan"
+        backToHome
+        title={chosen ? `Pay for the ${chosen.name} plan` : "Choose your plan"}
         description={`A paid plan activates ${state.company_name ?? "your company"}. You buy a fixed number of credits.`}
         footer={footer}
       >
         {plans ? (
           <div className="grid gap-4 sm:grid-cols-2">
             {[...plans.plans]
-              .sort((a, b) => Number(b.id === wanted) - Number(a.id === wanted))
+              .sort((a, b) => Number(b === chosen) - Number(a === chosen))
               .map((plan) => (
                 <div
                   key={plan.id}
-                  className={`rounded-xl border bg-surface p-5 ${plan.id === wanted ? "border-brand-600" : "border-border"}`}
+                  className={`rounded-xl border bg-surface p-5 ${plan === chosen ? "border-2 border-brand-600 sm:col-span-2" : "border-border"}`}
                 >
-                  <h2 className="text-lg font-semibold">{plan.name}</h2>
-                  <p className="mt-2 text-2xl font-semibold tabular-nums">{formatInr(plan.price_inr)}</p>
+                  <h2 className="text-heading">{plan.name}</h2>
+                  <p className="mt-2 [--auth-text:1.5rem] font-semibold tabular-nums">{formatInr(plan.price_inr)}</p>
                   <p className="mt-2 text-sm">{plan.credits.toLocaleString("en-IN")} credits</p>
                   <p className="mt-3 text-sm">GST: {formatInr(plan.gst_inr)}. Due today: {formatInr(plan.total_inr)}.</p>
                   <p className="mt-2 text-sm">{plan.one_time ? `${FIRST_TIME_PURCHASE}. ` : ""}{planValidity(plan)}</p>
-                  <Button className="mt-5 w-full" disabled={busy || paymentPending} onClick={() => buy(plan)}>
+                  <Button
+                    className="mt-5 w-full"
+                    variant={chosen && plan !== chosen ? "outline" : "default"}
+                    disabled={busy || paymentPending}
+                    onClick={() => buy(plan)}
+                  >
                     {busy ? "Opening checkout..." : `Buy ${plan.name}`}
                   </Button>
                 </div>
@@ -605,6 +621,7 @@ export function CompanyRegisterFlow() {
   // set_password
   return (
     <AuthShell
+      backToHome
       title="Set your password"
       description="Payment confirmed. Set the password you will use to sign in to your company workspace."
       footer={footer}

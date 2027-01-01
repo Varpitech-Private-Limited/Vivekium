@@ -8,7 +8,9 @@ import { describe, expect, it } from "vitest";
  */
 const CROSSING = [
   ["components/auth-shell.tsx", /<a\s+href=\{href\}/],
-  ["components/company-register-flow.tsx", /<a href="\/company\/login"/],
+  ["components/auth-shell.tsx", /<a href=\{href\}>\{children\}<\/a>/],
+  ["components/auth-shell.tsx", /<a\s+href=\{`\$\{SITE_URL\}\/`\}/],
+  ["components/company-register-flow.tsx", /<a href=\{loginHref\}/],
   // Every plan's Buy now registers on the app host (credits lane: one link per plan).
   ["components/site/v/pricing.tsx", /<a className="btn o" href=\{`\/company\/register\?plan=\$\{plan\.id\}`\}/],
 ] as const;

@@ -617,3 +617,33 @@ button.shadow-brand:enabled:hover {
 .site-light {
   color-scheme: light;
 }
+
+/* --- the sign-in and registration card ---------------------------------------
+   19px text on a computer and 17px on a phone, with fields and buttons to match
+   (owner, 2026-12-31). Set here once, over the shared controls' own sizes, so
+   no form restates it. An element that differs sets its own `--auth-text`. */
+@layer components {
+  .auth-card {
+    --auth-text: 1.0625rem;
+    font-size: var(--auth-text);
+  }
+  .auth-card :is(p, span, a, label, button, input, select, li, [role="alert"]) {
+    font-size: var(--auth-text);
+    line-height: 1.45;
+  }
+  .auth-card ul {
+    --auth-text: 1rem;
+  }
+  .auth-card :is(input, select) {
+    height: 3.5rem;
+    padding-left: 1.125rem;
+  }
+  .auth-card :is(a, button).h-11 {
+    height: 3.5rem;
+  }
+  @media (min-width: 768px) {
+    .auth-card {
+      --auth-text: 1.1875rem;
+    }
+  }
+}
