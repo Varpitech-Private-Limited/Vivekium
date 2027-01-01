@@ -390,6 +390,37 @@ async def test_an_application_further_on_is_kept_and_opened_never_gone(
     assert await _holder(link) == record
 
 
+@pytest.mark.parametrize("ended", ["status = 'rejected'", "archived_at = now()"])
+async def test_an_invitation_that_ended_never_replaces_a_live_application(
+    seeded, people, ended  # noqa: F811
+) -> None:
+    email = _address()
+    person = await people(email, email_verified=False)
+    world, link, _, _ = await _uploaded(seeded, email, name="Asha Rao", phone="9811111111")
+    token = await _sent_link(world, link, email)
+    await _run(f"UPDATE job_candidate_links SET {ended} WHERE id = :l RETURNING 1", l=link)
+    mine = await _own_application(world, person)
+    with _client(world) as http:
+        assert _open(http, person, token)["state"] == "not_invited"
+    assert await _holder(mine) == person.candidate_id
+
+
+async def test_what_a_person_wrote_on_an_application_is_never_removed(seeded, people) -> None:  # noqa: F811
+    email = _address()
+    person = await people(email)
+    world, link, _, _ = await _uploaded(seeded, email, name="Asha Rao", phone="9811111111")
+    token = await _sent_link(world, link, email)
+    mine = await _own_application(world, person)
+    await _run(
+        "INSERT INTO retention_period_events (id, tenant_id, job_candidate_link_id, candidate_id, period, question, records, version) "
+        "VALUES (gen_random_uuid(), :t, :l, :c, '3_months', 'q', '[]', 1) RETURNING 1",
+        t=world.tenant, l=mine, c=person.candidate_id,
+    )
+    with _client(world) as http:
+        assert _open(http, person, token)["state"] == "not_invited"
+    assert await _run("SELECT count(*) FROM retention_period_events WHERE job_candidate_link_id = :l", l=mine) == 1
+
+
 async def test_somebody_elses_application_is_never_joined(seeded, people) -> None:  # noqa: F811
     email = _address()
     person = await people(email)

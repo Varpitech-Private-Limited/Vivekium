@@ -50,12 +50,11 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select, text, update
+from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.security import _ORG_ROLES
-from app.models.assessment import AssessmentConversation
 from app.models.candidate import Candidate, JobCandidateLink, Profile
 from app.models.conversation import Conversation
 from app.models.enums import PipelineStatus, UserStatus
@@ -73,6 +72,16 @@ logger = logging.getLogger(__name__)
 ACTION_CANDIDATE_LINKED = "candidate_linked"
 ACTION_LINK_REHOMED = "candidate_link_rehomed"
 ACTION_APPLICATIONS_JOINED = "candidate_applications_joined"
+
+#: What the system writes about a new application by itself, and the reviews
+#: that are moved first. An application that holds a row of any other table
+#: (somebody's remark, the candidate's own answer, a table added later) is
+#: never removed (`_join_applications`).
+_WRITTEN_BY_THE_SYSTEM = frozenset({
+    "pipeline_status", "candidate_updates", "workflow_actions", "scoring_checkpoints",
+    "evaluations", "evidence_items", "evidence_claims", "assessment_cost_records",
+    "old_profile_reviews",
+})
 
 #: The sentence a signed-in person with no candidate record reads. Unchanged
 #: from the portal resolver it replaces, so no screen's copy moves.
@@ -443,6 +452,22 @@ async def move_company_rows(
     return moved, list(resumes)
 
 
+async def _references(session: AsyncSession, table: str, *, cascading: bool = False) -> list[tuple[str, str]]:
+    """Every (table, column) with a foreign key to `table`, or only those whose
+    rows are deleted with it. Asked of the database itself, so a table added
+    later is never forgotten."""
+    rows = await session.execute(
+        text(
+            "SELECT k.conrelid::regclass::text, quote_ident(a.attname) FROM pg_constraint k "
+            "JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] "
+            "WHERE k.confrelid = CAST(:parent AS regclass) AND k.contype = 'f' "
+            "  AND (NOT CAST(:cascading AS boolean) OR k.confdeltype = 'c')"
+        ),
+        {"parent": table, "cascading": cascading},
+    )
+    return [(row[0], row[1]) for row in rows]
+
+
 async def discard_emptied(session: AsyncSession, record_id: uuid.UUID) -> None:
     """Delete a record nobody signs in to once nothing of any company is on it.
 
@@ -450,15 +475,7 @@ async def discard_emptied(session: AsyncSession, record_id: uuid.UUID) -> None:
     session, or the one company that owns an unlinked record (no other company
     can see it, so none can have put anything on it).
     """
-    # Every foreign key to `candidates`, asked of the database itself, so a table
-    # added later is never forgotten.
-    holders = await session.execute(
-        text(
-            "SELECT k.conrelid::regclass::text, quote_ident(a.attname) FROM pg_constraint k "
-            "JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] "
-            "WHERE k.confrelid = 'candidates'::regclass AND k.contype = 'f'"
-        )
-    )
+    holders = await _references(session, "candidates")
     used = " OR ".join(
         f"EXISTS (SELECT 1 FROM {table} r WHERE r.{column} = c.id)" for table, column in holders
     )
@@ -581,18 +598,26 @@ async def claim_invited_link(
     own = await session.get(Candidate, own_id)
     if own is None:
         return None
-    both = (
+    # Every application this may touch, before any record is locked: their own on
+    # this job, and all that `_take_over` moves.
+    held = (
         await session.execute(
             select(JobCandidateLink)
             .where(
-                JobCandidateLink.job_id == link.job_id,
-                or_(JobCandidateLink.candidate_id == own_id, JobCandidateLink.id == link.id),
+                or_(
+                    and_(JobCandidateLink.job_id == link.job_id, JobCandidateLink.candidate_id == own_id),
+                    and_(
+                        JobCandidateLink.tenant_id == link.tenant_id,
+                        JobCandidateLink.candidate_id == link.candidate_id,
+                    ),
+                )
             )
             .order_by(JobCandidateLink.id)
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
     ).scalars().all()
-    mine = next((row for row in both if row.candidate_id == own_id), None)
+    mine = next((row for row in held if row.candidate_id == own_id), None)
     if mine is not None and not await _join_applications(session, user, mine, link):
         return mine
     await _take_over(session, user, own, link.candidate_id, link.tenant_id)
@@ -611,20 +636,26 @@ async def _join_applications(
     """One person, two applications on one job: keep the invited one, with the
     answers the person gave on their own, and remove the other.
 
-    Only while their own has come no further than applying and was never
-    invited, and the invited one is on a record nobody signs in to. The resume
-    they applied with stays on their account.
+    Only while the invitation still stands, on a record nobody signs in to, and
+    their own has come no further than applying and holds nothing anybody wrote
+    (an assessment, a remark, an answer about their records). The resume they
+    applied with stays on their account.
     """
-    record = await session.get(Candidate, invited.candidate_id, with_for_update=True)
-    conversation = select(AssessmentConversation.id).where(
-        AssessmentConversation.job_candidate_link_id == mine.id
-    )
     if (
-        record is None
-        or record.user_id is not None
+        invited.status != PipelineStatus.assessment_invited.value
+        or invited.archived_at is not None
         or mine.status not in (PipelineStatus.sourced.value, PipelineStatus.applied.value)
-        or (await session.execute(conversation)).first() is not None
     ):
+        return False
+    record = await session.get(Candidate, invited.candidate_id, with_for_update=True)
+    if record is None or record.user_id is not None:
+        return False
+    written = [
+        f"EXISTS (SELECT 1 FROM {table} r WHERE r.{column} = :mine)"
+        for table, column in await _references(session, "job_candidate_links", cascading=True)
+        if table not in _WRITTEN_BY_THE_SYSTEM
+    ]
+    if await session.scalar(text("SELECT " + " OR ".join(written)), {"mine": mine.id}):
         return False
     invited.validation_json = invited.validation_json or mine.validation_json
     # A review the company has paid for stays paid.
