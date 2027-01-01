@@ -372,9 +372,7 @@
   }
 }
 
-/* Motion is opt-out at the platform level. Every Framer Motion wrapper in
-   components/motion also collapses to no motion in JS; this catches the CSS
-   animation on Magic UI surfaces too. */
+/* Motion is opt-out at the platform level: all of it is CSS, and it stops here. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
