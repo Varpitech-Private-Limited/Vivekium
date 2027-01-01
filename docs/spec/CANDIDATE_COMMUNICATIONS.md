@@ -233,8 +233,10 @@ working in production until that is done and observed.**
   by hand (`lifecycle_email.NOT_COMPOSED`, refused by `/emails/draft` and
   `/emails/send`). An email that was not delivered (bounced, complaint,
   failed, or not accepted 30 minutes after it was queued) can be sent again
-  by the company, to the same or a corrected address, at most once in 10
-  minutes, each send under its own key (`assessment_invitations.resend_invitation`,
+  by the company, and one sent to a wrong address, delivered or not, can be
+  sent to the corrected one until the candidate has an account (change
+  document 2026-12-31, section 11). Either goes at most once in 10 minutes,
+  each send under its own key (`assessment_invitations.resend_invitation`,
   owner 2026-12-30), under the first send's stage and job conditions. In the
   same transaction every earlier `queued` row, and any stuck in `processing`
   past 30 minutes, is marked failed ("superseded by a later send") so `claim`

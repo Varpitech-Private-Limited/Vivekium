@@ -2104,6 +2104,9 @@ async def upload_databank_candidates(
         raise HTTPException(
             status_code=409, detail="Restore this job before uploading candidates."
         )
+    unpublished = job_posting.upload_refusal(job)
+    if unpublished is not None:
+        raise HTTPException(status_code=409, detail=unpublished)
 
     if not upload_ids:
         raise HTTPException(status_code=400, detail="Select at least one resume file.")

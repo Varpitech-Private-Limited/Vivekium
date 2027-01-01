@@ -6,15 +6,18 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { DemoBooking } from "@/components/site/demo/demo-booking";
 import type { DemoDetails } from "@/components/site/demo/demo-embed";
 
-type Field = keyof DemoDetails;
+type Field = Exclude<keyof DemoDetails, "message">;
 
-/** The preview's fields, with its ids, in its order, plus the office mobile (owner, 2026-12-26). */
+/** The optional message; the booking webhook cuts at the same length. */
+export const MESSAGE_LIMIT = 500;
+
+/** The preview's fields, with its ids, in its order, plus the official mobile (owner, 2026-12-26). */
 const FIELDS: { name: Field; id: string; label: string; type: string; autoComplete: string; inputMode?: "numeric" | "tel" }[] = [
   { name: "name", id: "name", label: "Name", type: "text", autoComplete: "name" },
   { name: "company", id: "company", label: "Company", type: "text", autoComplete: "organization" },
   { name: "designation", id: "designation", label: "Designation", type: "text", autoComplete: "organization-title" },
-  { name: "email", id: "work-email", label: "Office email", type: "email", autoComplete: "email" },
-  { name: "phone", id: "office-mobile", label: "Office mobile number", type: "tel", autoComplete: "tel", inputMode: "tel" },
+  { name: "email", id: "work-email", label: "Official email", type: "email", autoComplete: "email" },
+  { name: "phone", id: "office-mobile", label: "Official mobile number", type: "tel", autoComplete: "tel", inputMode: "tel" },
   { name: "roles", id: "number-of-roles-in-a-year", label: "Number of roles in a year", type: "text", autoComplete: "off", inputMode: "numeric" },
 ];
 
@@ -22,8 +25,8 @@ const EMPTY: Record<Field, string> = {
   name: "Enter your name.",
   company: "Enter your company.",
   designation: "Enter your designation.",
-  email: "Enter your office email.",
-  phone: "Enter your office mobile number.",
+  email: "Enter your official email.",
+  phone: "Enter your official mobile number.",
   roles: "Enter the number of roles in a year.",
 };
 
@@ -53,16 +56,16 @@ export function fieldError(field: Field, raw: string): string | null {
   if (!value) return EMPTY[field];
   if (field === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return "Enter an email address such as name@company.com.";
   if (field === "email" && isPersonalEmail(value))
-    return "Enter your office email. Personal addresses such as Gmail or Yahoo are not accepted.";
+    return "Enter your official email. Personal addresses such as Gmail or Yahoo are not accepted.";
   // People write numbers with spaces, dashes, dots and brackets; a country code may lead with +.
   if (field === "phone" && !/^\+?\d{10,15}$/.test(value.replace(/[\s().-]/g, "")))
-    return "Enter your office mobile number, such as +91 98765 43210.";
+    return "Enter your official mobile number, such as +91 98765 43210.";
   if (field === "roles" && !/^[1-9]\d{0,5}$/.test(value)) return "Enter a whole number, such as 12.";
   return null;
 }
 
 const LABEL = { color: "var(--ink)", fontSize: "16px", fontWeight: "700" } as const;
-const blank: DemoDetails = { name: "", company: "", designation: "", email: "", phone: "", roles: "" };
+const blank: DemoDetails = { name: "", company: "", designation: "", email: "", phone: "", roles: "", message: "" };
 
 /** "Choose a time" checks the fields, then opens the calendar in the same card. */
 export function DemoCard() {
@@ -94,7 +97,7 @@ export function DemoCard() {
         <DemoBooking ref={booking} details={details} />
       ) : (
         <form noValidate onSubmit={submit} aria-labelledby="demo-request-title" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-          <p className="note">Please use your office email and office mobile number. Personal email addresses and numbers are not accepted.</p>
+          <p className="note">Please use your official email and official mobile number. Personal email addresses and numbers are not accepted.</p>
           {FIELDS.map(({ name, id, label, ...input }) => (
             <div key={name}>
               <label htmlFor={id} style={LABEL}>
@@ -121,6 +124,23 @@ export function DemoCard() {
               ) : null}
             </div>
           ))}
+          <div>
+            <label htmlFor="msg" style={LABEL}>
+              Your message (optional)
+            </label>
+            <textarea
+              id="msg"
+              name="message"
+              rows={3}
+              maxLength={MESSAGE_LIMIT}
+              className="msgb"
+              value={values.message}
+              onChange={(e) => {
+                const v = e.target.value;
+                setValues((old) => ({ ...old, message: v }));
+              }}
+            />
+          </div>
           <p className="note">Then choose a date and a 30-minute slot. Times are in IST.</p>
           <button type="submit" className="btn">
             Choose a time

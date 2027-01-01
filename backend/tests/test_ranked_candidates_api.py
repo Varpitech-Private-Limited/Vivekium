@@ -664,3 +664,34 @@ def test_a_report_waiting_for_credits_says_so_and_never_failed(client, tenant_a)
     assert (row["progress_state"], row["progress"], row["has_report"]) == (
         "waiting_credits", "Assessment completed. Buy a plan to receive the report.", False
     )
+
+
+def test_the_address_can_be_corrected_until_there_is_an_account(client, tenant_a) -> None:
+    """Change document 2026-12-31, section 11. A delivered email offers the
+    correction; once the address was corrected (from another job), the email
+    can go again; an account on the record ends the correction."""
+    link = add_link(tenant_a, name="Delivered", status="assessment_invited", invited_days_ago=2)
+
+    def offered() -> tuple[bool, bool]:
+        row = _row(_page(client, tenant_a), link)
+        return row["can_correct_email"], row["can_send_again"]
+
+    def change(statement: str, **params) -> None:
+        run(execute(statement, params))
+
+    holder = "(SELECT candidate_id FROM job_candidate_links WHERE id = :l)"
+    on = str(link)
+    assert offered() == (True, False)
+    change(f"UPDATE candidates SET email = 'corrected@rk.invalid' WHERE id = {holder}", l=on)
+    assert offered() == (True, True)
+    user = str(uuid.uuid4())
+    change(
+        "INSERT INTO users (id, email, full_name, role, status) "
+        "VALUES (CAST(:u AS uuid), :e, 'Signed Up', 'candidate', 'active')",
+        u=user, e=f"{user[:8]}@rk.invalid",
+    )
+    change(f"UPDATE candidates SET user_id = CAST(:u AS uuid) WHERE id = {holder}", u=user, l=on)
+    try:
+        assert offered()[0] is False
+    finally:
+        change("DELETE FROM users WHERE id = CAST(:u AS uuid)", u=user)

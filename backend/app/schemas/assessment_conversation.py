@@ -46,6 +46,9 @@ class InvitationResolveOut(BaseModel):
     #:   expired           the signed link is past its lifetime
     #:   window_closed     the 30 + 5 day posting window has ended
     #:   invalid           not one of our links
+    #:   gone              the application no longer exists
+    #:   replaced          the hiring team corrected the email address after
+    #:                     this link was sent; no job or company is named
     state: str
     #: Where to send the browser once the state allows it. Always a path on
     #: this site, never an absolute URL: an open redirect in an emailed link is

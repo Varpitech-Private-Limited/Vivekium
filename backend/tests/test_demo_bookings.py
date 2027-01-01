@@ -172,6 +172,33 @@ async def world(monkeypatch):
             await engine.dispose()
 
 
+# ── The visitor's message ────────────────────────────────────────────────────
+
+NOTES = "Designation: CHRO\nOfficial mobile: +91 98765 43210\nNumber of roles in a year: 40"
+
+
+async def test_the_message_is_kept_from_the_notes_and_shown(world, caplog) -> None:
+    said = "We hire in Pune.\nMessage: <b>call</b> after 4"
+    answers = {**ANSWERS, "notes": {"label": "Notes", "value": f"{NOTES}\nMessage: {said}"}}
+    with caplog.at_level(logging.INFO):
+        assert await world.send(event("BOOKING_CREATED", "a", answers=answers)) == "stored"
+    assert (await world.row())["message"] == said
+    assert (await world.view("upcoming"))["items"][0]["message"] == said
+    assert "Pune" not in caplog.text
+
+
+async def test_a_long_message_is_cut_and_notes_without_one_store_none(world, caplog) -> None:
+    long = {**ANSWERS, "notes": {"value": f"{NOTES}\nMessage: " + "x" * 900}}
+    with caplog.at_level(logging.WARNING):
+        await world.send(event("BOOKING_CREATED", "a", answers=long))
+    assert (await world.row())["message"] == "x" * 500
+    assert "cal_events.message_cut" in caplog.text and "xxxx" not in caplog.text
+
+    await world.sql("DELETE FROM demo_bookings")
+    await world.send(event("BOOKING_CREATED", "b", answers={**ANSWERS, "notes": {"value": NOTES}}))
+    assert (await world.row())["message"] is None
+
+
 # ── The signature ────────────────────────────────────────────────────────────
 
 async def test_a_signed_booking_is_stored_whole(world) -> None:
@@ -407,7 +434,7 @@ async def test_the_three_views(world) -> None:
     page = await world.view("past", limit=1, offset=1)
     assert uids(page) == ["recent"] and page["total"] == 3
     assert set(page["items"][0]) == {
-        "id", "name", "email", "company", "consent",
+        "id", "name", "email", "company", "consent", "message",
         "start_time", "end_time", "status", "meeting_url",
     }
     bad = await world.http.get(BOOKINGS, params={"view": "all"}, headers=world.auth())

@@ -405,6 +405,18 @@ function Billing() {
                 <PlanFinder
                   plans={packs.plans}
                   trialAvailable={packs.plans.some((plan) => plan.one_time && plan.available)}
+                  renderBuy={(suggested) => (
+                    <Button
+                      type="button"
+                      disabled={!canManage || payBusy}
+                      onClick={() => {
+                        const plan = packs.plans.find((p) => p.id === suggested.id);
+                        if (plan) void buyPack(plan);
+                      }}
+                    >
+                      {suggested.one_time ? "Start Trial" : "Buy Now"}
+                    </Button>
+                  )}
                 />
               </div>
             </div>

@@ -123,8 +123,12 @@ class RankedCandidateOut(BaseModel):
     #: (date), Employee record or Not asked (`retention_period.standing`).
     consent_label: str
     can_send_assessment: bool = False
-    #: Email not delivered and not started: the email can be sent again.
+    #: Email not delivered, or sent to an earlier address, and not started: the
+    #: email can be sent again.
     can_send_again: bool = False
+    #: Invited, not started, and nobody has created an account on the record:
+    #: the address can be corrected and the email sent there.
+    can_correct_email: bool = False
     can_compare: bool = False
 
     status: str

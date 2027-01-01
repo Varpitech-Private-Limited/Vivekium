@@ -333,6 +333,7 @@ class DemoBookingOut(BaseModel):
     company: str | None
     #: None means the question was not answered.
     consent: bool | None
+    message: str | None
     start_time: datetime
     end_time: datetime
     status: Literal["booked", "rescheduled", "cancelled", "ended", "held", "no_show"]

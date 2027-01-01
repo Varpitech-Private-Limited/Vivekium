@@ -11,6 +11,7 @@ An event that loses may still fill an answer the row does not have.
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -28,6 +29,8 @@ from app.models.demo_booking import (
 )
 from app.services import locks
 
+logger = logging.getLogger(__name__)
+
 MEETING_ENDED = "MEETING_ENDED"
 #: Event -> the status it sets. MEETING_ENDED follows its own rule.
 STATUS_FOR_EVENT = {
@@ -38,6 +41,13 @@ STATUS_FOR_EVENT = {
 #: Column -> the identifier of its question in the Cal.com event type. Case
 #: sensitive. Every other response is ignored.
 ANSWER_SLUGS = {"company": "Company-Name", "consent": "Consent"}
+#: The demo form's optional message is the last line(s) of the hidden notes
+#: field, under this label (`demo-embed.tsx`). The rest of the notes is not kept.
+NOTES_SLUG = "notes"
+MESSAGE_MARKER = "\nMessage: "
+MESSAGE_LIMIT = 500
+#: Every column an event may fill when the row has none.
+ANSWER_COLUMNS = (*ANSWER_SLUGS, "message")
 
 _YES = {"true", "yes", "on", "1"}
 _NO = {"false", "no", "off", "0"}
@@ -99,6 +109,23 @@ def _present(**values: Any) -> dict[str, Any]:
     return {key: value for key, value in values.items() if value is not None}
 
 
+def _message(notes: object) -> str | None:
+    """The visitor's message out of the notes, bounded. Cut, and recorded, never refused."""
+    if not isinstance(notes, str):
+        return None
+    message = _text(notes.replace("\r\n", "\n").partition(MESSAGE_MARKER)[2], len(notes))
+    if message and len(message) > MESSAGE_LIMIT:
+        logger.warning("cal_events.message_cut limit=%d", MESSAGE_LIMIT)
+        return message[:MESSAGE_LIMIT]
+    return message
+
+
+def _answer(responses: dict[str, Any], slug: str) -> object:
+    """Either {"label": ..., "value": ...} or the value itself."""
+    answer = responses.get(slug)
+    return answer.get("value") if isinstance(answer, dict) else answer
+
+
 def parse(name: str, body: dict) -> BookingEvent | None:
     """The event, or None when it lacks a uid or its envelope time."""
     booking = _dict(body.get("payload"))
@@ -109,10 +136,9 @@ def parse(name: str, body: dict) -> BookingEvent | None:
     responses = _dict(booking.get("responses"))
     answers: dict[str, Any] = {}
     for column, slug in ANSWER_SLUGS.items():
-        # Either {"label": ..., "value": ...} or the value itself.
-        answer = responses.get(slug)
-        value = answer.get("value") if isinstance(answer, dict) else answer
+        value = _answer(responses, slug)
         answers[column] = _flag(value) if column == "consent" else _text(value, 255)
+    answers["message"] = _message(_answer(responses, NOTES_SLUG))
 
     attendees = booking.get("attendees")
     attendee = _dict(attendees[0]) if isinstance(attendees, list) and attendees else {}
@@ -228,7 +254,7 @@ async def apply(session: AsyncSession, event: BookingEvent) -> str:
     if prior is not None and prior is not row:
         # The missing link between two rows: `row` is the later part of the chain.
         _supersede(row, prior.booking_uid, *prior.superseded_uids)
-        _fill(row, {column: getattr(prior, column) for column in ANSWER_SLUGS})
+        _fill(row, {column: getattr(prior, column) for column in ANSWER_COLUMNS})
         await session.delete(prior)
 
     if row.booking_uid != event.uid or event.at <= row.last_event_at:

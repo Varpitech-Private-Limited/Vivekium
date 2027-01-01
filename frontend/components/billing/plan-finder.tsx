@@ -2,47 +2,58 @@
 
 import * as React from "react";
 
-import { formatInr } from "@/lib/billing-plans";
+import { Button } from "@/components/ui/button";
+import { buyNowHref, formatInr } from "@/lib/billing-plans";
 import {
   DEFAULT_CANDIDATES_PER_HIRE,
   findPlan,
   type FinderPlan,
   type HiringNeed,
-  type PlanOption,
 } from "@/lib/plan-finder";
 import { JOB_LEVELS } from "@/lib/types";
 
-/** Only the plan, its price and its total credits (owner, 2026-12-29, A2). */
-function describe(option: PlanOption): string {
-  const names = option.plans.map((p) => (p.count > 1 ? `${p.count} x ${p.name}` : p.name)).join(" + ");
-  return `${names}: ${formatInr(option.price_inr)}, ${option.credits} total credits`;
-}
-
 /**
- * Find the right plan (final build document, section 11). The client enters
- * the hires at each level and the candidates to assess for each hire (5 to
- * start); hires x candidates x credits for the level is the credits needed,
- * a simple calculation without AI, kept in the background: the client sees
- * only the suggested plan, its price and its total credits (change document
- * of 2026-12-29, A2). The suggestion never stops the client from choosing any
- * plan.
+ * Find the right plan. The client enters the hires at each level and the
+ * candidates for each hire (5 to start) and presses ENTER; hires x candidates
+ * x credits for the level is the credits needed, a simple calculation without
+ * AI, kept in the background. The client sees one plan, its price, its credits
+ * and its button. The suggestion never stops the client choosing any plan.
  */
 export function PlanFinder({
   plans,
   trialAvailable,
+  renderBuy,
 }: {
   plans: FinderPlan[];
   trialAvailable: boolean;
+  /** The product's billing page pays here; the website links to Buy Now. */
+  renderBuy?: (plan: FinderPlan) => React.ReactNode;
 }) {
   const [needs, setNeeds] = React.useState<HiringNeed[]>(
     JOB_LEVELS.map((level) => ({ level, hires: 0, candidatesPerHire: DEFAULT_CANDIDATES_PER_HIRE })),
   );
+  const [entered, setEntered] = React.useState(false);
+  const result = React.useRef<HTMLDivElement>(null);
   const advice = findPlan(plans, needs, trialAvailable);
-  const update = (index: number, key: "hires" | "candidatesPerHire", value: string) =>
+  const plan = advice.plan;
+  React.useEffect(() => {
+    if (entered) result.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [entered]);
+  const update = (index: number, key: "hires" | "candidatesPerHire", value: string) => {
+    setEntered(false);
     setNeeds((prev) => prev.map((need, i) => (i === index ? { ...need, [key]: Number(value) } : need)));
+  };
 
   return (
-    <div className="space-y-4" data-testid="plan-finder">
+    <form
+      noValidate
+      className="space-y-4"
+      data-testid="plan-finder"
+      onSubmit={(event) => {
+        event.preventDefault();
+        setEntered(true);
+      }}
+    >
       <div className="tb overflow-x-auto">
         <table className="finder w-full text-sm">
           <thead>
@@ -83,27 +94,39 @@ export function PlanFinder({
           </tbody>
         </table>
       </div>
-      <div role="status" aria-live="polite" className="space-y-1">
-        {advice.kind === "none" ? (
-          <p>Enter your hiring numbers and we will suggest a plan.</p>
+      <Button type="submit" className="btn ent">
+        ENTER
+      </Button>
+      <div ref={result} role="status" aria-live="polite" className="space-y-2">
+        {!entered ? (
+          <p>Enter your hiring numbers and press ENTER.</p>
+        ) : !plan ? (
+          <p className="font-semibold" style={{ color: "#B42318" }}>
+            Please enter the number of hires for at least one level, and then press ENTER.
+          </p>
         ) : (
           <>
-            <p>
-              {advice.kind === "between"
-                ? "Your need falls between two plans:"
-                : advice.kind === "combination"
-                  ? "These plans together cover it at the lowest price:"
-                  : "Suggested plan:"}
-            </p>
-            <ul className="list-disc pl-5">
-              {advice.options.map((option) => (
-                <li key={option.plans.map((p) => `${p.id}${p.count}`).join("-")}>{describe(option)}</li>
-              ))}
-            </ul>
-            <p>GST is additional, as applicable. The choice is always yours.</p>
+            <div className="sug flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-surface p-4">
+              <div>
+                <p className="sgl">Recommended plan for you</p>
+                <p className="sn text-xl font-semibold">{plan.name}</p>
+                <p className="sp">
+                  {formatInr(plan.price_inr)} · {plan.credits} credits
+                </p>
+                {advice.more ? <p className="sm">You can buy more credits when you need them.</p> : null}
+              </div>
+              {renderBuy ? (
+                renderBuy(plan)
+              ) : (
+                <a className="btn" href={buyNowHref(plan)}>
+                  {plan.one_time ? "Start Trial" : "Buy Now"}
+                </a>
+              )}
+            </div>
+            <p className="note">GST is additional, as applicable. The choice is always yours.</p>
           </>
         )}
       </div>
-    </div>
+    </form>
   );
 }

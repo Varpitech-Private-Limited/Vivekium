@@ -66,8 +66,8 @@ vi.mock("@/components/ui/sheet", () => ({
 import { CandidateDashboard } from "./candidate-dashboard";
 
 const JOBS = [
-  { id: "j1", title: "Platform Engineer", department: "Engineering", requirement_period: "" },
-  { id: "j2", title: "Data Analyst", department: "Finance", requirement_period: "" },
+  { id: "j1", title: "Platform Engineer", department: "Engineering", requirement_period: "", ratified_at: "2026-12-20T00:00:00Z" },
+  { id: "j2", title: "Data Analyst", department: "Finance", requirement_period: "", ratified_at: "2026-12-20T00:00:00Z" },
 ] as unknown as Job[];
 
 function candidate(overrides: Partial<RankedCandidate>): RankedCandidate {
@@ -104,6 +104,7 @@ function candidate(overrides: Partial<RankedCandidate>): RankedCandidate {
     progress: null,
     can_send_assessment: false,
     can_send_again: false,
+    can_correct_email: false,
     can_compare: true,
     decision_label: null,
     decision_options: [
@@ -301,6 +302,18 @@ describe("the list", () => {
     expect(link.getAttribute("href")).toContain("profile");
     const ravi = screen.getByText("Ravi Invited").closest("tr") as HTMLElement;
     expect(within(ravi).queryByRole("link", { name: /resume/i })).toBeNull();
+  });
+
+  it("offers no upload on a job that is not published, and says why", async () => {
+    granted.caps = new Set(["view_review_screen", "upload_resumes"]);
+    api.apiGet.mockImplementation((path: string) =>
+      path.startsWith("/jobs?") ? Promise.resolve([{ ...JOBS[0], ratified_at: null }]) : route(path),
+    );
+    render(<CandidateDashboard />);
+    await screen.findByText("Asha Applied");
+    fireEvent.click(screen.getByRole("button", { name: /Add candidates/ }));
+    expect(screen.getByText(/Publish this job first\. Resumes can be uploaded only after the job is published\./)).toBeTruthy();
+    expect(screen.queryByText("Upload Candidate Data Bank")).toBeNull();
   });
 
   it("keeps upload, AI matching and the filters behind Add candidates", async () => {

@@ -37,10 +37,8 @@ export function formatInr(amount: number): string {
   }).format(amount);
 }
 
-/** Where Buy Now goes: registration, carrying the plan id. */
-export function buyNowHref(plan: Pick<BillingPlan, "id">): string {
-  return `/company/register?plan=${encodeURIComponent(plan.id)}`;
-}
+/** Defined where a server component may call it: this module is client only. */
+export { buyNowHref } from "./plan-terms";
 
 /** Read the published plans. No cached fallback: on failure there is no price. */
 export function usePublicPlans() {
