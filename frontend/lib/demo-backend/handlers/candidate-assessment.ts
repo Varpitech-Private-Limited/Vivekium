@@ -266,7 +266,7 @@ route("GET", "/api/v2/assessments/invitations/:token", ({ params }) => {
   context.signed_in_email = sessionUser(state)?.user.email ?? null;
   if (who.personaId !== application.candidateId) {
     context.invited_email_masked = mask(invitedEmail);
-    return out("wrong_account", "You are signed in with a different account from the one this invitation was sent to.");
+    return out("wrong_account", "This invitation was sent to a different email address. Sign out, then sign in with that address. If your Vivekium account uses another email, ask the hiring team to change the email on the invitation to the one you sign in with.");
   }
   const { status } = application.assessment;
   if (status === "not invited") return out("not_invited", "The hiring team has not invited this application to an assessment yet.");
