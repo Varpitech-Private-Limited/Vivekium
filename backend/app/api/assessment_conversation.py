@@ -125,7 +125,7 @@ _INVITE_STATE_MESSAGES = {
         "mistake, reply to the invitation email and the hiring team can check."
     ),
     "replaced": (
-        "This link is no longer in use. If you are expecting an assessment, "
+        "If you are expecting an assessment, "
         "please open the latest email from the hiring team."
     ),
 }

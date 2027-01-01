@@ -259,7 +259,7 @@ export function DecisionCell({
 /** Send the assessment email again: to the same address when it was not
  *  delivered, or to a corrected one until the candidate has an account
  *  (prefilled with the current address). */
-function SendAgainDialog({
+export function SendAgainDialog({
   row,
   onClose,
   onDone,
@@ -331,9 +331,9 @@ function SendAgainDialog({
 }
 
 /** The V-HINT cell of an unfinished candidate: the exact words, Try again for
- *  a failed report, the billing link while it waits for credits, Send again
- *  for an assessment email that was not delivered, and Correct email while
- *  nobody has created an account with the address it went to. */
+ *  a failed report, the billing link while it waits for credits, and Send
+ *  again for an assessment email that was not delivered. Correct email, for one
+ *  that was, is in the row's menu. */
 export function ProgressCell({
   row,
   canSend,
@@ -380,13 +380,13 @@ export function ProgressCell({
           Plans
         </Link>
       ) : null}
-      {(row.can_send_again || row.can_correct_email) && canSend ? (
+      {row.can_send_again && canSend ? (
         <button
           type="button"
           onClick={() => setResending(row)}
           className="shrink-0 font-semibold underline underline-offset-4"
         >
-          {row.can_send_again ? "Send again" : "Correct email"}
+          Send again
         </button>
       ) : null}
       <SendAgainDialog row={resending} onClose={() => setResending(null)} onDone={onChanged} />

@@ -224,7 +224,9 @@ describe("the rows", () => {
     );
     api.apiPost.mockResolvedValue({ queued: true });
     render(<CandidateRankingTable jobId="j1" canSend />);
-    fireEvent.click(await screen.findByRole("button", { name: "Correct email" }));
+    expect(await screen.findByText("Invitation sent 28 Dec 2026")).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("button", { name: "More for Ravi" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Correct email" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/the link sent to the earlier one stops working/)).toBeTruthy();
     const send = within(dialog).getByRole("button", { name: "Send" }) as HTMLButtonElement;
