@@ -21,7 +21,6 @@ Owner spec 2026-09-29, sections 2.2, 5 and 24. The ROUTES live in
 """
 from __future__ import annotations
 
-import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, Sequence
@@ -60,7 +59,6 @@ __all__ = [
     "STAGE_DONE",
     "STAGE_SET_PASSWORD",
     "STAGE_VERIFY_EMAIL",
-    "canonical_phone",
     "clear_cookie",
     "has_paid",
     "mint_cookie",
@@ -111,40 +109,6 @@ STAGE_DONE = "done"
 
 def normal_email(value: str) -> str:
     return (value or "").strip().lower()
-
-
-_PHONE_SEPARATORS = re.compile(r"[\s\-().]")
-_E164 = re.compile(r"^\+[1-9]\d{7,14}$")
-_INDIAN_MOBILE = re.compile(r"^[6-9]\d{9}$")
-
-
-def canonical_phone(value: str) -> str:
-    """E.164 (`+` and 8 to 15 digits), or ValueError with a sentence.
-
-    A bare ten-digit number beginning 6 to 9 is an Indian mobile and gains
-    `+91`; a leading `0` or `91` before one is dropped the same way. Anything
-    else must already carry its country code.
-    """
-    # ASSUMPTION: the customers are Indian entities (CLAUDE.md 2026-09-10), so
-    # a number typed without a country code is read as an Indian mobile. Every
-    # other country is accepted with its `+` code.
-    raw = _PHONE_SEPARATORS.sub("", (value or "").strip())
-    if raw.startswith("00"):
-        raw = "+" + raw[2:]
-    if not raw.startswith("+"):
-        digits = raw
-        if len(digits) == 11 and digits.startswith("0"):
-            digits = digits[1:]
-        elif len(digits) == 12 and digits.startswith("91"):
-            digits = digits[2:]
-        if _INDIAN_MOBILE.match(digits):
-            raw = "+91" + digits
-    if not _E164.match(raw):
-        raise ValueError(
-            "Enter a mobile number with its country code, for example "
-            "+91 98765 43210."
-        )
-    return raw
 
 
 # ── The onboarding cookie ───────────────────────────────────────────────────

@@ -18,6 +18,7 @@ vi.mock("@/lib/api", async () => {
 const firebaseSdk = vi.hoisted(() => ({
   signInWithEmailAndPassword: vi.fn(),
   signInWithPopup: vi.fn(),
+  getAdditionalUserInfo: vi.fn(() => null),
 }));
 vi.mock("firebase/auth", () => firebaseSdk);
 vi.mock("@/lib/firebase", () => ({

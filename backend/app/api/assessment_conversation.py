@@ -195,13 +195,16 @@ async def resolve_invitation(
     if user is None:
         return _invite_out(
             "needs_auth",
-            invited_email_masked=assessment_invite.mask_email(invited_email),
+            # For the sign-in and sign-up forms to fill in, in a body and never
+            # in a URL. It tells the holder nothing new: a JWT's payload is
+            # readable, and the address is the one the link was mailed to.
+            invited_email=invited_email,
             **context,
         )
 
     account = await session.get(User, user.user_id)
     signed_in_email = account.email if account else None
-    if not assessment_invite.emails_match(invited_email, signed_in_email):
+    if account is None or not assessment_invite.emails_match(invited_email, signed_in_email):
         # Never silently attach the assessment to whoever happens to be signed
         # in. Both addresses are reported (one masked) because "wrong account"
         # with no way to tell which account is right is an unactionable error.
@@ -248,6 +251,12 @@ async def resolve_invitation(
     started = conversation.started_at is not None
     if not started and (job.closed_at or job.archived_at):
         return _invite_out("window_closed", **context)
+
+    # The holder of the signed link, signed in with the address it was mailed
+    # to, owns this application even when the account has another record (a
+    # password account Firebase has not verified links to nothing by email).
+    if not await candidate_identity.claim_invited_link(session, account, link):
+        return _invite_out("gone", **context)
 
     # REMOVED 2026-09-24: the six-month classification that explained a
     # returning candidate's earlier report. Nothing is portable between jobs, so

@@ -12,7 +12,13 @@ import { isDemoRuntime } from "@/lib/demo-backend/runtime";
 const GOOGLE_ACCOUNT = { email: "google.sample@example.com", name: "Sample Google Account" };
 
 function demoCredential(email: string, name = ""): UserCredential {
-  const user = { email, displayName: name, getIdToken: async () => JSON.stringify({ email, name: user.displayName }) };
+  const user = {
+    email,
+    displayName: name,
+    getIdToken: async () => JSON.stringify({ email, name: user.displayName }),
+    // Nothing was made, so there is nothing to remove.
+    delete: async () => undefined,
+  };
   return { user, providerId: null, operationType: "signIn" } as unknown as UserCredential;
 }
 
@@ -24,6 +30,10 @@ export const signInWithEmailAndPassword = async (auth: Auth, email: string, pass
 
 export const createUserWithEmailAndPassword = async (auth: Auth, email: string, password: string): Promise<UserCredential> =>
   isDemoRuntime() ? demoCredential(email) : firebase.createUserWithEmailAndPassword(auth, email, password);
+
+/** Whether Firebase made this user just now. The demo never leaves one behind. */
+export const isNewFirebaseUser = (credential: UserCredential): boolean =>
+  !isDemoRuntime() && (firebase.getAdditionalUserInfo(credential)?.isNewUser ?? false);
 
 export async function updateProfile(user: User, profile: { displayName?: string | null }): Promise<void> {
   if (isDemoRuntime()) Object.assign(user, profile);

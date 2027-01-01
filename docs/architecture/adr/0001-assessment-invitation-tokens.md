@@ -58,6 +58,10 @@ refactor.
 login before the token had been read at all, which is precisely the behaviour
 being replaced. It renders no candidate data of its own: only a routing
 decision and, on the wrong-account screen, a MASKED form of the invited address.
+Signed out, the answer also carries the invited address in full (2026-12-31), so
+Login can fill it in and Create your account can lock it. The token's payload
+already holds it in readable form, so its holder learns nothing new; it travels
+in the response body, never in a URL.
 
 **Why a JWT rather than a bare HMAC?** The product already signs stateless links
 this way (`deps.make_outreach_token`), and `exp` is then enforced by the library

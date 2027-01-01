@@ -5,10 +5,11 @@ import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { ApiError, apiPost, isNetworkError } from "@/lib/api";
+import { firebaseAttempt, useCandidateSignUp, useInvitation } from "@/lib/candidate-sign-up";
 import { demoModeEnabled } from "@/lib/demo-mode";
 import {
-  exchangeFirebaseSession,
   friendlyAuthError,
+  isAlreadyHaveAccount,
   isContextsResponse,
   ROLE_LABEL,
   selectContext,
@@ -22,6 +23,7 @@ import { productOrigin } from "@/lib/site";
 import type { AuthContextsResponse, AuthSession, Role } from "@/lib/types";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import { AuthDivider, AuthShell, NewToVivekium } from "@/components/auth-shell";
+import { CandidateMobilePage } from "@/components/candidate-sign-up-parts";
 import { InlineError } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -157,6 +159,12 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
   const nextPath = safeNextPath(params.get("next"));
   const plan = chosenPlan(params);
 
+  // From an assessment invitation the invited address is filled in.
+  const invitation = useInvitation(surface === "candidate" ? nextPath : null);
+  React.useEffect(() => {
+    if (invitation.email) setEmail((typed) => typed || (invitation.email ?? ""));
+  }, [invitation.email]);
+
   // Buy Now from a company that is already signed in: straight to payment.
   // A candidate or staff session stays here, to sign in as the company.
   React.useEffect(() => {
@@ -174,6 +182,8 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
     },
     [finish]
   );
+
+  const signUp = useCandidateSignUp(invitation, resolve);
 
   const run = (action: () => Promise<void>) => {
     if (busy) return;
@@ -196,15 +206,19 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
     run(async () => {
       if (demoModeEnabled()) {
         try {
-          resolve(
-            await apiPost<FirebaseExchangeResult>("/auth/demo/session", {
-              email: email.trim(),
-              password,
-              portal: surface,
-            })
-          );
+          await signUp.submit({
+            send: (details) =>
+              apiPost<FirebaseExchangeResult>("/auth/demo/session", {
+                email: email.trim(),
+                password,
+                portal: surface,
+                ...details,
+              }),
+            abandon: async () => undefined,
+          });
           return;
         } catch (failure) {
+          if (isAlreadyHaveAccount(failure)) throw failure;
           if (
             surface === "company" &&
             failure instanceof ApiError &&
@@ -227,7 +241,7 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
         email.trim(),
         password
       );
-      resolve(await exchangeFirebaseSession(credential.user, purpose));
+      await signUp.submit(firebaseAttempt(credential.user, purpose, false));
     });
   };
 
@@ -235,13 +249,20 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
     // The popup must open on the click itself or the browser blocks it.
     run(async () => {
       // Loaded by now unless the click came first; the await is the fallback.
-      const [{ signInWithPopup }, { createCandidateGoogleProvider, firebaseAuth }] =
+      const [{ getAdditionalUserInfo, signInWithPopup }, { createCandidateGoogleProvider, firebaseAuth }] =
         firebaseSdk ?? (await loadFirebase());
       const credential = await signInWithPopup(
         firebaseAuth,
         createCandidateGoogleProvider()
       );
-      resolve(await exchangeFirebaseSession(credential.user, purpose));
+      // A brand-new candidate is asked for a mobile number before an account exists.
+      await signUp.submit(
+        firebaseAttempt(
+          credential.user,
+          purpose,
+          getAdditionalUserInfo(credential)?.isNewUser ?? false
+        )
+      );
     });
   };
 
@@ -259,6 +280,19 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
         throw failure;
       }
     });
+
+  if (signUp.question) {
+    return (
+      <CandidateMobilePage
+        question={signUp.question}
+        busy={busy}
+        error={error}
+        onAnswer={(details) => run(() => signUp.answer(details))}
+        onCorrect={signUp.correct}
+        onCancel={() => run(signUp.cancel)}
+      />
+    );
+  }
 
   const footer = contexts ? null : surface === "candidate" ? (
     <NewToVivekium href={withNext("/register", nextPath)}>Create your account</NewToVivekium>

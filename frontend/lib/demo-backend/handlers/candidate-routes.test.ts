@@ -3,10 +3,10 @@
 // through the router, not `backend.ts`, so they are checked on their own. The
 // interview itself is in `candidate-interview.test.ts`.
 import { beforeEach, describe, expect, it } from "vitest";
-import { resetDemo } from "@/lib/demo-sim/store";
+import { getState, resetDemo, update } from "@/lib/demo-sim/store";
 import { listEndpoints } from "../endpoints.mjs";
 import { DemoReply, DemoRefusal, apiPath, match, patterns, type Method } from "../router";
-import { signIn } from "../session";
+import { signIn, signOut } from "../session";
 import "./candidate";
 
 async function call(method: Method, url: string, body?: unknown, form?: FormData) {
@@ -65,8 +65,46 @@ describe("candidate demo routes", () => {
     expect(JSON.stringify([board.body, applications, updates])).not.toMatch(/\u2014/);
   });
 
+  it("keeps one candidate to one email, one number and one account", async () => {
+    const taken = "You already have a Vivekium account. Please log in with your first email.";
+    const asha = { email: "asha.new@example.com", full_name: "Asha New", portal: "candidate", password: "Secret123" };
+    const signUp = (extra: object) => call("POST", "/api/v1/auth/demo/session", { ...asha, ...extra });
+    expect((await signUp({})).body).toEqual({ step: "mobile" });
+    expect(getState().personas.some((item) => item.email === asha.email)).toBe(false);
+    expect((await signUp({ mobile: "12345" })).status).toBe(422);
+    // The sample candidates' own number.
+    expect(await signUp({ mobile: "090000 00000" })).toEqual({ status: 409, body: { detail: taken } });
+    // An invitation makes an account for the address it was sent to, and no other.
+    expect((await signUp({ mobile: "98765 43210", invite: "invite-app-john-backend" })).status).toBe(422);
+    expect((await signUp({ mobile: "98765 43210" })).status).toBe(200);
+    expect(await signUp({ mobile: "91234 56789" })).toEqual({ status: 409, body: { detail: taken } });
+    expect(await signUp({ email: "other@example.com", mobile: "+91-98765-43210" })).toEqual({ status: 409, body: { detail: taken } });
+    // Google is asked too, and Settings keeps the number unique.
+    const google = (extra: object) => call("POST", "/api/v1/auth/firebase/session", { id_token: JSON.stringify({ email: "g@example.com", name: "G" }), captcha_purpose: "candidate_login", ...extra });
+    expect((await google({})).body).toEqual({ step: "mobile" });
+    expect((await google({ mobile: "91234 56789" })).status).toBe(200);
+    expect((await call("PATCH", "/api/v1/portal/me", { phone: "98765 43210" })).status).toBe(409);
+    expect((await call("GET", "/api/v1/portal/me")).body).toMatchObject({ phone: "+919123456789" });
+  });
+
+  it("gives the sign-in pages the invited email, and asks about a number that is not the resume's", async () => {
+    signOut();
+    const link = "/api/v2/assessments/invitations/invite-app-john-backend";
+    const john = getState().candidates.find((item) => item.id === "cand-john")!.profile;
+    expect((await call("GET", link)).body).toMatchObject({ state: "needs_auth", invited_email: john.email });
+    update((draft) => {
+      // Uploaded by the company and never signed in: a record with no account.
+      draft.personas = draft.personas.filter((item) => item.id !== "cand-john");
+    });
+    const invited = { email: john.email, full_name: "John", portal: "candidate", password: "Secret123", mobile: "98765 43210", invite: "invite-app-john-backend" };
+    const asked = await call("POST", "/api/v1/auth/demo/session", invited);
+    expect(asked.body).toEqual({ step: "confirm_mobile" });
+    expect((await call("POST", "/api/v1/auth/demo/session", { ...invited, mobile_confirmed: true })).status).toBe(200);
+    expect((await call("GET", link)).body).toMatchObject({ redirect_to: "/portal/assessments/app-john-backend" });
+  });
+
   it("lets a visitor sign up and signs them in as a new candidate", async () => {
-    const made = await call("POST", "/api/v1/auth/demo/session", { email: "asha.new@example.com", full_name: "Asha New", portal: "candidate", password: "Secret123" });
+    const made = await call("POST", "/api/v1/auth/demo/session", { email: "asha.new@example.com", full_name: "Asha New", portal: "candidate", password: "Secret123", mobile: "98765 43210" });
     expect(made.status).toBe(200);
     expect((made.body as { user: { role: string; full_name: string } }).user).toMatchObject({ role: "candidate", full_name: "Asha New" });
     const form = (await call("GET", "/api/v1/portal/me/profile-form")).body as { complete: boolean };

@@ -12,7 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.schemas.admin import Industry
-from app.services import company_onboarding
+from app.services import company_onboarding, phone_numbers
 
 __all__ = [
     "ActivateIn",
@@ -71,7 +71,7 @@ class RegistrationIn(BaseModel):
     @field_validator("phone")
     @classmethod
     def _phone(cls, value: str) -> str:
-        return company_onboarding.canonical_phone(value)
+        return phone_numbers.canonical_phone(value)
 
     @model_validator(mode="after")
     def _other_industry(self) -> "RegistrationIn":
@@ -124,7 +124,7 @@ class DemoCompanyIn(BaseModel):
     @field_validator("phone")
     @classmethod
     def _phone(cls, value: str) -> str:
-        return company_onboarding.canonical_phone(value)
+        return phone_numbers.canonical_phone(value)
 
     @field_validator("password")
     @classmethod

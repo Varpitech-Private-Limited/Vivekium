@@ -154,6 +154,9 @@ class World:
 
     async def session(self, *, email: str, portal: str, full_name: str | None = None, password: str = "x"):
         body = {"email": email, "password": password, "portal": portal}
+        if portal == "candidate":
+            # A new candidate account needs one (2026-12-31).
+            body["mobile"] = f"9{uuid.uuid4().int % 10**9:09d}"
         if full_name is not None:
             body["full_name"] = full_name
         return await self.http.post(SESSION_PATH, json=body)

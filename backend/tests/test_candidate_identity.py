@@ -91,6 +91,8 @@ async def _sign_in(factory, identity: FirebaseIdentity, monkeypatch):
                 FirebaseSessionIn(
                     id_token="t" * 40,
                     captcha_purpose="candidate_login",
+                    # Read only when a new account is made (2026-12-31).
+                    mobile=f"9{uuid.uuid4().int % 10**9:09d}",
                 ),
                 Response(),
                 session,

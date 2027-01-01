@@ -135,7 +135,7 @@ describe("an uploaded resume in the demo", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     window.localStorage.clear();
     resetDemo();
-    await ask("POST", "/auth/demo/session", JSON.stringify({ email: "new.person@example.com", full_name: "New Person", portal: "candidate" }));
+    await ask("POST", "/auth/demo/session", JSON.stringify({ email: "new.person@example.com", full_name: "New Person", portal: "candidate", mobile: "98765 43210" }));
   });
   afterEach(() => vi.useRealTimers());
 

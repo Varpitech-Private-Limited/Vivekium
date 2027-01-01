@@ -41,7 +41,7 @@ from app.models.candidate import (
 )
 from app.models.assessment import AssessmentConversation, FunctionalSkillsReport
 from app.models.company import Company
-from app.models.enums import LinkSource
+from app.models.enums import LinkSource, Role
 from app.models.job import Job
 from app.models.candidate_update import CandidateUpdate
 from app.models.tenant import Tenant
@@ -73,6 +73,7 @@ from app.services import profile_autofill
 from app.services.rate_limit import rate_limit
 from app.services import application_validation
 from app.services import candidate_identity
+from app.services import candidate_signup
 from app.services import candidate_updates
 from app.services import candidate_profile_form as profile_form
 from app.services import consent_catalog
@@ -552,7 +553,21 @@ async def update_me(
     if "full_name" in fields and body.full_name is not None:
         row.full_name = body.full_name
         changed["full_name"] = body.full_name
-    if "phone" in fields:
+    if "phone" in fields and body.phone != row.phone:
+        if row.role == Role.candidate:
+            # One mobile number, one candidate account: a new number is claimed
+            # like at sign-up, and a held one is never cleared, which would let
+            # it open a second account.
+            if body.phone is not None:
+                body.phone = await candidate_signup.claim_mobile(
+                    session, body.phone, public_demo=row.public_demo,
+                    who=f"user:{row.id}", user_id=row.id,
+                )
+                row.candidate_mobile = body.phone
+            elif row.candidate_mobile is not None:
+                raise HTTPException(
+                    status_code=422, detail=candidate_signup.MOBILE_REQUIRED_DETAIL
+                )
         row.phone = body.phone
         changed["phone"] = body.phone
 
@@ -2194,6 +2209,7 @@ async def apply_to_job(
             detail="Attach a resume file or set reuse_previous=true (FR-6.2)",
         )
 
+    await candidate_identity.open_to_company(session, candidate, job.tenant_id)
     source = _application_source(application_source)
     profile = Profile(
         candidate_id=candidate.id,

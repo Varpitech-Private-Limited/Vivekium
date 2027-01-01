@@ -9,6 +9,7 @@ import type { Application, Assessment, DemoState } from "@/lib/demo-sim/types";
 import type { MonitoringEvent } from "../proctoring";
 import { refuse, route } from "../router";
 import { sessionUser, signedIn } from "../session";
+import { invitedApplication } from "./auth";
 import { change, myApplication, now } from "./candidate-common";
 import { startRefusal } from "./jobs-shared";
 import type { InterviewRun } from "./candidate-interview";
@@ -248,18 +249,17 @@ const mask = (email: string) => email.replace(/^(.{2})[^@]*/, "$1***");
 
 route("GET", "/api/v2/assessments/invitations/:token", ({ params }) => {
   const state = getState();
-  const linkId = params.token.replace(/^invite-/, "");
-  const application = state.applications.find((item) => item.id === linkId);
-  const job = application && findJob(state, application.jobId);
-  if (!application || !job) {
-    return { state: "invalid", redirect_to: null, invited_email_masked: null, signed_in_email: null, job_title: null, company_name: null, message: "This link is not one of ours. Open the latest email from the hiring team." };
+  const invited = invitedApplication(state, params.token);
+  const job = invited && findJob(state, invited.application.jobId);
+  if (!invited || !job) {
+    return { state: "invalid", invited_email: null, redirect_to: null, invited_email_masked: null, signed_in_email: null, job_title: null, company_name: null, message: "This link is not one of ours. Open the latest email from the hiring team." };
   }
-  const invitedEmail = state.candidates.find((item) => item.id === application.candidateId)?.profile.email ?? "";
-  const context = { job_title: job.title, company_name: findCompany(state, job.companyId)?.name ?? null, invited_email_masked: null as string | null, signed_in_email: null as string | null };
+  const { application, email: invitedEmail } = invited;
+  const context = { invited_email: null as string | null, job_title: job.title, company_name: findCompany(state, job.companyId)?.name ?? null, invited_email_masked: null as string | null, signed_in_email: null as string | null };
   const out = (stateWord: string, message: string, redirect: string | null = null) => ({ ...context, state: stateWord, redirect_to: redirect, message });
   const who = signedIn();
   if (!who || who.portal !== "candidate") {
-    context.invited_email_masked = mask(invitedEmail);
+    context.invited_email = invitedEmail;
     return out("needs_auth", "Sign in with the email address this invitation was sent to, and you will come straight back here.");
   }
   context.signed_in_email = sessionUser(state)?.user.email ?? null;
