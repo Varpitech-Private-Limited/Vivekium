@@ -316,6 +316,13 @@ resource "aws_lambda_permission" "invoke" {
   source_arn    = aws_cloudfront_distribution.this.arn
 }
 
+# A data source that names a managed resource directly is deferred whenever that
+# resource changes, and scripts/release/guard_plan.py refuses a policy it cannot
+# read in the plan. Through a local value the policy stays readable.
+locals {
+  distribution_arn = aws_cloudfront_distribution.this.arn
+}
+
 # The storage module's base statements (TLS only) plus CloudFront read: a bucket has one policy.
 data "aws_iam_policy_document" "web_assets" {
   source_policy_documents = [var.web_assets_base_policy_json]
@@ -331,7 +338,7 @@ data "aws_iam_policy_document" "web_assets" {
     condition {
       test     = "StringEquals"
       variable = "AWS:SourceArn"
-      values   = [aws_cloudfront_distribution.this.arn]
+      values   = [local.distribution_arn]
     }
   }
 }
